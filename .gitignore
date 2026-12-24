@@ -3,3 +3,7 @@ PROJECT.yaml
 daily-reports/
 .claude/
 CLAUDE.md
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
