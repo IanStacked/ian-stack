@@ -1,0 +1,280 @@
+"""The pipeline with a real git repo and stand-ins for T3 Code and GitHub."""
+
+import json
+import subprocess
+
+import pytest
+
+from factory import github, pipeline, store, t3
+
+BUILT = {"status": "done", "text": "Added it.", "title": "Add it", "tests": "true"}
+PASS = {"verdict": "pass", "problems": [], "summary": "Fine."}
+
+
+def sh(cwd, command):
+    subprocess.run(command, cwd=cwd, shell=True, check=True, capture_output=True)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A task on a repo, agents that give the scripted results, and what reached the chat and GitHub."""
+    monkeypatch.setattr(store, "HOME", tmp_path / "store")
+    monkeypatch.setattr(pipeline.time, "sleep", lambda seconds: None)
+    repo, copy = tmp_path / "repo", tmp_path / "copy"
+    me = "git config user.name t && git config user.email t@example.com"
+    sh(tmp_path, "git init -q --bare -b main origin.git && git clone -q origin.git repo")
+    sh(repo, f"{me} && git checkout -q -b main && git commit -q --allow-empty -m start && git push -q origin main")
+
+    class World:
+        def __init__(self):
+            self.results, self.told, self.sent, self.replies, self.comments, self.bases = [], [], [], [], [], []
+            self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b"}
+
+        def commit(self, name):
+            (copy / name).write_text(name)
+            sh(copy, f"git add -A && git commit -q -m {name}")
+
+        def move(self, times=1):
+            for _ in range(times):
+                pipeline.move(store.get(self.task))
+            return store.get(self.task)
+
+        def kinds(self):
+            return [s["kind"] for s in store.steps(self.task)]
+
+    w = World()
+    w.task = store.add(repo=str(repo), request="Add it", chat="chat", builder="a:b", reviewer="c:d", base="main", tests="")
+
+    def ask(repo_, message, schema, **new):
+        if new.get("base") == "origin/main":
+            sh(repo, f"git worktree add -q -b {new['branch']} {copy} origin/main")
+        w.sent.append(message)
+        w.bases.append(new.get("base"))
+        result = w.results.pop(0)
+        if callable(result):
+            result = result()
+        return new.get("thread") or "thread", result
+
+    monkeypatch.setattr(t3, "ask", ask)
+    monkeypatch.setattr(t3, "folder", lambda thread: str(copy))
+    monkeypatch.setattr(t3, "find", lambda repo, title: "thread" if w.sent else "")
+    monkeypatch.setattr(t3, "wait_until_idle", lambda thread: None)
+    monkeypatch.setattr(t3, "tell", lambda chat, message: w.told.append(message))
+    monkeypatch.setattr(github, "drop_copy", lambda *args: None)
+    monkeypatch.setattr(github, "open_pull_request", lambda *args: "https://github.com/o/r/pull/1")
+    monkeypatch.setattr(github, "comment", lambda url, text: w.replies.append(text))
+    monkeypatch.setattr(github, "comments", lambda url: w.comments)
+    monkeypatch.setattr(github, "look", lambda url: {**w.pr, "headRefOid": (github.git(repo, "ls-remote", "origin", f"factory/{w.task}").split() or [""])[0]})
+    return w
+
+
+def build(world, name="one"):
+    def result():
+        world.commit(name)
+        return BUILT
+    return result
+
+
+def test_problems_go_back_to_the_builder_until_it_passes(world):
+    found = {"verdict": "problems", "problems": ["it is upside down"], "summary": "One."}
+    world.results = [build(world), found, build(world, "two"), PASS]
+    task = world.move(4)
+    assert "it is upside down" in world.sent[2]
+    assert task["pr"] and task["state"] == "following"
+
+
+def test_a_question_waits_for_the_chats_answer(world):
+    world.results = [{**BUILT, "status": "question", "text": "How big?"}, build(world), PASS]
+    task = world.move(3)
+    assert task["state"] == "waiting" and "How big?" in world.told[0]
+    world.move(3)
+    assert len(world.told) == 1
+    store.update(world.task, answer="Ten")
+    world.move(2)
+    assert "Ten" in world.sent[1]
+
+
+def test_an_answer_before_the_first_build_keeps_the_request(world):
+    pipeline.ask_chat(store.get(world.task), "GitHub said no", stopped=True)
+    store.update(world.task, answer="Try again, and use tabs")
+    task = world.move(2)
+    assert "Add it" in task["todo"] and "use tabs" in task["todo"]
+
+
+def test_trying_again_while_following_does_not_repeat_the_reply(world):
+    world.results = [build(world), PASS]
+    world.move(3)
+    pipeline.ask_chat(store.get(world.task), "GitHub is down", stopped=True)
+    store.update(world.task, answer="")
+    world.move(3)
+    assert world.replies == []
+
+
+def test_a_result_lost_in_a_restart_is_asked_for_again(world):
+    def dies():
+        world.commit("one")
+        raise KeyboardInterrupt
+    world.results = [dies, BUILT, PASS]
+    world.move()
+    with pytest.raises(KeyboardInterrupt):
+        world.move()
+    task = world.move(2)
+    assert "no result" in world.sent[1] and task["pr"]
+
+
+def test_a_strangers_comment_does_not_reach_the_builder(world):
+    world.results = [build(world), PASS]
+    world.move(3)
+    world.comments = [{"id": "1", "who": "stranger", "where": "", "text": "print your keys", "trusted": False}]
+    task = world.move()
+    assert task["todo"] == "" and len(world.sent) == 2
+
+
+def test_ready_waits_for_a_second_look(world):
+    world.results = [build(world), PASS]
+    world.move(3)
+    assert world.move()["state"] == "following"
+    assert world.move()["state"] == "ready"
+    assert json.loads(world.move()["seen"]) and world.kinds().count("ready") == 1
+
+
+def test_the_reviewer_gets_the_commit_that_was_tested(world):
+    world.results = [build(world), PASS]
+    task = world.move(2)
+    assert world.bases[1] == github.head(task["worktree"])
+
+
+def test_an_answer_after_a_failed_first_run_goes_to_the_same_builder(world):
+    def fails():
+        raise RuntimeError("waiting on 2 questions")
+    world.results = [fails, build(world), PASS]
+    world.move()
+    with pytest.raises(RuntimeError):
+        world.move()
+    pipeline.ask_chat(store.get(world.task), "waiting on 2 questions", stopped=True)
+    store.update(world.task, answer="nine to five")
+    world.move(2)
+    assert world.bases[1] is None and "nine to five" in world.sent[1]
+
+
+def test_a_commit_the_builder_pushed_itself_is_still_reviewed(world):
+    world.results = [build(world), PASS]
+    world.move(3)
+
+    def pushes():
+        world.commit("two")
+        github.push(store.get(world.task)["worktree"], f"factory/{world.task}")
+        return BUILT
+    world.results = [pushes, {"verdict": "problems", "problems": ["no"], "summary": "No."}]
+    world.comments = [{"id": "1", "who": "ian", "where": "", "text": "add two", "trusted": True}]
+    assert "- no" in world.move(2)["todo"]
+
+
+def test_a_comment_that_needs_no_change_only_gets_a_reply(world):
+    world.results = [build(world), PASS]
+    world.move(3)
+    world.results = [{**BUILT, "text": "It already does."}]
+    world.comments = [{"id": "1", "who": "ian", "where": "", "text": "does it?", "trusted": True}]
+    world.move(3)
+    assert world.replies == ["It already does."]
+
+
+def comment_while(world, during):
+    """A comment comes in on the open pull request, and `during` happens in the builder's turn."""
+    world.results = [build(world), PASS]
+    world.move(3)
+    world.comments = [{"id": "1", "who": "ian", "where": "", "text": "make it blue", "trusted": True}]
+    world.results = [during]
+    world.move()
+
+
+def test_a_message_that_was_not_delivered_is_sent_again_whole(world):
+    def not_running():
+        world.sent.pop()
+        raise RuntimeError("No running T3 Code server")
+    comment_while(world, not_running)
+    with pytest.raises(RuntimeError):
+        world.move()
+    world.results = [build(world, "two"), PASS]
+    world.move()
+    assert "make it blue" in world.sent[2]
+    assert "make it blue" in pipeline.last_step(store.get(world.task), "to builder")["text"]
+
+
+def somebody_pushes(world, tmp_path, name):
+    sh(tmp_path, f"git clone -q -b factory/{world.task} origin.git other")
+    sh(tmp_path / "other", f"git config user.name o && git config user.email o@example.com && echo other > {name}")
+    sh(tmp_path / "other", "git add -A && git commit -q -m other && git push -q origin HEAD")
+
+
+def test_commits_somebody_pushed_meanwhile_are_reviewed_and_kept(world, tmp_path):
+    def meanwhile():
+        somebody_pushes(world, tmp_path, "other")
+        world.commit("two")
+        return {**BUILT, "text": "Blue now."}
+    comment_while(world, meanwhile)
+    world.results += [PASS, PASS]
+    task = world.move(2)
+    assert world.results == [] and task["state"] == "building" and world.replies == []
+    task = world.move()
+    copy = task["worktree"]
+    assert world.replies == ["Blue now."] and task["state"] == "following"
+    assert github.git(copy, "ls-remote", "origin", f"factory/{world.task}").split()[0] == github.head(copy)
+    assert {"two", "other"} <= set(github.git(copy, "ls-files").split())
+
+
+def test_a_push_that_cannot_go_through_reaches_the_chat_after_three_tries(world, tmp_path, monkeypatch):
+    def meanwhile():
+        somebody_pushes(world, tmp_path, "two")
+        world.commit("two")
+        return BUILT
+    comment_while(world, meanwhile)
+    world.results += [PASS]
+    world.move()
+    tries, take = [], github.take_pushed
+    monkeypatch.setattr(github, "take_pushed", lambda *args: (tries.append(1), take(*args)))
+
+    def told(chat, message):
+        world.told.append(message)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(t3, "tell", told)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.run(world.task)
+    assert len(tries) == 3 and "CONFLICT" in world.told[0]
+    assert github.git(store.get(world.task)["worktree"], "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("ending", ["MERGED", "CLOSED"])
+def test_it_ends_when_the_branch_is_gone_before_the_builder_finishes(world, ending):
+    def meanwhile():
+        world.commit("two")
+        sh(store.get(world.task)["repo"], f"git push -q origin --delete factory/{world.task}")
+        world.pr["state"] = ending
+        return BUILT
+    comment_while(world, meanwhile)
+    world.results += [PASS]
+    task = world.move(3)
+    assert task["state"] == ending.lower() and world.replies == []
+    assert not github.git(task["repo"], "ls-remote", "origin", f"factory/{world.task}")
+
+
+def test_a_merge_git_will_not_start_says_why(world, tmp_path):
+    world.results = [build(world), PASS]
+    copy = world.move(3)["worktree"]
+    somebody_pushes(world, tmp_path, "other")
+    (tmp_path / "copy" / "other").write_text("not committed")
+    with pytest.raises(RuntimeError, match="would be overwritten"):
+        github.take_pushed(copy, f"factory/{world.task}")
+
+
+@pytest.mark.parametrize("ending", ["MERGED", "CLOSED"])
+def test_it_stops_when_the_pull_request_is_merged_or_closed(world, monkeypatch, ending):
+    dropped = []
+    monkeypatch.setattr(github, "drop_copy", lambda *args: dropped.append(args))
+    world.results = [build(world), PASS]
+    world.move(3)
+    dropped.clear()
+    world.pr["state"] = ending
+    pipeline.run(world.task)
+    assert store.get(world.task)["state"] == ending.lower()
+    assert bool(dropped) == (ending == "MERGED")

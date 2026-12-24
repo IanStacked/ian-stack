@@ -1,0 +1,94 @@
+"""Everything that knows about T3 Code. Another front end is another file with these functions."""
+
+import json
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+CHAT_VARIABLE = "T3CODE_THREAD_ID"  # T3 sets this in every chat, on every provider
+
+
+def _t3(*args, text=None):
+    return subprocess.run(["t3", *args], input=text, capture_output=True, text=True)
+
+
+def _json(done):
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise RuntimeError(f"T3 Code: {(done.stderr or done.stdout).strip()[-2000:]}") from None
+
+
+def this_chat():
+    return os.environ.get(CHAT_VARIABLE, "")
+
+
+def models():
+    """Every provider:model T3 Code offers here, from what it last saw of each provider."""
+    home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
+    instances = json.loads((home / "userdata/settings.json").read_text())["providerInstances"]
+    found = []
+    for name, instance in instances.items():
+        cache = home / "caches" / f"{name}.json"
+        if instance.get("enabled") and cache.exists():
+            label = instance.get("displayName", name)
+            found += [(f"{name}:{m['slug']}", label) for m in json.loads(cache.read_text())["models"]]
+    return found
+
+
+def ask(repo, message, schema, *, thread="", model="", title="", base="", branch=""):
+    """Give an agent a message and wait for its result.
+
+    With no thread, a new agent starts on `model` in its own copy of the repo, on a new `branch` from `base`.
+    Returns (thread, result). The result is None if the agent used its provider's own question tool;
+    T3 Code takes the next message to that thread as the answer.
+    """
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+        json.dump(schema, file)
+        file.flush()
+        flags = ["--output-schema", file.name, "--wait", "--json"]
+        if thread:
+            done = _t3("thread", "send", thread, "-", *flags, text=message)
+        else:
+            _t3("project", "add", repo)  # does nothing if it is already there
+            provider, _, slug = model.partition(":")
+            done = _t3(
+                "thread", "start", repo, "-", "--title", title, "--provider", provider, "--model", slug,
+                "--worktree", base, "--branch", branch, *flags, text=message,
+            )  # fmt: skip
+    reply = _json(done)
+    if done.returncode == 2:
+        return reply["threadId"], None
+    if done.returncode or not reply.get("output"):
+        why = reply.get("error") or reply.get("reply") or done.stderr.strip() or "no result"
+        raise RuntimeError(f"the agent's run failed: {why}")
+    return reply["threadId"], reply["output"]
+
+
+def find(repo, title):
+    """The thread with this title, or "". Finds an agent that was started just before a restart."""
+    done = _t3("thread", "list", "--project", repo, "--json")
+    if done.returncode:
+        return ""
+    return next((t["threadId"] for t in _json(done) if t["title"] == title), "")
+
+
+def wait_until_idle(thread):
+    while True:
+        state = _json(_t3("thread", "show", thread, "--json"))["thread"]
+        if state["status"] != "running" or state["pendingRequestCount"]:
+            return
+        time.sleep(5)
+
+
+def folder(thread):
+    return _json(_t3("thread", "show", thread, "--json"))["thread"]["worktreePath"]
+
+
+def tell(chat, message):
+    """Put a message in an existing chat. A busy chat gets it as its next turn."""
+    done = _t3("thread", "send", chat, "-", text=message)
+    if done.returncode:
+        raise RuntimeError(f"T3 Code: {(done.stderr or done.stdout).strip()[-2000:]}")
