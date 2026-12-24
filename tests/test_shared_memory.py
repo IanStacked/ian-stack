@@ -188,6 +188,20 @@ def test_machine_text_is_not_taken_for_a_person(world, ask):
     assert "nothing found" in ask("look", "croissant")
 
 
+def test_a_message_typed_in_t3_code_is_a_persons_and_one_its_tools_sent_is_not(world, ask):
+    # T3 Code writes what a person types as "sdk" with no origin, as it does what an agent sends.
+    t3 = {"promptSource": "sdk", "entrypoint": "t3-code"}
+    sent = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n"
+    world.say("aaaa1111", NOW, "user", sent + "proof the ciabatta overnight", **t3)
+    world.say("aaaa1111", NOW + 5, "user", "proof the focaccia overnight", **t3)
+    world.say("aaaa1111", NOW + 6, "user", [{"type": "text", "text": "and the brioche, as pictured"},
+                                            {"type": "image"}], **t3)
+    world.say("bbbb2222", NOW, "user", "proof the pretzel overnight", promptSource="sdk", entrypoint="sdk-cli")
+    out = ask("look", "ciabatta focaccia brioche pretzel")
+    assert "PERSON: proof the focaccia" in out and "PERSON: and the brioche" in out
+    assert "ciabatta" not in out and "pretzel" not in out
+
+
 def test_talk_that_mentions_the_transcript_format_is_still_read(world, ask):
     # The reader skips most tool output unparsed; that must not swallow a message about it.
     world.agent("aaaa1111", NOW, 'The "tool_use_id" of a tool_result names the brioche command.')

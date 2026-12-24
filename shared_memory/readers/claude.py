@@ -12,6 +12,7 @@ OPENS_PULL = re.compile(r"\bgh\s+pr\s+create\b")
 MADE = re.compile(r"\[[^\]\n]*?\b([0-9a-f]{7,40})\]")
 PULL = re.compile(r"https://[\w.-]+/[\w.-]+/[\w.-]+/pull/\d+")
 MACHINE_TEXT = ("<", "This session is being continued", "[Request interrupted")
+T3_TOOLS = "[T3 Code: this message came through T3 Code's tools"
 
 
 class Claude:
@@ -122,6 +123,11 @@ def _who(line, content):
     origin = line.get("origin")
     if origin:
         return "person" if origin.get("kind") == "human" else None
-    if line.get("promptSource") in ("sdk", "system") or _plain(content).startswith(MACHINE_TEXT):
+    source, text = line.get("promptSource"), _plain(content)
+    # T3 Code sends what a person types as "sdk" too. What its tools send says so in its first words.
+    if source == "sdk" and line.get("entrypoint") == "t3-code":
+        if text.startswith(T3_TOOLS):
+            return None
+    elif source in ("sdk", "system"):
         return None
-    return "person"
+    return None if text.startswith(MACHINE_TEXT) else "person"
