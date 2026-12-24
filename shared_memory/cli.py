@@ -1,35 +1,49 @@
 import argparse
-import datetime
 import os
+import sys
+from pathlib import Path
 
-from .history import Repo
-from .look import Look
+from .chats import Chats
 from .readers import found
-from .store import Store, default_place
 
 
-def moment(text):
-    return datetime.datetime.fromisoformat(text).timestamp()
+def data_folder():
+    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
+    return os.environ.get("SHARED_MEMORY_DATA") or Path(base) / "shared-memory"
+
+
+def left_out():
+    """The folders this person's own list names, one a line."""
+    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    try:
+        lines = (Path(base) / "shared-memory" / "leave-out").read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    return [Path(line.strip()).expanduser().resolve() for line in lines if line.strip() and line[0] != "#"]
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="shared-memory",
-                                description="What was said, which chat did it, and what came of it.")
-    p.add_argument("--repo", default=".", help="the repo to ask about (default: this folder's)")
+                                description="Keeps past agent chats as plain text files, one per chat.")
+    p.add_argument("--data", default=data_folder(), metavar="FOLDER",
+                   help="where the files are kept, in its chats folder (default: %(default)s)")
     p.add_argument("--chats", action="append", default=[], metavar="FOLDER",
-                   help="a folder of transcripts, instead of the usual places; may be repeated")
-    p.add_argument("--store", default=os.environ.get("SHARED_MEMORY_STORE") or default_place(),
-                   help="where the links are kept (default: %(default)s)")
-    p.add_argument("--until", type=moment, metavar="TIME",
-                   help='leave out everything said from "YYYY-MM-DD HH:MM" on')
-    do = p.add_subparsers(dest="do", required=True)
-    look = do.add_parser("look", help="look something up")
-    look.add_argument("thing", nargs="+", help="words, path, path:line, commit, #pull-request or chat:number")
+                   help="a folder of Claude Code transcripts, instead of the usual places; may be repeated")
+    p.add_argument("--t3", type=Path, default=Path.home() / ".t3/userdata/statev2.sqlite", metavar="FILE",
+                   help="T3 Code's store, read if it is there (default: %(default)s)")
+    do = p.add_subparsers(dest="do", required=True, metavar="COMMAND")
+    do.add_parser("fill", help="adds what was said since the last time; prints how many chats that was and "
+                               "what was read")
     a = p.parse_args(argv)
 
-    repo = Repo(a.repo)
-    store = Store(a.store, found(a.chats), a.until)
-    store.update()
-    answers = Look(repo, store)
-    print("\n".join(answers.up(" ".join(a.thing))).rstrip())
-    return 0
+    readers = found(a.chats, a.t3, left_out())
+    chats = Chats(a.data, readers)
+    try:
+        gained = chats.fill()
+    finally:
+        chats.close()
+    print(f"{gained} chats gained text in {chats.folder}")
+    print("read from " + (", ".join(str(place) for r in readers for place in r.places) or "nowhere"))
+    for problem in chats.problems:
+        print(problem, file=sys.stderr)
+    return 1 if chats.problems else 0

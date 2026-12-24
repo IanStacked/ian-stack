@@ -1,34 +1,67 @@
 # shared-memory
 
-Working name. A new agent chat can look up what past chats said, which chat made a change, and what became of that change.
+Working name. Past agent chats are kept as plain text files on this computer, one file per chat, named by the date it started. Each message shows who wrote it and when, word for word, and which model wrote it where that is known. Commits and pull requests a chat made are noted where they happened. Command output is left out.
 
-It reads the chats on this machine and a repo's git history, and keeps a small store of links between them. Everything stays local. It needs Python 3.11 or newer and git, and nothing else.
+It reads Claude Code's transcripts and T3 Code's store, whichever model T3 ran. Everything stays local. It needs Python 3.11 or newer, on Linux or a Mac, and nothing else.
 
 ## Use
 
-Run it inside a repo, from this checkout with `python3 -m shared_memory`, or anywhere after `uv tool install .` as `shared-memory`:
+From this checkout with `python3 -m shared_memory`, or anywhere after `uv tool install .` as `shared-memory`:
 
 ```
-shared-memory look src/menu.py:12          # why is this line here?
-shared-memory look "did we drop sourdough" # what was decided?
-shared-memory look "#7"                    # a pull request; also a commit or a path
-shared-memory look chat:1234               # read around a message another look showed
+shared-memory fill
 ```
 
-The first run reads every transcript: about a minute for 50 GB of them. Later runs read only what is new and take under a second.
+It adds what was said since the last time to `~/.local/share/shared-memory/chats`. The first run reads every transcript, two to four minutes for 30,000 of them. A later run reads only what is new and takes a second or two, so the computer's own scheduler can run it every minute, as this line in `crontab -e` does. Removing the line stops it.
 
-`--chats FOLDER` reads transcripts from somewhere other than the usual places, `--repo` asks about another repo, and `--until "YYYY-MM-DD HH:MM"` leaves out everything said from then on.
+```
+* * * * * /path/to/shared-memory fill >/dev/null
+```
+
+It runs apart from the chats, so it cannot hold up a message.
+
+- `--data FOLDER`, or `SHARED_MEMORY_DATA`, keeps the files somewhere else: in `chats` inside that folder.
+- `--chats FOLDER` reads Claude Code transcripts from that folder and not from the usual places, `~/.claude*/projects`. It can be repeated, and a folder that does not exist yet is read once it does.
+- `--t3 FILE` is T3 Code's store, when it is not `~/.t3/userdata/statev2.sqlite`.
+
+## Deleting and leaving out
+
+Deleting a chat's file, or all of them, is enough: a chat whose file is gone is not written again. Moving or renaming a file counts as deleting it. A chat stays when the agent tool deletes its own copy.
+
+`~/.config/shared-memory/leave-out` lists profiles that are never read, one folder a line, such as `~/.claude-work`. A T3 Code chat that ran on such a profile is left out too, and so, while anything is listed, is one that ran on a profile since removed from T3 Code. What was kept before a profile was listed stays until it is deleted.
+
+Files and folder are readable only by their owner. A chat holds whatever was typed in it, passwords included.
+
+## A file
+
+```
+chat 5cf24415-0085-4a33-950e-3805d39ca1b4
+folder /home/pat/code/bakery
+
+=== person, 2026-12-24 13:36
+add rye to the menu
+
+=== agent (model-name), 2026-12-24 13:37
+Added.
+
+=== commit abc1234, 2026-12-24 13:37
+Add rye
+
+=== name, 2026-12-24 13:38
+Rye on the menu
+```
+
+`program` marks a message a program sent. `name` is what the chat is called from there on. A commit made with `git commit -q` prints no id, so it is noted by its message, and by its id if the command showed that afterwards.
+
+Only chats a person typed in are kept. Agent tools mark what a program types as a person's, so a message of over 100 characters that opens with the same 60 in three chats or more counts as a program's. A program's message that is short, or worded anew each time, still counts as a person's, and the first two chats of a new kind are kept.
+
+If something cannot be read, such as T3 Code's store after an update changed it, `0-NOT-UP-TO-DATE.txt` in the folder says so for as long as that lasts, and the command fails.
 
 ## How it works
 
-- `readers/` has one reader per harness, and only Claude Code's exists. `readers/__init__.py` says what a reader provides.
-- `store.py` is the store of links: which chat said something or ran a commit, and where in its transcript. It also holds a word index. It holds no readable text: what was said is read back from the transcript.
-- `history.py` asks git where a line came from, which branch commits a squash merge holds, and whether a change was reverted, edited or still stands. That is worked out on each look, so it is never out of date.
-- `look.py` puts the two together.
-
-A commit is tied to a chat by the commit id git printed in that chat, or else by its message and time. A squash merge is tied through its branch commits, or through the chat that opened its pull request. A decision that never reached a commit has no such tie, so it is found by words, and the output says which kind of tie it is showing.
-
-The store is `~/.local/share/shared-memory/links.db`. Delete it to start over.
+- `readers/` has one reader per place chats are kept. `readers/__init__.py` says what a reader provides.
+- `readers/commits.py` works out what a commit or pull request command made.
+- `chats.py` writes the folder. Beside it, `read-so-far.db` holds how far each chat was read, which chats have a file, and fingerprints of long openings. Deleting it starts over: chats that were deleted come back.
 
 ## Test
 

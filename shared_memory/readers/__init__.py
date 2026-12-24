@@ -1,40 +1,37 @@
-"""One reader per harness. A reader finds that harness's chats and turns them into the records below.
+"""One reader per place chats are kept. A reader turns what it finds there into the records below.
 
 A reader is an object with:
-  name                    a short word stored with each chat
-  files()                 every transcript file it can find
-  read(path, offset)      (records, new offset): what was added to the file since `offset`
-  text(path, offset)      the words of the message at `offset`
-  command(path, offset)   the command at `offset`
+  places                 what it reads, to show a person
+  grown(states)          (source, chat id) of each source that gained something; `states` holds what
+                         `read` last returned for each source
+  read(source, state)    (records, state): what the source gained since `state`; {} is its beginning
+
+Either raises Unreadable when what it finds is not in a form it knows.
 """
-from typing import NamedTuple, Optional
+from typing import NamedTuple
+
+
+class Unreadable(Exception):
+    pass
 
 
 class Message(NamedTuple):
-    chat: str
     time: float
-    who: str            # "person" or "agent"
-    uid: str            # the harness's own id, so a chat copied on resume counts once
-    offset: int
+    who: str            # "person", "agent" or "program"
+    text: str
+    folder: str         # where the chat was working
+    model: str = ""     # which model wrote it, for an agent's
+
+
+class Note(NamedTuple):
+    """Something that happened in a chat: a commit, a pull request, or the chat being given a name."""
+    time: float
+    what: str
     text: str
 
 
-class Command(NamedTuple):
-    """A command that commits or opens a pull request."""
-    chat: str
-    time: float
-    uid: str
-    offset: int
-    folder: str
-
-
-class Outcome(NamedTuple):
-    """What such a command printed: the commit it made, or the pull request's address."""
-    uid: str
-    commit: Optional[str]
-    pull: Optional[str]
-
-
-def found(chat_folders=()):
+def found(chat_folders=(), t3_store=None, left_out=()):
     from .claude import Claude
-    return [Claude(chat_folders)]
+    from .t3 import T3
+    t3 = [T3(t3_store, left_out)] if t3_store and t3_store.exists() else []
+    return [Claude(chat_folders, left_out, t3_has_its_own=bool(t3)), *t3]

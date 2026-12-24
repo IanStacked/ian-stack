@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "shared-memory"
 version = "0.1.0"
-description = "Look up what was said in past agent chats, which chat made a change, and what became of it."
+description = "Keeps past agent chats as plain text files, one per chat."
 requires-python = ">=3.11"
 
 [project.scripts]

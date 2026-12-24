@@ -1,0 +1,178 @@
+"""The folder of past chats: one plain text file for each chat a person typed in.
+
+What has been read so far is kept beside the folder, not in it, so a deleted chat is known to be
+deleted: its file was written once and is gone.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+
+from .readers import Message, Unreadable
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources (source TEXT PRIMARY KEY, chat TEXT, state TEXT);
+CREATE INDEX IF NOT EXISTS sources_chat ON sources (chat);
+CREATE TABLE IF NOT EXISTS chats (chat TEXT PRIMARY KEY, file TEXT, name TEXT);
+CREATE TABLE IF NOT EXISTS openings (opening TEXT, chat TEXT, PRIMARY KEY (opening, chat)) WITHOUT ROWID;
+"""
+# Programs also type into chats, and a harness marks that as a person's typing. A person seldom
+# opens a long message with the same words in three chats; a program does.
+LONG, OPENING, SAME = 100, 60, 3
+PROBLEMS = "0-NOT-UP-TO-DATE.txt"
+
+
+class Chats:
+    def __init__(self, data, readers):
+        data = Path(data).expanduser()
+        self.folder, self.readers, self.problems = data / "chats", readers, []
+        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.folder.chmod(0o700)
+        self.lock = os.open(data / "read-so-far.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(self.lock, fcntl.LOCK_EX)       # one filling at a time; the next waits its turn
+        place = data / "read-so-far.db"
+        os.close(os.open(place, os.O_CREAT, 0o600))
+        self.db = sqlite3.connect(place)
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.execute("PRAGMA synchronous = NORMAL")
+        self.db.executescript(SCHEMA)
+
+    def close(self):
+        self.db.close()
+        os.close(self.lock)
+
+    def fill(self):
+        """Add what was said since last time. Returns how many chats gained something."""
+        states = {source: json.loads(state) for source, state in self.db.execute("SELECT source, state FROM sources")}
+        gained = 0
+        for reader in self.readers:
+            grown = {}
+            try:
+                for source, chat in reader.grown(states):
+                    grown.setdefault(chat, []).append(source)
+            except Unreadable as e:
+                self.problems.append(str(e))
+            gained += self._take_in(reader, grown, states)
+        self._say_problems()
+        return gained
+
+    def _take_in(self, reader, grown, states):
+        gained, unwritten = 0, []
+        for chat, sources in grown.items():
+            known = self.db.execute("SELECT file, name FROM chats WHERE chat = ?", (chat,)).fetchone()
+            if known and not (self.folder / known[0]).exists():
+                self.db.execute("UPDATE sources SET state = '{}' WHERE chat = ?", (chat,))
+                self.db.commit()
+                continue                            # deleted: what is new in it is not read
+            try:
+                records, reached = self._read(reader, sources, states)
+            except Unreadable as e:
+                self.problems.append(str(e))
+                continue
+            typed = {_opening(r.text) for r in records if isinstance(r, Message) and r.who == "person"}
+            self.db.executemany("INSERT OR IGNORE INTO openings VALUES (?, ?)", [(o, chat) for o in typed if o])
+            if known:
+                gained += self._add(chat, records, *known)
+            elif typed:
+                unwritten.append((chat, typed, reached))
+                continue
+            self._save(chat, reached)
+        # Every opening is counted by now, so a first filling sees which ones repeat.
+        for chat, typed, reached in unwritten:
+            if not all(self._programs(opening) for opening in typed):
+                before = {s: {} for s, in self.db.execute("SELECT source FROM sources WHERE chat = ?", (chat,))}
+                try:
+                    records, reached = self._read(reader, {**before, **reached}, {})
+                except Unreadable as e:
+                    self.problems.append(str(e))
+                    continue
+                self._write(chat, records)
+                gained += 1
+            self._save(chat, reached)
+        return gained
+
+    @staticmethod
+    def _read(reader, sources, states):
+        records, reached = [], {}
+        for source in sources:
+            try:
+                new, reached[source] = reader.read(source, states.get(source, {}))
+                records += new
+            except OSError:
+                pass                                # the harness deleted it just now
+        return sorted(records, key=lambda r: r.time), reached
+
+    def _save(self, chat, reached):
+        self.db.executemany("INSERT OR REPLACE INTO sources VALUES (?, ?, ?)",
+                            [(source, chat, json.dumps(state)) for source, state in reached.items()])
+        self.db.commit()
+
+    def _programs(self, opening):
+        return bool(opening) and self.db.execute("SELECT count(*) FROM openings WHERE opening = ?",
+                                                 (opening,)).fetchone()[0] >= SAME
+
+    def _write(self, chat, records):
+        """Start a chat's file, from the beginning of the chat."""
+        first = next(r for r in records if isinstance(r, Message))
+        id = re.sub(r"[^\w-]", "-", chat)
+        head = f"chat {chat}\nfolder {first.folder}\n"
+        file = f"{time.strftime('%Y-%m-%d_%H%M', time.localtime(first.time))}_{chat.split(':')[-1][:8]}.txt"
+        if (self.folder / file).exists() and not (self.folder / file).read_bytes().startswith(head.encode()):
+            file = f"{file[:15]}_{id}.txt"
+        text, name = self._text(records, None)
+        with open(os.open(self.folder / file, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(_bytes(head + text))
+        self.db.execute("INSERT INTO chats VALUES (?, ?, ?)", (chat, file, name))
+
+    def _add(self, chat, records, file, name):
+        text, name = self._text(records, name)
+        if not text:
+            return 0
+        try:
+            with open(os.open(self.folder / file, os.O_WRONLY | os.O_APPEND), "wb") as f:
+                f.write(_bytes(text))
+        except FileNotFoundError:
+            return 0                                # deleted just now, and it stays so
+        self.db.execute("UPDATE chats SET name = ? WHERE chat = ?", (name, chat))
+        return 1
+
+    def _text(self, records, name):
+        """The records as they read in the file, and the chat's latest name."""
+        out = []
+        for r in records:
+            if isinstance(r, Message):
+                what = "program" if r.who == "person" and self._programs(_opening(r.text)) else r.who
+                what += f" ({r.model})" if r.model else ""
+            else:
+                what = r.what
+                if what == "name":
+                    if r.text in ("", name):
+                        continue                    # the harness repeats the name all through a transcript
+                    name = r.text
+            when = f", {time.strftime('%Y-%m-%d %H:%M', time.localtime(r.time))}" if r.time else ""
+            out.append(f"\n=== {what}{when}\n{r.text.strip()}\n")
+        return "".join(out), name
+
+    def _say_problems(self):
+        """Keep a file in the folder for as long as something cannot be read."""
+        self.problems = list(dict.fromkeys(self.problems))
+        place = self.folder / PROBLEMS
+        if self.problems:
+            text = "Some chats are not reaching this folder:\n\n" + "\n".join(self.problems) + "\n"
+            with open(os.open(place, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "wb") as f:
+                f.write(_bytes(text))
+        else:
+            place.unlink(missing_ok=True)
+
+
+def _opening(text):
+    """A fingerprint of how a long message opens; None for a short one."""
+    return hashlib.sha256(_bytes(text[:OPENING])).hexdigest()[:16] if len(text) > LONG else None
+
+
+def _bytes(text):
+    return text.encode(errors="replace")
