@@ -13,11 +13,17 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 5. The Factory sends the diff size, test result, builder's note and reviewer's findings straight to the chat that asked. That chat decides:
    - `factory fix <task> "<words>"` sends its own directive to the builder. After the fix, tests re-run and the same reviewer checks only the fix diff for regressions, then reports back to the chat.
    - `factory ship <task> "<notes>"` pushes the branch and opens (or updates) the pull request. Any reviewer findings raised during review are shown on the pull request beside the chat's notes, so the person sees what was left alone and why before merging.
-6. Once the pull request is open, the Factory looks at it every minute. Comments, failed checks and conflicts are sent to the chat that asked, which decides whether to send a directive with `factory fix`. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed before pushing. This lasts until the pull request is merged or closed.
+6. Once the pull request is open, the Factory looks at it every minute. Comments, failed checks and conflicts are sent to the chat that asked, which decides whether to send a directive with `factory fix`. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed before pushing. A check that finished in any way but passed, neutral or skipped, such as cancelled, counts as failed, and only the newest run of each check counts. This lasts until the pull request is merged or closed, also while the task waits for the chat.
 7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
 8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. Then the chat is told that they passed, or which failed. If nothing starts within ten minutes, or something still runs after two hours, it is told that instead, and the task ends.
 
+If the builder has commits that never got to the pull request before it was merged or closed, the message about the ending names the branch and the commit.
+
 A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does an error that stops a task three times in a row. Other tasks keep going.
+
+`factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. An agent already at work finishes its turn, because the T3 Code command line can't interrupt one, and nothing is done with its result. The branch and an open pull request stay as they are.
+
+A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
 
 Comments from people without access to the repo are saved but not sent to the chat, because on a public repo anybody can write one.
 
@@ -76,6 +82,7 @@ factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.3-ast
 factory start --reviewer-effort medium "the brief"
 factory fix <task> "fix X, cut Y, leave Z alone"
 factory ship <task> "left Z alone because..."
+factory cancel <task>
 factory show
 factory show <task>
 ```

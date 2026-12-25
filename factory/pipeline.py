@@ -26,6 +26,8 @@ def run(task_id):
             move(task)
             failures = 0
         except Exception as error:  # noqa: BLE001 - whatever it is, it is saved and the chat is told
+            if store.get(task_id)["state"] in OVER:  # cancelled meanwhile
+                continue
             failures, check_old = failures + 1, True
             last = store.steps(task_id)[-1]
             if (last["kind"], last["text"]) != ("error", str(error)):
@@ -37,10 +39,16 @@ def run(task_id):
                 ask_chat(task, str(error), kind="stopped")
             else:
                 wait_to_look()
+    if task["state"] == "closed" and task["thread"]:
+        t3.settle(task["thread"])
+
+
+def poll_seconds():
+    return store.config()["poll_seconds"] if POLL is None else POLL
 
 
 def wait_to_look():
-    time.sleep(store.config()["poll_seconds"] if POLL is None else POLL)
+    time.sleep(poll_seconds())
 
 
 def finish_old(task):
@@ -109,6 +117,7 @@ def ask_agent(task, role, message, schema, no_tool, **new):
         if result:
             break
         store.step(task["id"], "note", f"The {role} used its provider's own question tool. Told: {no_tool}")
+        store.check_open(task["id"])
         thread, result = t3.ask(task["repo"], no_tool, schema, thread=thread)
     if not result:
         raise RuntimeError(f"the {role} kept using its provider's own question tool")
@@ -259,13 +268,16 @@ def review(task, tests):
 
 
 def ask_chat(task, text, kind="question"):
+    store.check_open(task["id"])
     store.step(task["id"], kind, text, state=task["state"])
     clear = {"todo": "", "sent": 0} if kind != "stopped" else {}
     store.update(task["id"], question=text, answer=None, decision="", state="waiting", **clear)
 
 
 def wait_for_chat(task):
-    asked = [s for s in store.steps(task["id"]) if s["kind"] in ("question", "review", "stopped")][-1]
+    steps = store.steps(task["id"])
+    at = max(i for i, s in enumerate(steps) if s["kind"] in ("question", "review", "stopped"))
+    asked = steps[at]
     if task["decision"]:
         decision, reply = task["decision"], task["answer"] or ""
         if decision == "ship":
@@ -279,8 +291,7 @@ def wait_for_chat(task):
             sent = 0
         state = "building" if reply and was not in ("queued", "checking") else was
         return store.update(task["id"], question="", answer=None, decision="", todo=todo, sent=sent, state=state)
-    last = store.steps(task["id"])[-1]
-    if last["kind"] in ("question", "review", "stopped", "error"):  # not sent to the chat yet
+    if all(s["kind"] == "error" for s in steps[at + 1:]):  # not sent to the chat yet
         if task["chat"]:
             if asked["kind"] == "review":
                 message = task["question"]
@@ -292,7 +303,15 @@ def wait_for_chat(task):
             store.step(task["id"], "note", "Sent to the chat that asked for the work.", chat=task["chat"])
         else:
             store.step(task["id"], "note", "No chat asked for this work, so it waits here.")
-    time.sleep(2)
+    if not task["pr"] or asked["data"]["state"] == "checking":
+        return time.sleep(2)
+    if github.look(task["pr"])["state"] != "OPEN":  # follow() records the ending
+        return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="following")
+    for _ in range(max(1, poll_seconds() // 2)):  # until the next look, unless the chat decides first
+        time.sleep(2)
+        now = store.get(task["id"])
+        if now["decision"] or now["state"] in OVER:
+            return
 
 
 # The pull request.
@@ -319,6 +338,7 @@ def deliver(task):
         github.take_pushed(task["worktree"], branch_of(task))
     if github.head(task["worktree"]) != approved:
         return check(task, built["data"])
+    store.check_open(task["id"])
     github.push(task["worktree"], branch_of(task))
     t3.settle(task["thread"])
     if task["pr"]:
@@ -366,9 +386,10 @@ def follow(task):
     pr = github.look(task["pr"])
     if pr["state"] != "OPEN":
         state = pr["state"].lower()
+        left = left_behind(task, pr)
         if state == "closed":
-            tell_chat(task, words.closed(task["pr"]))
-        store.step(task["id"], state, f"The pull request was {state}.")
+            tell_chat(task, words.closed(task["pr"]) + left)
+        store.step(task["id"], state, f"The pull request was {state}.{left}")
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
             if task["review_worktree"]:
@@ -392,7 +413,7 @@ def follow(task):
                 seen.append(c["id"])
                 store.step(task["id"], "note", f"Not sent to the chat, from someone without access to the repo. {text}")
     if pr["failed"] and not pr["running"] and (key := f"checks {pr['headRefOid']}") not in seen:
-        logs = [words.failed_check(c.get("name") or c.get("context"), github.failed_log(task["pr"], c)) for c in pr["failed"]]
+        logs = [words.failed_check(c["name"], c["result"], github.failed_log(task["pr"], c)) for c in pr["failed"]]
         add(key, "failed check", "\n\n".join(logs))
     if pr["mergeable"] == "CONFLICTING" and (key := f"conflict {pr['headRefOid']} {pr['baseRefOid']}") not in seen:
         add(key, "conflict", words.conflict(f"origin/{task['base']}"))
@@ -419,6 +440,12 @@ def follow(task):
     wait_to_look()
 
 
+def left_behind(task, pr):
+    """What to say about commits the builder made that never got to the pull request, if there are any."""
+    commit = github.unpushed(task["repo"], branch_of(task), pr["headRefOid"])
+    return words.unpushed(branch_of(task), commit, task["repo"]) if commit else ""
+
+
 def after_merge(task):
     """Wait for what GitHub runs on the merge commit, then tell the chat how it went."""
     pr = github.look(task["pr"])
@@ -434,7 +461,7 @@ def after_merge(task):
         if github.checks_on(task["pr"], commit) != checks:
             return
     failed = [c for c in checks if c["failed"]]
-    outcome = words.after_merge(task["pr"], checks, failed, running, config["after_merge_max_minutes"])
+    outcome = words.after_merge(task["pr"], checks, failed, running, config["after_merge_max_minutes"]) + left_behind(task, pr)
     tell_chat(task, outcome)
     store.step(task["id"], "after merge", outcome, passed=False if failed else None)
     store.update(task["id"], state="merged")

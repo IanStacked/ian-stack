@@ -5,13 +5,14 @@ import sys
 from datetime import datetime
 from importlib.resources import files
 
-from . import github, page, pipeline, store, t3
+from . import computer, github, page, pipeline, store, t3
 
 HELP = """
 commands:
   start    saves a brief and conversation snapshot and prints the task id
   fix      sends a directive or answer from the home chat to the builder
   ship     pushes the reviewed branch and opens or updates the pull request
+  cancel   ends a task at any point; its branch and pull request stay as they are
   show     prints a task's steps, or every task
   models   prints the models a builder or reviewer can be, and the effort levels of each
   run      runs the tasks and shows Agent Trace on a local page
@@ -92,6 +93,19 @@ def ship(args):
     print(f"Shipping task {args.task}.")
 
 
+def cancel(args):
+    task = store.get(args.task)
+    if not task:
+        sys.exit(f"There is no task {args.task}.")
+    if task["state"] in pipeline.OVER:
+        sys.exit(f"Task {args.task} is already {task['state']}.")
+    store.update(args.task, state="closed", question="", answer=None, decision="")
+    store.step(args.task, "cancelled", "Cancelled with `factory cancel`.")
+    computer.end_scope(pipeline.tests_scope(task))
+    print(f"Task {args.task} is cancelled. An agent still at work on it finishes its turn, and nothing is done with the result.")
+    print(f"The branch {pipeline.branch_of(task)} is kept if it was made." + (f" The pull request stays as it is: {task['pr']}" if task["pr"] else ""))
+
+
 def show(args):
     if not args.task:
         for t in store.tasks():
@@ -143,6 +157,10 @@ def main():
     p.add_argument("task")
     p.add_argument("notes", nargs="?", default="", help="notes for the pull request, including reasons for any open findings left alone, or - for stdin")
     p.set_defaults(do=ship)
+
+    p = commands.add_parser("cancel", description="Ends a task at any point. Its branch, and its pull request if it has one, stay as they are.")
+    p.add_argument("task")
+    p.set_defaults(do=cancel)
 
     p = commands.add_parser("show", description="Prints every step of a task, or a line for each task.")
     p.add_argument("task", nargs="?")

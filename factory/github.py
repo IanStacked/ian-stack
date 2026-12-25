@@ -6,19 +6,22 @@ import re
 import subprocess
 
 MARK = "<!-- from the Factory -->"  # how the Factory knows its own comments; it posts as the person
-FAILED = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"}
+PASSES = ("success", "neutral", "skipped")  # a check that finished any other way, such as cancelled, is not ready
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 
-def run(*command, cwd=None, text=None):
-    done = subprocess.run(command, cwd=cwd, input=text, capture_output=True, text=True)
+def run(*command, cwd=None, text=None, timeout=120):
+    try:
+        done = subprocess.run(command, cwd=cwd, input=text, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{' '.join(command[:4])}: no answer in {timeout} seconds") from None
     if done.returncode:
         raise RuntimeError(f"{' '.join(command[:4])}: {(done.stderr or done.stdout).strip()[-2000:]}")
     return done.stdout.strip()
 
 
 def git(folder, *args):
-    return run("git", *args, cwd=folder)
+    return run("git", *args, cwd=folder, timeout=600)  # longer, because a commit or push also runs the project's own hooks
 
 
 def checkout_of(path):
@@ -75,6 +78,15 @@ def drop_copy(repo, folder, branch=""):
         pass
 
 
+def unpushed(repo, branch, pushed):
+    """The branch's newest commit here if it isn't part of `pushed`, the pull request's last one. Else ""."""
+    here = git(repo, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+    if not here or here == pushed:
+        return ""
+    git(repo, "fetch", "origin", pushed)  # somebody else may have pushed it, and the branch may be gone from GitHub
+    return here if git(repo, "rev-list", f"{pushed}..{here}") else ""
+
+
 def push(folder, branch):
     git(folder, "push", "origin", f"HEAD:refs/heads/{branch}")
 
@@ -108,11 +120,38 @@ def look(url):
     """The pull request now: state, commits, conflict, checks, merge."""
     fields = "state,mergeable,headRefOid,baseRefOid,statusCheckRollup,mergeCommit,mergedAt"
     pr = json.loads(run("gh", "pr", "view", url, "--json", fields))
-    checks = pr["statusCheckRollup"] or []
-    results = [c.get("conclusion") or c.get("state") or "" for c in checks]
-    pr["running"] = any(r in ("", "PENDING", "EXPECTED") for r in results)
-    pr["failed"] = [c for c, r in zip(checks, results) if r in FAILED]
+    checks = [
+        {"name": c.get("name") or c["context"], "workflow": c.get("workflowName"), "started": c.get("startedAt") or "",
+         "link": c.get("detailsUrl") or c.get("targetUrl") or "", "result": (c.get("conclusion") or c.get("state") or "").lower()}
+        for c in pr["statusCheckRollup"] or []
+    ]  # fmt: skip
+    for c in checks:
+        c["running"] = c["result"] in ("", "pending", "expected")
+    checks = newest_runs(url, pr["headRefOid"], checks)
+    pr["running"] = any(c["running"] for c in checks)
+    pr["failed"] = [c for c in checks if not c["running"] and c["result"] not in PASSES]
     return pr
+
+
+def newest_runs(url, commit, checks):
+    """Only the newest run of each check. The same job run for a push and for the pull request is two checks.
+
+    One run can hold several jobs of the same name, and all of those count. GitHub already leaves out what a re-run replaced.
+    """
+    names = [(c["workflow"], c["name"]) for c in checks]
+    if len(set(names)) == len(names):
+        return checks
+    repo = "/".join(url.split("/")[3:5])
+    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/actions/runs?head_sha={commit}&per_page=100"))
+    events = {str(r["id"]): r["event"] for page in pages for r in page["workflow_runs"]}
+    newest, found = {}, []
+    for c in checks:
+        job = re.search(r"/actions/runs/(\d+)", c["link"])
+        check = (c["workflow"], c["name"], events.get(job[1]) if job else None)
+        ran = (int(job[1]),) if job else (0, c["running"], c["started"])  # run ids go up; other services have only the time
+        found.append((check, ran, c))
+        newest[check] = max(ran, newest.get(check, ran))
+    return [c for check, ran, c in found if ran == newest[check]]
 
 
 def checks_on(url, commit):
@@ -129,16 +168,15 @@ def checks_on(url, commit):
     found += [(c["context"], c["target_url"], c["state"], c["state"] == "pending") for c in read("status", "statuses")]
     return [
         {"name": name, "link": link or page, "result": result, "running": running,
-         "failed": not running and result not in ("success", "neutral", "skipped")}
+         "failed": not running and result not in PASSES}
         for name, link, result, running in found
     ]  # fmt: skip
 
 
 def failed_log(url, check):
-    link = check.get("detailsUrl") or check.get("targetUrl") or ""
-    job = re.search(r"/actions/runs/\d+/job/(\d+)", link)
+    job = re.search(r"/actions/runs/\d+/job/(\d+)", check["link"])
     if not job:
-        return f"(not on GitHub Actions: {link})"
+        return f"(not on GitHub Actions: {check['link']})"
     repo = "/".join(url.split("/")[3:5])
     try:
         return run("gh", "run", "view", "--repo", repo, "--job", job[1], "--log-failed")[-8000:]

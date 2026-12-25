@@ -38,12 +38,13 @@ class Step:
 
 @contextmanager
 def step(task):
-    """Wait for room, then run the step inside."""
+    """Wait for room, then run the step inside, unless the task was closed meanwhile."""
     this = Step(task)
     with lock:
         steps.append(this)
     try:
         this.go.wait()
+        store.check_open(task["id"])
         yield this
     finally:
         with lock:

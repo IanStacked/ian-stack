@@ -36,7 +36,7 @@ SAYS = {
     "question": "Question", "stopped": "Stopped", "answer": "Home chat decided", "error": "Error, trying again",
     "pull request": "Pull request opened", "comment": "Comment on the pull request", "failed check": "Failed check",
     "conflict": "Conflict", "reply": "Reply posted", "ready": "Ready to merge", "merged": "Merged", "closed": "Closed",
-    "after merge": "After the merge",
+    "after merge": "After the merge", "cancelled": "Cancelled",
 }  # fmt: skip
 
 NUMBERS = {

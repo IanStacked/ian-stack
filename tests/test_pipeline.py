@@ -104,7 +104,11 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(github, "comment", lambda url, text: w.replies.append(text))
     monkeypatch.setattr(github, "comments", lambda url: w.comments)
     monkeypatch.setattr(github, "checks_on", lambda url, commit: w.checks)
-    monkeypatch.setattr(github, "look", lambda url: {**w.pr, "headRefOid": (github.git(repo, "ls-remote", "origin", f"factory/{w.task}").split() or [""])[0]})
+
+    def look(url):  # GitHub remembers the last commit when the branch is gone
+        w.pr["headRefOid"] = (github.git(repo, "ls-remote", "origin", f"factory/{w.task}").split() or [w.pr.get("headRefOid")])[0]
+        return dict(w.pr)
+    monkeypatch.setattr(github, "look", look)
     return w
 
 
@@ -508,3 +512,204 @@ def test_diff_stat_ignores_upstream_main_commits(world, tmp_path):
     sh(tmp_path / "upstream", "git add -A && git commit -q -m up && git push -q origin main")
     github.git(str(world.copy), "fetch", "origin", "main")
     assert github.diff_stat(str(world.copy), "origin/main") == "+2/-0 code (1 file)"
+
+
+def rollup(monkeypatch, checks, events=()):
+    """What `look` makes of these checks, each (workflow, name, conclusion, started, run id)."""
+    pr = {"headRefOid": "h", "statusCheckRollup": [
+        {"workflowName": w, "name": n, "status": "COMPLETED" if c else "QUEUED", "conclusion": c, "startedAt": at,
+         "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/{i}"} for i, (w, n, c, at, run) in enumerate(checks)
+    ]}  # fmt: skip
+    runs = [{"workflow_runs": [{"id": run, "event": event} for run, event in events]}]
+    monkeypatch.setattr(github, "run", lambda *command: json.dumps(pr if command[1] == "pr" else runs))
+    seen = github.look(PR)
+    return seen["running"], [c["result"] for c in seen["failed"]]
+
+
+def test_only_passed_neutral_and_skipped_checks_are_ready(monkeypatch):
+    ends = ["SUCCESS", "NEUTRAL", "SKIPPED", "CANCELLED", "STALE", "TIMED_OUT", "FAILURE"]
+    found = rollup(monkeypatch, [("ci", end, end, "2026-01-01", 1) for end in ends])
+    assert found == (False, ["cancelled", "stale", "timed_out", "failure"])
+
+
+def test_commit_statuses_count_too(monkeypatch):
+    states = [{"context": s, "state": s, "targetUrl": "", "startedAt": "2026-01-01"} for s in ("SUCCESS", "ERROR", "PENDING")]
+    monkeypatch.setattr(github, "run", lambda *command: json.dumps({"headRefOid": "h", "statusCheckRollup": states}))
+    seen = github.look(PR)
+    assert seen["running"] and [c["name"] for c in seen["failed"]] == ["ERROR"]
+
+
+@pytest.mark.parametrize("second, events, found", [
+    (("SUCCESS", "2026-01-02"), ("pull_request", "pull_request"), (False, [])),
+    (("FAILURE", "2026-01-02"), ("pull_request", "pull_request"), (False, ["failure"])),
+    (("", "0001-01-01T00:00:00Z"), ("pull_request", "pull_request"), (True, [])),  # queued, so newer
+    (("SUCCESS", "2026-01-02"), ("push", "pull_request"), (False, ["cancelled"])),  # two checks, not one run twice
+])  # fmt: skip
+@pytest.mark.parametrize("turned", [1, -1])
+def test_only_the_newest_run_of_a_check_counts(monkeypatch, second, events, found, turned):
+    checks = [("ci", "test", "CANCELLED", "2026-01-01", 1), ("ci", "test", *second, 2)]
+    assert rollup(monkeypatch, checks[::turned], zip((1, 2), events)) == found
+
+
+@pytest.mark.parametrize("other, found", [("FAILURE", (False, ["failure"])), ("", (True, []))])
+@pytest.mark.parametrize("turned", [1, -1])
+def test_every_job_of_the_same_name_in_the_newest_run_counts(monkeypatch, other, found, turned):
+    checks = [("ci", "test", "CANCELLED", "2026-01-01", 1), ("ci", "test", other, "2026-01-02", 2), ("ci", "test", "SUCCESS", "2026-01-03", 2)]
+    assert rollup(monkeypatch, checks[::turned], [(1, "pull_request"), (2, "pull_request")]) == found
+
+
+@pytest.mark.parametrize("turned", [1, -1])
+def test_the_newest_run_of_another_services_check_counts(monkeypatch, turned):
+    checks = [{"workflowName": "", "name": "scan", "conclusion": c, "startedAt": at, "detailsUrl": "https://scan"}
+              for c, at in (("CANCELLED", "2026-01-01"), ("SUCCESS", "2026-01-02"))]  # fmt: skip
+    pr = {"headRefOid": "h", "statusCheckRollup": checks[::turned]}
+    monkeypatch.setattr(github, "run", lambda *command: json.dumps(pr if command[1] == "pr" else [{"workflow_runs": []}]))
+    assert github.look(PR)["failed"] == []
+
+
+def test_a_cancelled_check_is_news_for_the_chat_once(world):
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    world.told.clear()
+    world.pr["failed"] = [{"name": "test", "result": "cancelled", "link": "https://ci/test"}]
+    assert world.move(4)["state"] == "following"
+    assert len(world.told) == 1 and "`test` did not pass. Its result is cancelled" in world.told[0]
+
+
+ENDINGS = pytest.mark.parametrize("ending, state", [("MERGED", "merged"), ("CLOSED", "closed")])
+
+
+def fix_in_review(world):
+    """A fix on the open pull request has been built and reviewed, and waits for the chat."""
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    store.update(world.task, todo="add two", sent=0, state="building")
+    world.results = [build(world, "two.py"), CLEAN]
+    world.move(2)
+    world.told.clear()
+
+
+@ENDINGS
+def test_a_wait_ends_with_its_pull_request_and_unpushed_work_is_named(world, ending, state):
+    fix_in_review(world)
+    assert store.get(world.task)["state"] == "waiting"
+    world.pr["state"] = ending
+    sh(store.get(world.task)["repo"], f"git push -q origin --delete factory/{world.task}")
+    task = world.move()
+    assert (task["question"], task["decision"], task["answer"], task["todo"]) == ("", "", None, "")
+    pipeline.run(world.task)
+    task = store.get(world.task)
+    commit = github.head(task["worktree"])[:10]
+    assert task["state"] == state and len(world.told) == 1
+    assert f"factory/{world.task} in {task['repo']}, up to commit {commit}" in world.told[0]
+    assert commit in pipeline.last_step(task, ending.lower())["text"]
+
+
+def test_a_decision_is_taken_while_the_pull_request_is_watched(world):
+    fix_in_review(world)
+    assert world.move()["state"] == "waiting"
+    world.decide("ship")
+    assert world.move(2)["state"] == "following" and len(world.replies) == 1
+
+
+def test_commits_only_github_has_are_not_called_unpushed(world, tmp_path):
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    world.told.clear()
+    sh(tmp_path, f"git clone -q -b factory/{world.task} origin.git other")
+    sh(tmp_path / "other", "git config user.name o && git config user.email o@example.com && git commit -q --allow-empty -m other && git push -q origin HEAD")
+    world.pr["state"] = "CLOSED"
+    pipeline.run(world.task)
+    assert world.told == [said(world, f"The pull request was closed without merging: {PR}")]
+
+
+def test_a_failed_look_does_not_repeat_the_question(world, monkeypatch):
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    pipeline.ask_chat(store.get(world.task), "Which blue?")
+    look, fails = github.look, [1, 1]
+
+    def down(url):
+        if fails:
+            fails.pop()
+            raise RuntimeError("GitHub is down")
+        world.pr["state"] = "CLOSED"
+        return look(url)
+    monkeypatch.setattr(github, "look", down)
+    pipeline.run(world.task)
+    assert sum("Which blue?" in message for message in world.told) == 1
+
+
+def cancel(task):
+    cli.cancel(type("Args", (), {"task": task}))
+
+
+@pytest.mark.parametrize("during", ["builder", "question", "tests", "reviewer", "push"])
+def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, during):
+    def then(result):
+        def do():
+            cancel(world.task)
+            return result() if callable(result) else result
+        return do
+    ask = {**BUILT, "status": "question", "text": "Which?"}
+    world.results = {"builder": [then(build(world))], "question": [then(ask)], "tests": [build(world)],
+                     "reviewer": [build(world), then(CLEAN)], "push": [build(world), CLEAN]}[during]  # fmt: skip
+    if during == "tests":
+        monkeypatch.setattr(computer, "in_scope", lambda name, command: (cancel(world.task), command)[1])
+    if during == "push":
+        world.move(3)
+        world.told.clear()
+        world.decide("ship")
+        world.move()
+        monkeypatch.setattr(github, "head", lambda folder, head=github.head: (cancel(world.task), head(folder))[1])
+    pipeline.run(world.task)
+    task = store.get(world.task)
+    assert (task["state"], task["question"], task["pr"], world.told, world.results) == ("closed", "", "", [], [])
+    assert not github.git(task["repo"], "ls-remote", "origin", f"factory/{world.task}")
+    assert world.settled[-1] == task["thread"] and "error" not in world.kinds()
+
+
+def test_cancel_works_on_a_waiting_task_and_only_once(world, monkeypatch, capsys):
+    ended = []
+    monkeypatch.setattr(computer, "end_scope", ended.append)
+    pipeline.ask_chat(store.get(world.task), "GitHub said no", kind="stopped")
+    monkeypatch.setattr("sys.argv", ["factory", "cancel", world.task])
+    cli.main()
+    assert store.get(world.task)["state"] == "closed" and ended == [f"factory-tests-{world.task}"]
+    assert "is cancelled" in capsys.readouterr().out
+    pipeline.run(world.task)
+    with pytest.raises(SystemExit, match="already closed"):
+        cli.main()
+    with pytest.raises(SystemExit, match="no task"):
+        cancel("nope")
+    assert world.kinds().count("cancelled") == 1 and world.sent == []
+
+
+def test_a_command_that_hangs_is_an_error():
+    with pytest.raises(RuntimeError, match="sleep 30: no answer in 0.1 seconds"):
+        github.run("sleep", "30", timeout=0.1)
+
+
+def test_only_an_agents_turn_has_no_time_limit(monkeypatch):
+    limits = []
+
+    def run(command, **how):
+        limits.append(how["timeout"])
+        return subprocess.CompletedProcess(command, 0, '{"threadId": "t", "output": {"a": 1}}', "")
+    monkeypatch.setattr(subprocess, "run", run)
+    t3.ask("/repo", "Go", {}, thread="t")
+    assert limits == [None]
+    t3.tell("chat", "Hello")
+    github.git("/repo", "status")
+    computer.end_scope("a")
+    assert len(limits) == 4 and all(limits[1:])
+
+
+def test_t3_code_that_hangs_is_like_any_failure_of_it(monkeypatch):
+    def hangs(command, **how):
+        raise subprocess.TimeoutExpired(command, how["timeout"])
+    monkeypatch.setattr(subprocess, "run", hangs)
+    t3.settle("t")
+    assert t3.conversation("t") == ""
+    with pytest.raises(RuntimeError, match="no answer in 120 seconds"):
+        t3.find("/repo", "a")

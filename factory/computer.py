@@ -52,6 +52,6 @@ def freeze(name, on):
 
 def end_scope(name):
     """Stop everything in a scope, also when it is paused. Does nothing if there is no such scope."""
-    done = subprocess.run(["systemctl", "--user", "stop", f"{name}.scope"], capture_output=True, text=True)
+    done = subprocess.run(["systemctl", "--user", "stop", f"{name}.scope"], capture_output=True, text=True, timeout=120)
     if done.returncode not in (0, 5):  # 5 is no such scope
         raise RuntimeError(f"{name} could not be stopped: {done.stderr.strip()}")

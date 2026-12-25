@@ -162,10 +162,17 @@ def tasks():
 
 
 def update(task_id, **fields):
+    """A closed task stays closed, because `factory cancel` can close one while a step of it is still at work."""
     db = connect()
-    names = ", ".join(f"{name} = ?" for name in fields)
+    names = ", ".join("state = case state when 'closed' then state else ? end" if name == "state" else f"{name} = ?" for name in fields)
     db.execute(f"update tasks set {names} where id = ?", [*fields.values(), task_id])
     db.close()
+
+
+def check_open(task_id):
+    """Raise if the task was closed, so that nothing new starts on it."""
+    if get(task_id)["state"] == "closed":
+        raise RuntimeError(f"task {task_id} is closed")
 
 
 def step(task_id, kind, text, /, **data):

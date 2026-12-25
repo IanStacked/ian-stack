@@ -13,7 +13,11 @@ CONVERSATION_LIMIT = 60_000  # characters kept from the tail of the home chat
 
 
 def _t3(*args, text=None):
-    return subprocess.run(["t3", *args], input=text, capture_output=True, text=True)
+    timeout = None if "--wait" in args else 120  # with --wait it lasts as long as the agent's turn
+    try:
+        return subprocess.run(["t3", *args], input=text, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 1, "", f"no answer in {timeout} seconds")
 
 
 def _json(done):
