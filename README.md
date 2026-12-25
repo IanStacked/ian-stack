@@ -147,7 +147,7 @@ Everything an `add-on.toml` can say, all of it optional:
 
 ## How install works
 
-[`install`](install) reads the list and first checks all of it. If an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it says so and changes nothing. Then it puts everything in place, takes away what came off the list, and shows whether each add-on works. `./install --check` only does that last part.
+[`install`](install) reads the list and first checks all of it. If an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it says so and changes nothing. What comes with a tool is checked once its code is fetched, still before anything is put in place. Then it puts everything in place, takes away what came off the list, and shows whether each add-on works. `./install --check` only does that last part.
 
 - It remembers what it put in place in `~/ian-stack/installed.json`. Only that is ever taken away.
 - If something of yours is where a link should go, yours stays, and the check says NOT YET. A link that leads nowhere is replaced.

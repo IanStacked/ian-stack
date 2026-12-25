@@ -221,14 +221,40 @@ class InstallTest(unittest.TestCase):
         add("half-a-path", '[starters]\n"~/x" = "add-on.toml"')
         add("same-place", '[links]\n"{home}/.config/intake/settings.toml" = "add-on.toml"')
         add("two-messages", 'message = "true"')
+        add("nothing-to-restart", "restart = true")
+        add("no-page", 'page = "{home}/pages/mine.md"')
+        add("no-page-in-a-tool", 'page = "{code}/factory/mine.md"')
+        add("no-file-there", '[files]\n"{home}/x" = "{home}/pages/mine.md"')
+        add("no-starter-there", '[starters]\n"{home}/x" = "{home}/pages/mine.md"')
+        add("no-service", 'services = ["{code}/nope/x.service"]')
+        add("no-link", '[links]\n"{home}/x" = "{code}/intake/nope"')
+        add("no-command", "install = []")
+        add("no-program", 'install = ["{code}/intake/nope.py"]')
+        add("no-check", '[checks]\n"It works" = []')
+        add("a-date", "[claude]\nsince = 2026-12-24")
+        add("endless", "[setups.x]\nlike = 'ian-stack-gemini'\nconfig.size = inf")
+        add("two-lines", 'cron = "a\\nb"')
         add("unlike", '[setups.x]\nlike = "nothing"')
         for add_ons, why in {
             ("nothing-here",): "there is no add-on nothing-here",
             ("broken",): "broken: ",
             ("misspelled",): "misspelled: pagee",
             ("wrong-form",): "wrong-form: services",
-            ("no-file",): "no-file: there is no page.md",
+            ("no-file",): "no-file: there is no file",
             ("half-a-path",): "~/x isn't a full path",
+            ("nothing-to-restart", "data-page"): "nothing-to-restart: restart needs services",
+            ("no-page", "context-layer"): "no-page: there is no file",
+            ("no-page-in-a-tool", "factory"): "no-page-in-a-tool: there is no file",
+            ("no-file-there",): "no-file-there: there is no file",
+            ("no-starter-there",): "no-starter-there: there is no file",
+            ("no-service",): "no-service: there is no file",
+            ("no-link", "intake"): "no-link: there is no file",
+            ("no-command",): "no-command: install",
+            ("no-program", "intake"): "nope.py isn't a program that can be run",
+            ("no-check",): "no-check: checks",
+            ("a-date",): "a-date: claude",
+            ("endless",): "endless: setups",
+            ("two-lines",): "two-lines: cron",
             ("unlike",): "x has to be like one of",
             ("chat-title",): "chat-title: it needs context-layer",
             ("hub", "hub"): "hub is on the list twice",
@@ -241,10 +267,21 @@ class InstallTest(unittest.TestCase):
                 done = self.computer.install("wrong")
                 self.assertEqual(done.returncode, 1)
                 self.assertIn(why, done.stderr)
-                self.assertIn("Nothing was changed.", done.stderr)
+                self.assertIn("Nothing was put in place or taken away.", done.stderr)
                 self.assertEqual(self.computer.everything(), before)
                 self.assertEqual(self.computer.record.read_text(), record)
                 self.assertEqual(self.computer.calls(), calls)
+
+    def test_a_mistake_that_shows_once_a_tool_is_fetched_changes_nothing(self):
+        self.computer.add_on("no-page", 'page = "{code}/factory/mine.md"')
+        self.computer.config("wrong", "no-page", "factory")
+        before = self.computer.everything()
+        done = self.computer.install("wrong")
+        self.assertIn("no-page: there is no file", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual(self.computer.everything(), before)
+        self.assertFalse(self.computer.record.exists())
+        self.assertEqual([call.split()[:3] for call in self.changing()], [["gh", "repo", "clone"]])
 
     def test_which_config(self):
         self.assertIn("There is no config mine", self.computer.install("mine").stderr)

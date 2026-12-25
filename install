@@ -28,18 +28,21 @@ GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexd
 RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
 EMPTY = {"config": "", "files": {}, "links": {}, "setups": {}, "services": [], "tools": [], "cron": [], "uninstall": []}
 
-TEXT = lambda value: isinstance(value, str)
+TEXT = lambda value: isinstance(value, str) and value != ""
 TEXTS = lambda value: isinstance(value, list) and all(map(TEXT, value))
-NAMED = lambda value: isinstance(value, dict) and all(map(TEXT, value.values()))
+COMMAND = lambda value: TEXTS(value) and value != []
+NAMED = lambda value: isinstance(value, dict) and all(isinstance(text, str) for text in value.values())
 TABLE = lambda value: isinstance(value, dict)
 # Everything an add-on.toml can say. The README tells what each one does.
 KEYS = {
-    **dict.fromkeys(("about", "repo", "tool", "page", "message", "cron"), TEXT),
-    **dict.fromkeys(("needs", "programs", "services", "install", "uninstall"), TEXTS),
+    **dict.fromkeys(("about", "repo", "tool", "page", "message"), TEXT),
+    **dict.fromkeys(("needs", "programs", "services"), TEXTS),
+    **dict.fromkeys(("install", "uninstall"), COMMAND),
     **dict.fromkeys(("files", "links", "starters", "environment"), NAMED),
-    "claude": TABLE,
-    "setups": lambda value: TABLE(value) and all(map(TABLE, value.values())),
-    "checks": lambda value: TABLE(value) and all(map(TEXTS, value.values())),
+    "cron": lambda value: TEXT(value) and "\n" not in value,
+    "claude": lambda value: TABLE(value) and fits_json(value),
+    "setups": lambda value: TABLE(value) and all(map(TABLE, value.values())) and fits_json(value),
+    "checks": lambda value: TABLE(value) and all(map(COMMAND, value.values())),
     "restart": lambda value: isinstance(value, bool),
 }
 IN_CHATS = ("page", "message", "environment", "claude", "setups")  # the ones that change what a chat starts with
@@ -53,6 +56,14 @@ def works(*command):
     try:
         return subprocess.run([str(c) for c in command], capture_output=True).returncode == 0
     except OSError:
+        return False
+
+
+def fits_json(value):
+    """TOML also has dates and endless numbers, which JSON can't hold."""
+    try:
+        return bool(json.dumps(value, allow_nan=False))
+    except (TypeError, ValueError):
         return False
 
 
@@ -86,7 +97,7 @@ def read(config):
     """{name: what its add-on.toml says}, in the order of the config's list. Stops if anything in it is wrong."""
     file = HERE / "configs" / config / "add-ons.txt"
     if not file.is_file():
-        sys.exit(f"There is no config {config}: {file} isn't there. Nothing was changed.")
+        sys.exit(f"There is no config {config}: {file} isn't there. Nothing was put in place or taken away.")
     lines = [line.split("#")[0].strip() for line in file.read_text().splitlines()]
     names = [line for line in lines if line]
     add_ons, wrong = {}, []
@@ -100,24 +111,35 @@ def read(config):
             wrong.append(f"there is no add-on {name}: {folder / 'add-on.toml'} isn't there")
         except ValueError as error:
             wrong.append(f"{name}: {error}")
-    wrong += [f"{name}: {mistake}" for name, a in add_ons.items() for mistake in mistakes(a, names)]
+    wrong += [f"{name}: {mistake}" for name, a in add_ons.items() for mistake in mistakes(a, add_ons, names)]
     if wrong := wrong or clashes(add_ons):
-        sys.exit(f"{file} can't be used. Nothing was changed.\n" + "\n".join(f"- {what}" for what in wrong))
+        sys.exit(f"{file} can't be used. Nothing was put in place or taken away.\n" + "\n".join(f"- {what}" for what in wrong))
     return add_ons
 
 
-def mistakes(a, names):
-    misfits = [key for key in a if key != "folder" and not (key in KEYS and KEYS[key](a[key]))]
+def misfits_in(a):
+    return [key for key in a if key != "folder" and not (key in KEYS and KEYS[key](a[key]))]
+
+
+def mistakes(a, add_ons, names):
+    misfits = misfits_in(a)
     if misfits:
         return [f"{key} isn't something an add-on.toml can say, or not in this form" for key in misfits]
     places = [place for key in ("files", "links", "starters") for place in a.get(key, {})]
     sources = [*([a["page"]] if "page" in a else []), *a.get("services", [])]
-    sources += [source for key in ("files", "links", "starters") for source in a.get(key, {}).values()]
+    sources += [source for key in ("files", "starters") for source in a.get(key, {}).values()]
+    # A link can lead to what a tool makes later, but not to nothing in this repo or in a tool's code.
+    sources += [source for source in a.get("links", {}).values() if not source.startswith("/") or Path(source).is_relative_to(CODE)]
+    commands = [a[key][0] for key in ("install", "uninstall") if key in a and a[key][0].startswith("/")]
+    # What comes with a tool can't be looked at until its code is here. Then install reads the config again.
+    coming = [CODE / repo for repo in fetched({n: other for n, other in add_ons.items() if not misfits_in(other)}) if not (CODE / repo).exists()]
+    known = lambda source: not any(Path(source).is_relative_to(repo) for repo in coming)
     return [
         *(f"it needs {need}, which isn't on the list" for need in a.get("needs", []) if need not in names),
         *(f"{place} isn't a full path. Start it with {{home}}" for place in places if not place.startswith("/")),
-        # A full path can lead into a tool that isn't here yet.
-        *(f"there is no {source} in its folder" for source in sources if not (source.startswith("/") or (a["folder"] / source).is_file())),
+        *(f"there is no file {a['folder'] / source}" for source in sources if known(source) and not (a["folder"] / source).is_file()),
+        *(f"{command} isn't a program that can be run" for command in commands if known(command) and not shutil.which(command)),
+        *(["restart needs services"] if a.get("restart") and not a.get("services") else []),
         *(f"{id} has to be like one of {', '.join(base_setups())}" for id, setup in a.get("setups", {}).items()
           if setup.get("like") not in base_setups()),
     ]  # fmt: skip
@@ -193,7 +215,7 @@ def wanted(add_ons):
     files = {str(path): (text, path.name == "ian-stack-codex") for path, text in base_files(add_ons).items()}
     links = {}
     for a in add_ons.values():
-        own = {str(UNITS / service): service for service in a.get("services", []) if not service.startswith("/")}
+        own = {str(UNITS / Path(service).name): service for service in a.get("services", []) if not service.startswith("/")}
         for place, name in {**a.get("files", {}), **own}.items():
             source = a["folder"] / name
             files[place] = filled(source, a["folder"]), os.access(source, os.X_OK)
@@ -209,6 +231,11 @@ def wanted(add_ons):
     }
 
 
+def fetched(add_ons):
+    """The repos whose code the add-ons use."""
+    return said(add_ons, "repo") + said(add_ons, "tool")
+
+
 def programs(add_ons):
     """The programs that the base, this file and the add-ons run."""
     has = lambda *keys: any(key in a for a in add_ons.values() for key in keys)
@@ -219,27 +246,30 @@ def programs(add_ons):
         *(["crontab"] if has("cron") else []),
         *(["systemctl"] if has("services") else []),
         *(program for own in said(add_ons, "programs") for program in own),
+        *(own[0] for key in ("install", "uninstall") for own in said(add_ons, key) if not own[0].startswith("/")),
     ]  # fmt: skip
 
 
 def install(config, add_ons):
     if missing := [program for program in dict.fromkeys(programs(add_ons)) if not shutil.which(program)]:
         sys.exit(f"Install these first: {', '.join(missing)}. The README says how.")
-    repos = said(add_ons, "repo") + said(add_ons, "tool")
+    repos = fetched(add_ons)
     if repos and not works("gh", "auth", "status"):
         sys.exit("Sign in to GitHub first: gh auth login")
+
+    for repo in repos:
+        if not (CODE / repo).exists():
+            CODE.mkdir(parents=True, exist_ok=True)
+            run("gh", "repo", "clone", f"IanStacked/{repo}", CODE / repo)
+    add_ons = read(config)  # again, because now the tools' code can be looked at too
+    want = wanted(add_ons)
 
     record = recorded()
     record["config"] = config
     try:
-        for repo in repos:
-            if not (CODE / repo).exists():
-                CODE.mkdir(parents=True, exist_ok=True)
-                run("gh", "repo", "clone", f"IanStacked/{repo}", CODE / repo)
         for tool in said(add_ons, "tool"):
             run("uv", "tool", "install", "--reinstall", CODE / tool)
             note(record["tools"], tool)
-        want = wanted(add_ons)  # only now, because the tools bring some of it
         put(want, add_ons, record)
         take_away(want, record)
     finally:
@@ -380,7 +410,7 @@ def t3_settings():
 def check(add_ons):
     missing = [program for program in dict.fromkeys(programs(add_ons)) if not shutil.which(program)]
     results = {"The programs it needs are installed": missing}
-    if said(add_ons, "repo") + said(add_ons, "tool"):
+    if fetched(add_ons):
         results["GitHub is signed in"] = [] if works("gh", "auth", "status") else ["gh auth login"]
     try:
         want = wanted(add_ons)
@@ -416,7 +446,7 @@ def not_yet(a, want):
     if "tool" in a and not (HOME / ".local/bin" / a["tool"]).exists():
         problems.append(f"{a['tool']} isn't installed")
     if want:
-        own = [*a.get("files", {}), *(str(UNITS / s) for s in a.get("services", []) if not s.startswith("/"))]
+        own = [*a.get("files", {}), *(str(UNITS / Path(s).name) for s in a.get("services", []) if not s.startswith("/"))]
         problems += [f"{place} isn't what it should be" for place in own if not in_place(place, want["files"][place][0])]
     for place, target in a.get("links", {}).items():
         if not Path(place).exists() or Path(place).resolve() != (a["folder"] / target).resolve():
