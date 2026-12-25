@@ -86,6 +86,12 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(read(".local/share/factory/pages"), ians[:2])  # the Factory's agents
         self.assertEqual(read("ian-stack/pages"), ians)  # the context page
 
+    def test_the_context_layer_keeps_the_naked_setups_out(self):
+        self.computer.config("mine", "context-layer")
+        self.works(self.computer.install("mine"))
+        left_out = self.computer.text(".config/shared-memory/leave-out").splitlines()
+        self.assertLessEqual({"t3:claudeAgent", "t3:naked-claude-2", "t3:codex", "t3:antigravity"}, set(left_out))
+
     def test_a_command_runs_with_each_message_in_all_three(self):
         self.computer.add_on("hello", 'message = "say hello"')
         self.computer.config("mine", "hello")
@@ -213,6 +219,44 @@ class InstallTest(unittest.TestCase):
         wake.symlink_to(self.computer.repo / "connect/wakes/app-error")
         self.works(self.computer.install("ian"))
         self.assertEqual(wake.resolve(), (self.computer.repo / "add-ons/app-error/app-error").resolve())
+
+    def test_links_are_repaired_even_when_a_tool_fails_to_install(self):
+        wake = self.computer.home / ".config/intake/wakes/app-error"
+        wake.parent.mkdir(parents=True)
+        wake.symlink_to(self.computer.repo / "connect/wakes/app-error")
+        uv = self.computer.programs / "uv"
+        stand_in = os.readlink(uv)
+        uv.unlink()
+        uv.write_text("#!/bin/sh\nexit 1\n")
+        uv.chmod(0o755)
+        self.assertNotEqual(self.computer.install("ian").returncode, 0)
+        self.assertEqual(wake.resolve(), (self.computer.repo / "add-ons/app-error/app-error").resolve())
+        uv.unlink()
+        uv.symlink_to(stand_in)
+        self.works(self.computer.install("ian"))
+
+    def test_a_file_can_become_a_link_and_a_link_a_file(self):
+        folder = self.computer.add_on("swap", "")
+        (folder / "text").write_text("the same")
+        self.computer.config("mine", "swap")
+        there = self.computer.home / ".config/swap"
+        for kind in ("files", "links", "files"):
+            (folder / "add-on.toml").write_text(f'[{kind}]\n"{{home}}/.config/swap" = "text"')
+            self.works(self.computer.install("mine"))
+            self.assertEqual((there.is_symlink(), there.read_text()), (kind == "links", "the same"))
+
+    def test_another_copy_of_the_repo_can_only_check(self):
+        self.works(self.computer.install("ian"))
+        before, record, calls = self.computer.everything(), self.computer.record.read_text(), self.computer.calls()
+        installed = self.computer.repo
+        self.computer.repo = self.folder / "worktree"
+        self.computer.bring()
+        done = self.computer.install("ian")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"Only the one in {installed.resolve()} can be installed.", done.stderr)
+        self.assertEqual(self.computer.calls(), calls)
+        self.assertIn("ok      factory", self.computer.install("ian", "--check").stdout)
+        self.assertEqual((self.computer.everything(), self.computer.record.read_text()), (before, record))
 
     def test_twice_is_the_same_as_once(self):
         self.works(self.computer.install("ian"))

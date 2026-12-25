@@ -195,6 +195,9 @@ def missing_programs(whole):
 
 
 def install(config, add_ons):
+    home = (CODE / "ian-stack").resolve()
+    if HERE != home:  # links and services would lead into this copy, and break when it is deleted
+        stop(f"This is a copy of the repo in {HERE}. Only the one in {home} can be installed.")
     if repos(add_ons) and not works("gh", "auth", "status"):
         stop("GitHub's command line has to be installed and signed in first: gh auth login")
     for repo in repos(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
@@ -212,16 +215,14 @@ def install(config, add_ons):
     for kind in ("tools", "services", "cron", "uninstall"):
         record[kind] += [thing for thing in whole[kind] if thing not in record[kind]]
     try:
+        take_away(whole, record)  # first, so a file can become a link in the same place, or a link a file
         put(whole, crontab, record)
-        take_away(whole, record)
     finally:
         RECORD.parent.mkdir(parents=True, exist_ok=True)
         RECORD.write_text(json.dumps(record, indent=1) + "\n")
 
 
 def put(whole, crontab, record):
-    for tool in whole["tools"]:
-        run("uv", "tool", "install", "--reinstall", CODE / tool)
     for place, (text, executable) in whole["files"].items():
         write(Path(place), text.encode(), executable, record["files"])
     for place, target in whole["links"].items():
@@ -230,6 +231,8 @@ def put(whole, crontab, record):
         if not os.path.lexists(place):
             write(Path(place), text.encode(), executable, {})
     connect(whole["setups"], record["setups"])
+    for tool in whole["tools"]:  # this can fail, so everything above is in place by now
+        run("uv", "tool", "install", "--reinstall", CODE / tool)
     if whole["services"]:
         run("systemctl", "--user", "daemon-reload")
         run("systemctl", "--user", "enable", "--now", *whole["services"])

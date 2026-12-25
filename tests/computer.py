@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 STAND_INS = ("systemctl", "crontab", "uv", "gh", "git", "rsync", "t3", "claude", "codex")
-REAL = ("sh", "bash", "env", "basename", "mkdir", "rm", "test")  # nothing else is on the PATH
+REAL = ("cat", "sh", "bash", "env", "basename", "mkdir", "rm", "test")  # nothing else is on the PATH
 
 
 class Computer:
