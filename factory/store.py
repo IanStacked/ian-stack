@@ -5,33 +5,10 @@ import json
 import os
 import secrets
 import sqlite3
-import tempfile
 import time
-from math import inf
 from pathlib import Path
 
 HOME = Path(os.environ.get("FACTORY_HOME") or Path.home() / ".local/share/factory")
-
-DEFAULTS = {  # the numbers in settings.json, for when it leaves one out
-    "test_timeout_minutes": 30,  # not counting time spent paused
-    "poll_seconds": 60,  # between looks at a pull request
-    "after_merge_start_minutes": 10,  # after a merge with nothing started
-    "after_merge_max_minutes": 120,  # after a merge before the task ends anyway
-    "start_free_memory_pct": 25,  # start or resume a step with at least this much memory free
-    "pause_free_memory_pct": 10,  # pause test runs below this
-    "max_cpu_busy_pct": 90,  # start or resume a step below this
-    "step_gap_seconds": 10,  # after a start or resume before the next one, so that its use has begun to show
-}
-RANGES = {  # the lowest and highest each can be
-    "test_timeout_minutes": (1, inf),
-    "poll_seconds": (1, inf),
-    "after_merge_start_minutes": (0, inf),
-    "after_merge_max_minutes": (1, inf),
-    "start_free_memory_pct": (1, 99),
-    "pause_free_memory_pct": (0, 98),
-    "max_cpu_busy_pct": (1, 100),
-    "step_gap_seconds": (0, inf),
-}
 
 SCHEMA = """
 create table if not exists tasks (
@@ -80,41 +57,12 @@ def pages():
 
 def settings():
     """What settings.json says: the default models, as provider:model under "builder" and "reviewer",
-    their efforts under "builder_effort" and "reviewer_effort", and the numbers in DEFAULTS.
+    and their efforts under "builder_effort" and "reviewer_effort".
 
     What isn't set is left out.
     """
     file = HOME / "settings.json"
     return json.loads(file.read_text()) if file.exists() else {}
-
-
-def fits(name, value):
-    low, high = RANGES[name]
-    return type(value) is int and low <= value <= high
-
-
-def config():
-    """Every number in DEFAULTS, as settings.json has it now.
-
-    One that is missing or can't be used is its default. So are two that can't go together.
-    """
-    try:
-        saved = settings()
-    except ValueError:  # a slip while editing the file by hand must not stop the tasks
-        saved = {}
-    now = {name: saved[name] if name in saved and fits(name, saved[name]) else default for name, default in DEFAULTS.items()}
-    if now["pause_free_memory_pct"] >= now["start_free_memory_pct"]:
-        now.update({name: DEFAULTS[name] for name in ("pause_free_memory_pct", "start_free_memory_pct")})
-    if now["after_merge_max_minutes"] < now["after_merge_start_minutes"]:
-        now.update({name: DEFAULTS[name] for name in ("after_merge_max_minutes", "after_merge_start_minutes")})
-    return now
-
-
-def save_settings(new):
-    HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.NamedTemporaryFile("w", dir=HOME, prefix="settings.", delete=False) as file:
-        file.write(json.dumps(new, indent=2) + "\n")
-    os.replace(file.name, HOME / "settings.json")  # in one go, because another save or `factory start` may be reading it
 
 
 def connect():
@@ -176,31 +124,17 @@ def check_open(task_id):
 
 
 def step(task_id, kind, text, /, **data):
-    """Save a step. Returns its row, for `reword`."""
     db = connect()
-    row = db.execute(
+    db.execute(
         "insert into steps (task, at, kind, text, data) values (?, ?, ?, ?, ?)",
         (task_id, time.time(), kind, text, json.dumps(data)),
-    ).lastrowid
-    db.close()
-    return row
-
-
-def reword(row, text):
-    db = connect()
-    db.execute("update steps set text = ? where id = ?", (text, row))
+    )
     db.close()
 
 
 def steps(task_id):
     rows = _rows("select * from steps where task = ? order by id", task_id)
     return [{**row, "data": json.loads(row["data"])} for row in rows]
-
-
-def held(task_id):
-    """The step that says this task is waiting for room or paused, and why. None if it is neither."""
-    last = _rows("select * from steps where task = ? order by id desc limit 1", task_id)[0]
-    return last if last["kind"] in ("waiting for room", "paused") else None
 
 
 def hold_lock():

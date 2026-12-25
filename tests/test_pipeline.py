@@ -1,13 +1,16 @@
 """The pipeline with a real git repo and stand-ins for T3 Code and GitHub."""
 
 import json
+import os
 import subprocess
 import sys
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from factory import cli, computer, github, page, pipeline, room, store, t3, words
+from factory import cli, github, pipeline, store, t3, words
 
 BUILT = {"status": "done", "text": "Added it.", "title": "Add it", "tests": "true"}
 CLEAN = {"breaks": [], "can_go": [], "summary": "Fine."}
@@ -27,13 +30,6 @@ def world(tmp_path, monkeypatch):
     """A task on a repo, agents that give the scripted results, and what reached the chat and GitHub."""
     monkeypatch.setattr(store, "HOME", tmp_path / "store")
     monkeypatch.setattr(pipeline.time, "sleep", lambda seconds: None)
-    monkeypatch.setattr(room.threading.Event, "wait", lambda event: event.is_set() or room.look())
-    monkeypatch.setattr(pipeline, "POLL", None)
-    store.save_settings({"step_gap_seconds": 0})
-    monkeypatch.setattr(computer, "free_memory", lambda: 0.5)
-    monkeypatch.setattr(computer, "processors_busy", lambda: 0.5)
-    monkeypatch.setattr(computer, "in_scope", lambda name, command: command)
-    monkeypatch.setattr(computer, "end_scope", lambda name: None)
     repo, copy, rcopy = tmp_path / "repo", tmp_path / "copy", tmp_path / "rcopy"
     me = "git config user.name t && git config user.email t@example.com"
     sh(tmp_path, "git init -q --bare -b main origin.git && git clone -q origin.git repo")
@@ -133,7 +129,7 @@ def test_review_goes_to_home_chat_with_conversation_and_diff_size(world):
     assert f"factory ship {world.task}" in world.told[0]
 
 
-def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_diff(world):
+def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_diff(world, monkeypatch, capsys):
     found = {"breaks": ["bug A", "rare edge B"], "can_go": ["cut C"], "summary": "Look 1."}
     world.results = [build(world, "app.py", "v1\n"), found, build(world, "app.py", "v2\n"), CLEAN]
     world.move(3)
@@ -153,6 +149,10 @@ def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_di
     assert "Left rare edge B alone" in world.pr_bodies[0]
     assert "- rare edge B" in world.pr_bodies[0]
     assert "- cut C" in world.pr_bodies[0]
+    monkeypatch.setattr(sys, "argv", ["factory", "show", world.task])
+    cli.main()
+    shown = capsys.readouterr().out
+    assert "answer: fix\nFix bug A" in shown and "answer: ship\nLeft rare edge B" in shown
     assert world.settled == ["reviewer-thread", "reviewer-thread", "builder-thread"]
 
 
@@ -275,18 +275,17 @@ def test_nothing_new_starts_on_a_task_before_its_old_step_is_over(world, monkeyp
     monkeypatch.setattr(pipeline, "run_tests", run_tests)
 
     did = []
-    monkeypatch.setattr(computer, "end_scope", lambda name: did.append(name))
     monkeypatch.setattr(t3, "find", lambda repo, title: title)
     monkeypatch.setattr(t3, "wait_until_idle", did.append)
-    monkeypatch.setattr(room, "carry_on", lambda step, start=room.carry_on: (did.append("new"), start(step)))
 
     def stops(*args):
+        did.append("new")
         raise KeyboardInterrupt
     world.results = [stops]
     with pytest.raises(KeyboardInterrupt):
         pipeline.run(world.task)
     old = {"builder": [f"Factory {world.task}: build"], "tests": [], "reviewer": [f"Factory {world.task}: review"]}[during]
-    assert did == [f"factory-tests-{world.task}", *old, "new"] and room.steps == []
+    assert did == [*old, "new"]
 
 
 def test_a_strangers_comment_does_not_reach_the_chat(world):
@@ -429,14 +428,6 @@ def test_diff_stat_separates_code_tests_and_docs(world):
     world.commit("test_app.py", "x\ny\n")
     world.commit("README.md", "doc\n")
     assert github.diff_stat(str(world.copy), "origin/main") == "+3/-0 code, +2/-0 tests, +1/-0 docs (3 files)"
-
-
-def test_agent_trace_renders_both_new_and_legacy_review_rows(world):
-    world.results = [build(world), {"breaks": ["b1"], "can_go": ["c1", "c2"], "summary": "Checked."}]
-    world.move(2)
-    html = page.trace(store.get(world.task))
-    assert "Reviewer: 1 breaks, 2 can go" in html
-    assert "Sent to the home chat" in html
 
 
 def test_checks_and_statuses_are_read_as_one_list(monkeypatch):
@@ -655,7 +646,12 @@ def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, during):
     world.results = {"builder": [then(build(world))], "question": [then(ask)], "tests": [build(world)],
                      "reviewer": [build(world), then(CLEAN)], "push": [build(world), CLEAN]}[during]  # fmt: skip
     if during == "tests":
-        monkeypatch.setattr(computer, "in_scope", lambda name, command: (cancel(world.task), command)[1])
+        class Runs(set):
+            def add(self, process):
+                super().add(process)
+                cancel(world.task)
+        monkeypatch.setattr(pipeline, "test_runs", Runs())
+        store.update(world.task, tests="sleep 60")
     if during == "push":
         world.move(3)
         world.told.clear()
@@ -669,13 +665,58 @@ def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, during):
     assert world.settled[-1] == task["thread"] and "error" not in world.kinds()
 
 
+@pytest.fixture
+def running(tmp_path, monkeypatch):
+    """A task whose tests leave a program behind, and a check that all of them are gone."""
+    monkeypatch.setattr(store, "HOME", tmp_path / "store")
+    monkeypatch.setattr(pipeline, "test_runs", set())
+    monkeypatch.setattr(pipeline, "test_runs_lock", threading.Lock())
+    fields = {"repo": "", "request": "x", "chat": "", "builder": "a:b", "reviewer": "c:d", "base": "main", "tests": ""}
+    task = store.get(store.add(**fields, worktree=str(tmp_path)))
+
+    def gone():
+        group = int((tmp_path / "group").read_text())
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            try:
+                os.killpg(group, 0)
+            except (ProcessLookupError, PermissionError):
+                return True
+            time.sleep(0.05)
+    return task, gone
+
+
+@pytest.mark.parametrize("last, limit, ending", [
+    ("true", 1, "passed"), ("exit 3", 1, "FAILED, exit 3"), ("sleep 60", 0.001, "FAILED, stopped at the 0.001-minute limit"),
+])  # fmt: skip
+def test_a_test_run_ends_with_everything_it_started(running, monkeypatch, last, limit, ending):
+    task, gone = running
+    monkeypatch.setattr(pipeline, "TEST_TIMEOUT_MINUTES", limit)
+    pipeline.run_tests(task, f"echo $$ > group; echo begun; sleep 60 & {last}")
+    step = store.steps(task["id"])[-1]
+    assert step["data"]["ending"] == ending and step["text"].endswith("begun") and step["data"]["passed"] == (ending == "passed")
+    assert gone() and not pipeline.test_runs
+
+
+def test_a_stop_ends_the_test_runs_and_does_not_call_them_failed(running, tmp_path):
+    task, gone = running
+    thread = threading.Thread(target=pipeline.run_tests, args=(task, "echo $$ > new; mv new group; sleep 60 & sleep 60"))
+    thread.start()
+    while not (tmp_path / "group").exists():
+        time.sleep(0.01)
+    pipeline.stop_tests()
+    assert gone()
+    thread.join(1.5)
+    assert thread.is_alive() and [s["kind"] for s in store.steps(task["id"])] == ["request"]
+    pipeline.test_runs_lock.release()
+    thread.join()
+
+
 def test_cancel_works_on_a_waiting_task_and_only_once(world, monkeypatch, capsys):
-    ended = []
-    monkeypatch.setattr(computer, "end_scope", ended.append)
     pipeline.ask_chat(store.get(world.task), "GitHub said no", kind="stopped")
     monkeypatch.setattr("sys.argv", ["factory", "cancel", world.task])
     cli.main()
-    assert store.get(world.task)["state"] == "closed" and ended == [f"factory-tests-{world.task}"]
+    assert store.get(world.task)["state"] == "closed"
     assert "is cancelled" in capsys.readouterr().out
     pipeline.run(world.task)
     with pytest.raises(SystemExit, match="already closed"):
@@ -701,8 +742,7 @@ def test_only_an_agents_turn_has_no_time_limit(monkeypatch):
     assert limits == [None]
     t3.tell("chat", "Hello")
     github.git("/repo", "status")
-    computer.end_scope("a")
-    assert len(limits) == 4 and all(limits[1:])
+    assert len(limits) == 3 and all(limits[1:])
 
 
 def test_t3_code_that_hangs_is_like_any_failure_of_it(monkeypatch):

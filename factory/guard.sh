@@ -14,10 +14,11 @@ secret="$secret|AKIA[0-9A-Z]{16}|[sr]k_live_[A-Za-z0-9]{16})"
 check() {
     what=$1 mark=$2
     shift 2
+    # Each `(` before a pattern is for the sh on a Mac, which can't read a `case` inside `$()` without it.
     file=$("$@" --name-only -z --diff-filter=ACMR | tr '\0' '\n' | while IFS= read -r path; do
         case ${path##*/} in
-        .env*.example | .env*.sample | .env*.template) ;;
-        .env | .env.* | *.pem | *.key | id_rsa | id_ed25519 | serviceAccountKey.json | telegram.toml | .secrets.sh)
+        (.env*.example | .env*.sample | .env*.template) ;;
+        (.env | .env.* | *.pem | *.key | id_rsa | id_ed25519 | serviceAccountKey.json | telegram.toml | .secrets.sh)
             printf '%s\n' "$path"
             break ;;
         esac
