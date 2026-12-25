@@ -1,10 +1,10 @@
 # shared-memory
 
-Working name. Past agent chats are kept as plain text files on this computer, one file per chat, named by the date it started. Each message shows who wrote it and when, word for word, and which model wrote it where that is known. Commits and pull requests a chat made are noted where they happened. Command output is left out.
+Past agent chats are kept as plain text files on this computer, one file per chat, named by the date it started. Each message shows who wrote it and when, word for word, and which model wrote it where that is known. Commits and pull requests a chat made are noted where they happened. Command output is left out.
 
 Works with any model and in any repo. Our own checks run on our side, and anything a repo or GitHub adds is extra.
 
-It reads Claude Code's transcripts and T3 Code's store, whichever model T3 ran. Everything stays local. It needs Python 3.11 or newer, on Linux or a Mac, and nothing else.
+It reads Claude Code's transcripts and T3 Code's store, whichever model T3 ran. Everything stays local. It needs Python 3.11 or newer, on Linux or a Mac, and nothing else. On Windows it runs inside WSL (Windows Subsystem for Linux).
 
 ## Use
 
