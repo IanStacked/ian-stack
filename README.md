@@ -2,6 +2,21 @@
 
 How Ian works with AI agents, and the one place to start from. Point an agent here to understand the whole stack, or to set it up on a new computer.
 
+## Principles
+
+What every piece here is held to:
+
+1. **Ian understands every part.** If he can, agents can too. That keeps it simple.
+2. **One job each.** Every piece is its own repo and works without the others.
+3. **Easy to make yours.** Each piece has one obvious place to add your own: a page, a number, a wake-up.
+4. **Any model, any repo.** Nothing gets special handling for one of them.
+5. **One chat is home for a task.** It sees the work through to the end, together with the Factory.
+6. **An open chat means something.** What's finished gets out of the way.
+7. **It keeps moving without him.** What can't be undone waits for him.
+8. **If nobody uses it, it goes.** Nothing is built for a problem that hasn't happened.
+
+How Ian works with agents is in [`pages/`](pages).
+
 ## The pieces
 
 Each tool is its own repo and works without the others. This repo holds what connects them.
