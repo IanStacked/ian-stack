@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Shows a T3 Code chat its own title with each message, so it keeps the tag at the start right."""
+import os
+import sqlite3
+from pathlib import Path
+
+store = Path.home() / ".t3/userdata/statev2.sqlite"
+if store.exists():
+    db = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)
+    row = db.execute("SELECT title FROM orchestration_v2_projection_threads WHERE thread_id = ?",
+                     (os.environ["SHARED_MEMORY_CHAT"],)).fetchone()
+    if row:
+        print(f'This chat\'s title is "{row[0]}". Before you finish, make its tag match: '
+              "[you] needs Ian's eyes or decision, [working] the Factory or background work is running, "
+              "[settle] finished and safe to settle.")
