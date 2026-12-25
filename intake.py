@@ -31,10 +31,18 @@ class Broken(Exception):
 
 
 # The record: {"at": when the last run was, "homes": {...}}. A home is one wake in one project, and has one chat.
+# A problem in it has "twice": two runs in a row saw it, "missed": how many runs in a row haven't seen it since,
+# "told": the chat that knows about it, and "rang": whether the phone does. It stays until both know that it is over.
 
 
 def load():
-    return json.loads(RECORD.read_text()) if RECORD.exists() else {"at": 0, "homes": {}}
+    record = json.loads(RECORD.read_text()) if RECORD.exists() else {"at": 0, "homes": {}}
+    for home in record["homes"].values():  # one from before the phone had its own state
+        if "called" not in home:
+            home["called"] = 0
+            for problem in home["problems"].values():
+                problem |= {"missed": 0, "rang": False, "told": home["chat"] if problem["told"] else ""}
+    return record
 
 
 def save(record):
@@ -111,22 +119,38 @@ def run_wakes():
 
 
 def take_in(homes, found, broken):
-    """Note for each problem whether two runs in a row have seen it, and forget what is over."""
+    """Note for each problem whether two runs in a row have seen it, and how many have missed it since."""
     for wake, project in found:
-        empty = {"wake": wake, "project": project, "chat": "", "tried": 0, "phone": "", "problems": {}}
+        empty = {"wake": wake, "project": project, "chat": "", "tried": 0, "called": 0, "problems": {}}
         homes.setdefault(f"{wake}:{project}", empty)
     for home in homes.values():
-        old = home["problems"]
+        problems = home["problems"]
         if home["wake"] in broken:  # nobody knows what is over
-            home["problems"] = {name: problem for name, problem in old.items() if problem["twice"]}
+            home["problems"] = {name: p for name, p in problems.items() if p["twice"] or p["told"] or p["rang"]}
             continue
-        home["problems"] = {
-            name: {**problem, "twice": name in old, "told": name in old and old[name]["told"]}
-            for name, problem in found.get((home["wake"], home["project"]), {}).items()
-        }
+        seen = found.get((home["wake"], home["project"]), {})
+        for name, problem in problems.items():
+            if name not in seen:
+                problem["missed"] += 1
+                problem["twice"] = problem["twice"] and problem["missed"] < 2
+        for name, problem in seen.items():
+            old = problems.get(name, {"twice": False, "missed": 1, "told": "", "rang": False})
+            problems[name] = {**old, **problem, "twice": old["twice"] or not old["missed"], "missed": 0}
+
+
+def is_new(problem):
+    return problem["twice"] and not problem["missed"]
+
+
+def is_over(problem):
+    return problem["missed"] and not problem["twice"]
 
 
 # Telling the chat and the phone
+
+
+def headline(problems):
+    return problems[0]["title"] + (f" and {len(problems) - 1} more" if len(problems) > 1 else "")
 
 
 def settings():
@@ -146,7 +170,7 @@ def settings():
 def tell_chat(home, keep):
     """Tell the home's chat what it hasn't heard, or open one. At most one attempt an hour. `keep` saves the record."""
     now, before = time.time(), home["tried"]
-    new = [problem for problem in home["problems"].values() if problem["twice"] and not problem["told"]]
+    new = [problem for problem in home["problems"].values() if is_new(problem) and not problem["told"]]
     if not new or now - before < HOUR:
         return
     state = t3.state(home["chat"]) if home["chat"] and now - before <= WEEK else "gone"
@@ -162,26 +186,61 @@ def tell_chat(home, keep):
         if home["chat"]:
             t3.send(home["chat"], words.LATER.format(report=report))
         else:
-            title = new[0]["title"] + (f" and {len(new) - 1} more" if len(new) > 1 else "")
-            home["chat"] = t3.start(home["project"], title, words.OPENING.format(report=report), **chosen)
-            if (CONFIG / "phone").exists():
-                home["phone"] = f"{words.one_line(os.path.basename(home['project']))}: {title}"
+            home["chat"] = t3.start(home["project"], headline(new), words.OPENING.format(report=report), **chosen)
     except t3.Refused:
         home["tried"] = before
         raise
     for problem in new:
-        problem["told"] = True
+        problem["told"] = home["chat"]
     keep()
 
 
-def call_phone(home, keep):
-    file = CONFIG / "phone"
-    if home["phone"] and file.exists():
+def tell_chat_it_is_over(home, keep):
+    """Tell each chat which of the problems it was told are over."""
+    over = [problem for problem in home["problems"].values() if problem["told"] and is_over(problem)]
+    for chat in {problem["told"]: None for problem in over}:
+        state = t3.state(chat)
+        if state == "asking":
+            continue
+        ended = [problem for problem in over if problem["told"] == chat]
+        for problem in ended:
+            problem["told"] = ""
+        keep()  # first, so that a note without an answer is not sent twice
+        if state == "gone":
+            continue
+        titles = [{**problem, "text": ""} for problem in ended]
         try:
-            run_file(file, home["phone"] + "\n")
+            t3.send(chat, words.RESOLVED.format(report=words.report(home["wake"], home["project"], titles)))
+        except t3.Refused:
+            for problem in ended:
+                problem["told"] = chat
+            raise
+
+
+def call_phone(home, keep):
+    """One line for what is over, and at most once an hour one for what is new."""
+    file, now = CONFIG / "phone", time.time()
+    problems = home["problems"].values()
+    over = [problem for problem in problems if problem["rang"] and is_over(problem)]
+    if not file.exists():
+        for problem in over:
+            problem["rang"] = False
+        return
+    new = [problem for problem in problems if is_new(problem) and not problem["rang"]]
+    if now - home["called"] < HOUR:
+        new = []
+    project = words.one_line(os.path.basename(home["project"]))
+    for some, line in ((over, f"Resolved in {project}"), (new, project)):
+        if not some:
+            continue
+        try:
+            run_file(file, f"{line}: {headline(some)}\n")
         except Broken as why:
             raise Broken(f"{file}: {why}") from None
-        home["phone"] = ""
+        for problem in some:
+            problem["rang"] = some is new
+        if some is new:
+            home["called"] = now
         keep()
 
 
@@ -194,13 +253,18 @@ def run():
         take_in(record["homes"], *run_wakes())
         record["at"] = time.time()
         failed = False
-        for home in record["homes"].values():
-            for step in (tell_chat, call_phone):
+        homes = record["homes"].values()
+        for step in (call_phone, tell_chat_it_is_over, tell_chat):  # every phone line goes before T3 Code is asked
+            for home in homes:
                 try:
                     step(home, lambda: save(record))
                 except Exception as error:  # the other chats still get told
                     print(f"{home['wake'] or 'intake'}, {home['project']}: {type(error).__name__}: {error}", file=sys.stderr)
                     failed = True
+        for home in homes:
+            home["problems"] = {
+                name: p for name, p in home["problems"].items() if p["told"] or p["rang"] or not is_over(p)
+            }
         save(record)
     return failed
 
@@ -211,12 +275,13 @@ def show():
         print("Intake hasn't run yet.")
         return
     print(f"Last run: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(record['at']))}")
-    homes = [home for home in record["homes"].values() if home["problems"]]
-    for home in homes:
+    homes = [(home, [p for p in home["problems"].values() if not is_over(p)]) for home in record["homes"].values()]
+    homes = [(home, problems) for home, problems in homes if problems]
+    for home, problems in homes:
         print(f"\n{words.one_line(home['project'])}, from {home['wake'] or 'Intake itself'}")
         if home["chat"]:
             print(f"Chat: {t3.link(home['chat'])}")
-        for problem in home["problems"].values():
+        for problem in problems:
             note = "" if problem["told"] else " (not told yet)" if problem["twice"] else " (seen once)"
             print(f"- {problem['title']}{note}")
     if not homes:

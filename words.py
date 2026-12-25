@@ -1,4 +1,4 @@
-"""What agents read. The two messages below are all that Intake says to a chat."""
+"""What agents read. The three messages below are all that Intake says to a chat."""
 
 import unicodedata
 
@@ -12,6 +12,11 @@ If it is nothing, say why."""
 
 LATER = """\
 More from Intake, for this chat.
+
+{report}"""
+
+RESOLVED = """\
+Resolved: Intake no longer sees this.
 
 {report}"""
 
