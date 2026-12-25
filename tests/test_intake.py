@@ -497,14 +497,23 @@ class Commands(World):
         domain = f"gui/{os.getuid()}"
         job = f"{domain}/com.ianstacked.intake"
         log = self.fake / "launchctl.log"
-        # Like the real one, bootout fails when the job isn't loaded.
+        # Like the real one: bootout fails when the job isn't loaded, and returns before a loaded one is gone. Here it
+        # is gone after two prints. Until then, bootstrap fails.
         program(self.fake / "launchctl", f"""
 import pathlib, sys
-log = pathlib.Path({str(log)!r})
-before = log.read_text().splitlines() if log.exists() else []
-log.write_text("\\n".join([*before, " ".join(sys.argv[1:])]))
-if sys.argv[1] == "bootout" and not (before and before[-1].startswith("bootstrap")):
-    sys.exit(3)
+state = pathlib.Path(__file__ + ".state")
+now = state.read_text() if state.exists() else "gone"
+command = sys.argv[1]
+with open({str(log)!r}, "a") as log:
+    print(*sys.argv[1:], file=log)
+after = {{
+    "bootout": {{"loaded": "leaving"}},
+    "print": {{"loaded": "loaded", "leaving": "almost gone", "almost gone": "gone"}},
+    "bootstrap": {{"gone": "loaded"}},
+}}[command]
+if now not in after:
+    sys.exit(5)
+state.write_text(after[now])
 """)
         with mock.patch.object(sys, "platform", "darwin"), contextlib.redirect_stdout(io.StringIO()):
             intake.install()
@@ -518,8 +527,8 @@ if sys.argv[1] == "bootout" and not (before and before[-1].startswith("bootstrap
             })  # fmt: skip
             intake.uninstall()
         self.assertFalse(intake.AGENT.exists())
-        start = [f"bootout {job}", f"bootstrap {domain} {intake.AGENT}"]
-        self.assertEqual(log.read_text().splitlines(), [*start, *start, f"bootout {job}"])
+        out, look, start = f"bootout {job}", f"print {job}", f"bootstrap {domain} {intake.AGENT}"
+        self.assertEqual(log.read_text().splitlines(), [out, look, start, out, look, look, look, start, out])
         self.assertFalse((self.fake / "systemctl.log").exists())
 
 

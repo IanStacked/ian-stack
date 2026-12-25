@@ -335,7 +335,7 @@ def launch_agent():
 
 
 def launchctl(*args, **options):
-    subprocess.run(["launchctl", *args], **options)
+    return subprocess.run(["launchctl", *args], **options)
 
 
 def install():
@@ -344,7 +344,12 @@ def install():
         AGENT.parent.mkdir(parents=True, exist_ok=True)
         AGENT.write_bytes(plistlib.dumps(launch_agent()))
         domain = f"gui/{os.getuid()}"
-        launchctl("bootout", f"{domain}/{AGENT.stem}", capture_output=True)  # fails when it wasn't installed
+        job = f"{domain}/{AGENT.stem}"
+        launchctl("bootout", job, capture_output=True)  # fails when it wasn't installed
+        for _ in range(50):  # it can return before the job is gone, and bootstrap fails until then
+            if launchctl("print", job, capture_output=True).returncode:
+                break
+            time.sleep(0.2)
         launchctl("bootstrap", domain, str(AGENT), check=True)
     else:
         UNITS.mkdir(parents=True, exist_ok=True)
