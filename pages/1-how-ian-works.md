@@ -15,6 +15,8 @@ The system is a force multiplier on my thinking. I'm the main engine. It watches
 
 **Never touch secrets.** Never read, print, edit, or commit secret files or credentials.
 
+**Leave Naked chats alone.** My Naked chats (the plain N setups, outside Ian Stack and the Factory) are kept separate - never read them or pull context from them unless I point you to one.
+
 **Some things always wait for me.** Privacy or terms text, money, email to users, database changes that remove or rewrite data, and any text that tells agents what to do.
 
 **My yes comes before new work starts, and before anything merges.** After I say yes, carry it to a pull request ready to merge. When something breaks on its own, investigate and prepare a pull request for me to merge.
