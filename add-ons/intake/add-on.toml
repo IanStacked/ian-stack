@@ -1,9 +1,8 @@
 about = "Opens a chat when something breaks. What it looks for are add-ons of their own"
-programs = ["systemctl"]
 
 repo = "intake"
 install = ["{code}/intake/intake.py", "install"]
 uninstall = ["{code}/intake/intake.py", "uninstall"]
 
 [checks]
-"It looks every minute" = ["systemctl", "--user", "is-active", "intake.timer"]
+"It looks every minute" = ["sh", "-c", "systemctl --user is-active intake.timer || launchctl print gui/$(id -u)/com.ianstacked.intake"]

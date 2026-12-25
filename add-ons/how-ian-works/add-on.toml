@@ -4,4 +4,4 @@ page = "page.md"
 
 [links]
 "{home}/.local/share/factory/pages/1-how-ian-works.md" = "page.md"  # the Factory's agents read it too
-"{home}/ian-stack/pages/1-how-ian-works.md" = "page.md"  # and the context page shows it
+"{home}/ian-stack/pages/1-how-ian-works.md" = "page.md"  # and a page of yours can show it

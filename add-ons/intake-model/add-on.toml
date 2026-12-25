@@ -1,5 +1,0 @@
-about = "The setup and model for the chats Intake opens"
-needs = ["intake"]
-
-[links]
-"{home}/.config/intake/settings.toml" = "settings.toml"

@@ -2,10 +2,11 @@ about = "Takes an approved request to a pull request that is ready to merge, and
 
 tool = "factory"
 page = "{code}/factory/factory/page.md"
-services = ["factory.service"]
 
-[files]
-"{home}/.config/systemd/user/factory.service" = "factory.service"
+[services.factory]
+description = "The Factory (works on saved requests)"
+command = ["{home}/.local/bin/factory", "run"]
+env.PATH = "{home}/.local/bin:{home}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 [checks]
 "The Factory can reach T3 Code" = ["{home}/.local/bin/factory", "models"]

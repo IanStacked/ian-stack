@@ -1,5 +1,0 @@
-about = "Intake looks for live projects of Ian's that are down"
-needs = ["intake"]
-
-[links]
-"{home}/.config/intake/wakes/project-down" = "project-down"

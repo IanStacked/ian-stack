@@ -2,4 +2,4 @@ about = "Intake looks for backups that are late or failed"
 needs = ["intake", "backups"]
 
 [links]
-"{home}/.config/intake/wakes/backups-late" = "backups-late"
+"{home}/.config/intake/wakes/backups-late" = "{code}/intake/examples/wakes/backups-late"

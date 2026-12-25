@@ -1,8 +1,6 @@
 about = "Refuses a push from a chat that overwrites commits or deletes main, and a commit or push with a secret"
-needs = ["factory"]  # it makes the guard
-
-[links]
-"{home}/ian-stack/git-hooks" = "{home}/.local/share/factory/hooks"
+install = ["{here}/hooks", "{home}/ian-stack/git-hooks"]
+uninstall = ["{here}/hooks", "{home}/ian-stack/git-hooks", "remove"]
 
 [environment]
 GIT_CONFIG_COUNT = "1"

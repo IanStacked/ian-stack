@@ -11,5 +11,5 @@ if store.exists():
                      (os.environ["SHARED_MEMORY_CHAT"],)).fetchone()
     if row:
         print(f'This chat\'s title is "{row[0]}". Before you finish, make its tag match: '
-              "[you] needs Ian's eyes or decision, [working] the Factory or background work is running, "
+              "[you] needs your eyes or decision, [working] the Factory or background work is running, "
               "[settle] finished and safe to settle.")

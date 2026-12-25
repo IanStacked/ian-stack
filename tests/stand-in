@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 HOME, STATE = Path.home(), Path(os.environ["STATE"])
-UNITS, ACTIVE, CRONTAB = HOME / ".config/systemd/user", STATE / "active", STATE / "crontab"
+UNITS, AGENTS, ACTIVE, CRONTAB = HOME / ".config/systemd/user", HOME / "Library/LaunchAgents", STATE / "active", STATE / "crontab"
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
 with open(STATE / "calls", "a") as calls:
     print(name, *args, file=calls)
@@ -33,6 +33,22 @@ def systemctl(user, do, *args):
                 (UNITS / unit).unlink()
 
 
+def launchctl(do, where, *args):
+    assert where.startswith(f"gui/{os.getuid()}")
+    file = Path(args[0]) if args else AGENTS / f"{Path(where).name}.plist"
+    there = ACTIVE / file.name
+    if do == "bootstrap":  # the real one refuses these too
+        if there.exists() or file.parent != AGENTS or not file.exists():
+            return 5
+        there.touch()
+    elif not there.exists():
+        return 113
+    elif do == "bootout":
+        there.unlink()
+    elif do == "print":
+        print("state = running")
+
+
 def crontab(what):
     if what == "-":
         CRONTAB.write_text(sys.stdin.read())
@@ -51,10 +67,21 @@ def uv(tool, do, *args):
     program.chmod(0o755)
 
 
-def gh(what, do, *args):
-    if do == "clone":
-        shutil.copytree(Path(__file__).resolve().parent / "tools" / Path(args[0]).name, args[1])
+def git(do, url, place):
+    if (STATE / "private").exists():
+        sys.exit("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
+    clone(url.removesuffix(".git"), place)
 
 
-programs = {"systemctl": systemctl, "crontab": crontab, "uv": uv, "gh": gh}
+def gh(what, do, name, place):
+    if (STATE / "signed-out").exists():
+        return 4
+    clone(name, place)
+
+
+def clone(repo, place):
+    shutil.copytree(Path(__file__).resolve().parent / "tools" / Path(repo).name, place)
+
+
+programs = {"systemctl": systemctl, "launchctl": launchctl, "crontab": crontab, "uv": uv, "git": git, "gh": gh}
 sys.exit(programs[name](*args) if name in programs else 0)

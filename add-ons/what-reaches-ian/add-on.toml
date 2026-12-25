@@ -3,4 +3,4 @@ about = "What a message to Ian looks like. Only for chats: the Factory's agents 
 page = "page.md"
 
 [links]
-"{home}/ian-stack/pages/3-what-reaches-ian.md" = "page.md"  # the context page shows it
+"{home}/ian-stack/pages/3-what-reaches-ian.md" = "page.md"  # a page of yours can show it

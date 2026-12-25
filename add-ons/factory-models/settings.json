@@ -1,4 +1,0 @@
-{
-  "builder": "claudeAgent:claude-opus-5-6",
-  "reviewer": "codex:gpt-6.3-astra"
-}

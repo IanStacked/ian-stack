@@ -1,3 +1,0 @@
-#!/bin/sh
-export SHARED_MEMORY_DATA={home}/ian-stack/data
-exec {home}/.local/bin/shared-memory "$@"
