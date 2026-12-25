@@ -1,4 +1,5 @@
-"""The check-in: what the person said in their other chats on a project since their last message in this one.
+"""The check-in: what the person said in their other chats on a project since their last message in this one, or
+in the last 24 hours when this one has no mark yet.
 
 It is the person's own words, copied from the chat files. Each chat has its own mark for how far it has been
 told, so nothing comes twice and what reaches the files late still comes.
@@ -16,29 +17,35 @@ from .projects import project
 # The person's words get the room first; the agent's messages before them share what is left.
 ROOM = 9500
 ADD_ON, ADD_ONS, SECONDS = 1500, 4000, 2
+DAY = 86400
 
 HEADING = ("What the person said in their other chats on this project since their last message in this one. "
            "Their exact words, newest first.\n")
+FIRST_HEADING = ("What the person said in their other chats on this project in the last 24 hours. "
+                 "Their exact words, newest first.\n")
 
 
 def check_in(chats, chat, folder, add_ons):
     """The text for `chat`, or "" when there is nothing new. Moves the chat's mark."""
     db, now = chats.db, time.time()
     reached = db.execute("SELECT coalesce(max(id), 0) FROM said").fetchone()[0]
-    upto, since = db.execute("SELECT upto, time FROM seen WHERE chat = ?", (chat,)).fetchone() or (reached, now)
+    mark = db.execute("SELECT upto, time FROM seen WHERE chat = ?", (chat,)).fetchone()
+    upto, since = mark or (0, now - DAY)
+    # With a mark, what reached the files late still comes, however long ago it was said.
+    heading, oldest = (HEADING, 0) if mark else (FIRST_HEADING, since)
     extra = _add_ons(add_ons, chat, folder, since)
     # A forked chat holds a copy of the messages before the fork, at the same times; the first one counts.
     news = db.execute("""SELECT id, chat, time, start, stop, file, name FROM said s JOIN chats USING (chat)
-        WHERE who = 'person' AND project = ? AND chat != ? AND id > ? AND id <= ? AND NOT EXISTS
+        WHERE who = 'person' AND project = ? AND chat != ? AND id > ? AND id <= ? AND time > ? AND NOT EXISTS
             (SELECT 1 FROM said e WHERE e.time = s.time AND e.who = 'person' AND e.id < s.id AND e.chat != s.chat)
-        ORDER BY time DESC, id DESC""", (project(folder), chat, upto, reached)).fetchall()
-    text = _news(chats, news, ROOM - _size(extra)) + extra
+        ORDER BY time DESC, id DESC""", (project(folder), chat, upto, reached, oldest)).fetchall()
+    text = _news(chats, heading, news, ROOM - _size(extra)) + extra
     with db:
         db.execute("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", (chat, reached, now))
     return text
 
 
-def _news(chats, news, room):
+def _news(chats, heading, news, room):
     said = []                                       # newest first
     for id, chat, at, start, stop, file, name in news:
         words = chats.words(file, "person", start, stop)
@@ -46,7 +53,7 @@ def _news(chats, news, room):
             said.append((id, chat, at, file, name, words))
     if not said:
         return ""
-    room -= _size(HEADING)
+    room -= _size(heading)
     sizes = [_size(_block(chats, message, message[-1])) for message in said]
     fit = len(said)
     if sum(sizes) > room:                           # then the line about the older ones needs room too
@@ -70,7 +77,7 @@ def _news(chats, news, room):
     for done, i in enumerate(order):
         endings[i] = _ending(before[i], spare // (len(order) - done))
         spare -= _size(endings[i])
-    return HEADING + "".join(_block(chats, m, w, e) for m, w, e in zip(shown, words, endings)) + left
+    return heading + "".join(_block(chats, m, w, e) for m, w, e in zip(shown, words, endings)) + left
 
 
 def _block(chats, message, words, ending=""):

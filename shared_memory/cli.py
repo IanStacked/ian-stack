@@ -46,8 +46,8 @@ def main(argv=None):
                                   "message in this one: each message word for word, with the chat's name, the time, "
                                   "the agent message before it, and the file that holds the whole chat. "
                                   "Without --chat it reads the JSON that Claude Code, Codex and Antigravity write to "
-                                  "a hook, and answers in the form that tool takes. A chat's first check-in prints "
-                                  "nothing and sets its mark.")
+                                  "a hook, and answers in the form that tool takes. A chat's first check-in covers "
+                                  "the last 24 hours instead.")
     c.add_argument("--chat", help="the id of the chat the text is for")
     c.add_argument("--folder", default=os.getcwd(), help="where that chat is working (default: here)")
     a = p.parse_args(argv)

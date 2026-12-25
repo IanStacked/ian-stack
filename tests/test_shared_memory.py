@@ -342,7 +342,7 @@ def test_a_check_in_gives_the_words_said_elsewhere_once_and_only_on_this_project
     for folder in (second, third):
         out = check(world, "--chat", "me" if folder == second else "you", "--folder", folder)
         if folder == third:
-            assert out == ""                        # new here, so it starts from now
+            assert out == ""                        # new here, and all of it is over a day old
             continue
         assert "The person said: oats,\n  not rye\n" in out and "ended: xxx" in out and "rye or oats?" in out
         assert "aaaa1111.txt" in out
@@ -351,6 +351,20 @@ def test_a_check_in_gives_the_words_said_elsewhere_once_and_only_on_this_project
     world.person("aaaa1111", NOW + 3, "reached the files late", cwd=first)
     assert "reached the files late" in check(world, "--chat", "you", "--folder", third)
     assert "reached the files late" in check(world, "--chat", "me", "--folder", second)
+
+
+def test_a_chats_first_check_in_gives_the_last_days_words_once(world):
+    now = int(time.time())
+    world.person("aaaa1111", now - 90000, "said before yesterday")
+    world.person("aaaa1111", now - 3600, "use rye")
+    world.person("bbbb2222", now - 60, "and oats")
+    world.person("me", now - 30, "my first message")
+    world.fill()
+    out = check(world, "--chat", "me", "--folder", "/code/bakery")
+    assert out.startswith("What the person said in their other chats on this project in the last 24 hours. ")
+    assert out.index("and oats") < out.index("use rye")
+    assert "before yesterday" not in out and "my first message" not in out
+    assert check(world, "--chat", "me", "--folder", "/code/bakery") == ""
 
 
 def test_what_does_not_fit_is_marked_and_the_newest_comes_first(world):

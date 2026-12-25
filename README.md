@@ -28,7 +28,7 @@ It runs apart from the chats, so it cannot hold up a message.
 
 ## The check-in
 
-`shared-memory check-in` prints what the person said in their other chats on a project since their last message in this one: each message word for word, newest first, with the chat's name, the time, the agent message before it, and the file that holds the whole chat. No model writes any of it. What is cut, and what there was no room for, is marked. When nothing was said it prints nothing.
+`shared-memory check-in` prints what the person said in their other chats on a project since their last message in this one, or in the last 24 hours on a chat's first: each message word for word, newest first, with the chat's name, the time, the agent message before it, and the file that holds the whole chat. No model writes any of it. What is cut, and what there was no room for, is marked. When nothing was said it prints nothing.
 
 An agent tool runs it each time a message is sent and gives the chat what it prints. Claude Code, Codex and Antigravity (Gemini) each do this with a hook that runs a command, in the terminal and in T3 Code, and the command is the same for all three:
 
@@ -45,15 +45,15 @@ An agent tool runs it each time a message is sent and gives the chat what it pri
 Any other tool can run `shared-memory check-in --chat ID --folder FOLDER`, which prints plain text.
 
 - A project is a repo: its worktrees and clones count as one, by what `origin` is called. Outside git it is the folder.
-- Each chat has its own mark for how far it has been told, so nothing comes twice. In T3 Code the mark belongs to the thread and stays when the thread changes model. A chat's first check-in sets the mark and prints nothing. A message an agent sent gets nothing and does not move it.
+- Each chat has its own mark for how far it has been told, so nothing comes twice. In T3 Code the mark belongs to the thread and stays when the thread changes model. A chat's first check-in has no mark to go by: it prints what was said in the last 24 hours, under a heading that says so, and sets the mark. That goes for a brand-new chat and for one that was already going when the check-in was connected. A message an agent sent gets nothing and does not move it.
 - It first adds what is new to the chat files. Until `shared-memory fill` has run once it prints nothing.
 - All of it stays under 9,500 bytes. When not everything fits, the agents' messages are shortened first, keeping their ends, then the person's oldest are left out and listed with their files. One of theirs is cut only if it cannot fit alone. Claude Code takes 10,000 characters and Codex some 10,000 bytes.
 
 ### Add-ons
 
-Each program in `~/.config/shared-memory/add-ons` adds what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER`, `SHARED_MEMORY_CHAT` and `SHARED_MEMORY_SINCE`, the time of the chat's last check-in in seconds. All run at once and are stopped after 2 seconds. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
+Each program in `~/.config/shared-memory/add-ons` adds what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER`, `SHARED_MEMORY_CHAT` and `SHARED_MEMORY_SINCE`, the time of the chat's last check-in in seconds, or of 24 hours ago on its first. All run at once and are stopped after 2 seconds. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
 
-`add-ons/what-changed` in this repo prints the commits made since. It is off until it is copied there.
+`add-ons/what-changed` in this repo prints the commits made since that time. It is off until it is copied there.
 
 ## Deleting and leaving out
 
