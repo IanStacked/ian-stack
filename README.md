@@ -1,3 +1,72 @@
 # Backups
 
 Saves a list of folders every night to two drives, and restores them.
+
+## How it works
+
+**The list** is one text file, `~/.config/backups/list.toml`. It says what to save, where to save it, and how many nights to keep. Each thing to save has a name and a path. It can also say what to leave out, or name the only parts to take. [list.example.toml](list.example.toml) shows every setting there is.
+
+**Each night** becomes a folder named by its date and time, with one folder inside for each name on the list:
+
+```
+~/backups/
+  .made-by-backups
+  2026-01-30_030000/
+  2026-01-31_030000/
+    notes/
+    recipes/recipes.sqlite
+    music-app/library.sqlite
+    music-app/playlists/
+```
+
+Every night is a full copy you can open and read without this program. First everything is copied fresh, with `rsync`. Then the new copy is compared with the last good night. A file with the same contents, permissions and date is replaced by a hard link: a second name for the file already saved that night, so it takes no more space. Only saved nights share files with each other, never with your originals. A run needs room for one more full copy while it works. Because the nights share files, editing a file inside one night changes it in the others too. Restore it first, then edit.
+
+**Databases** can change while they are being copied, which would leave a broken copy. So each copied file that turns out to be a SQLite database is replaced by one made with SQLite's own backup, which gives the database as it was at one moment. SQLite may leave two small working files, ending in `-wal` and `-shm`, beside the original. If something holds a database locked for 30 seconds, that database is reported as failed and the rest carries on.
+
+**A night is good only if everything on the list was saved.** Files inside a saved folder may come and go during the copy, but whatever the list names must be there from start to end. Until then its folder is called `unfinished`. It gets its date at the very end. If anything fails, it stays `unfinished`, the good nights stay as they are, and the next run starts it again.
+
+**Old nights** are deleted only after a new good one is in place. The last 14 dates are kept. If you save twice on one date, the newer one is kept.
+
+**The folder saved to belongs to this program.** It must be new or empty the first time. The program puts a file called `.made-by-backups` in it, and refuses any other folder that already holds something, so it never deletes files it didn't make.
+
+**Each place is separate.** Each drive is copied to straight from your folders and has its own full set of nights, so one failing doesn't stop the other. If the second drive isn't mounted, nothing is written at its path and the run says it failed.
+
+**The copies are private.** The folder saved to, and each night in it, can be opened only by you, even if the folder was open to others before. Files inside keep their own permissions, so they come back as they were.
+
+**Leaving things out.** A pattern in `leave_out` matches a file or folder by its name, or by its path inside the saved folder. `*` stands for anything. Leaving out a folder leaves out everything in it. For a folder that also holds secrets, `only` is safer: anything new that appears there is not copied. Links inside a saved folder are saved as links, not as what they point to. A path written in the list must be a real one: if it is a link or goes through one, that entry fails, so a link can't bring in something you didn't list.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `./backups.py run` | Saves everything now |
+| `./backups.py status` | Shows the last good night in each place, the space used, and anything failed or late |
+| `./backups.py restore ~/restored` | Copies the latest good night into a new folder |
+| `./backups.py restore ~/restored --night 2026-01-31 --name notes` | Copies one name from one night |
+
+Restore uses whichever place has the newest good night, and stops if the folder you name already exists. Nothing is ever put back over the originals; you move it yourself. `run` and `status` exit with an error when something is wrong. What went wrong in the last run is kept beside the list, in `list.last-run.json`. A place is late when its last good night is more than 26 hours old.
+
+If this computer is lost, the second drive is enough: open the newest dated folder and copy out what you need.
+
+## Install
+
+It needs Python 3.12 and rsync.
+
+```
+mkdir -p ~/.config/backups
+cp list.example.toml ~/.config/backups/list.toml   # then edit it
+./backups.py run                                   # save once and see that it works
+./backups.py install                               # save every night at 03:00
+```
+
+`install` writes a systemd timer for your user. A night missed because the computer was off is made up when it starts. A failed run is tried again after 10 minutes, up to three tries in all, because the second drive can mount a little after the computer starts. The timer runs this copy of the program, so install again if you move the folder. If your user's timers stop when you log out, `loginctl enable-linger` keeps them running.
+
+`./backups.py uninstall` removes the timer and leaves the list and the saved copies alone. The timer files are `backups.timer` and `backups.service` in `~/.config/systemd/user`. If files with those names are there but this program didn't make them, both commands stop and change nothing.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests
+```
+
+They use made-up files in temporary folders.

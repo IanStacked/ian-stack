@@ -1,0 +1,29 @@
+# What is saved, where, and for how many nights.
+
+keep = 14
+
+# Each place gets its own full set of nights.
+[[place]]
+folder = "~/backups"
+
+# "drive" is where the drive mounts. When it isn't mounted, nothing is written there.
+[[place]]
+folder = "/mnt/second-drive/backups"
+drive = "/mnt/second-drive"
+
+# A whole folder, except what "leave_out" matches.
+[[save]]
+name = "notes"
+path = "~/example/notes"
+leave_out = ["*.tmp", "cache"]
+
+# One file.
+[[save]]
+name = "recipes"
+path = "~/example/kitchen/recipes.sqlite"
+
+# Only these parts of a folder. Anything else in it, now or later, is not copied.
+[[save]]
+name = "music-app"
+path = "~/example/music-app"
+only = ["library.sqlite", "playlists"]
