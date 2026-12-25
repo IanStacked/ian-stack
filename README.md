@@ -69,8 +69,7 @@ On this computer it is at `http://127.0.0.1:3793`. On Ian's other devices it is 
 | `what-reaches-ian` | What a message to him looks like |
 | `factory` | Installs the Factory, keeps it running, and tells chats about it |
 | `factory-models` | The models its builder and reviewer start with |
-| `context-layer` | Saves the chats every minute, and runs the check-in with each message |
-| `naked-stays-out` | Keeps the Naked setups out of the saved chats and the check-in |
+| `context-layer` | Saves the chats every minute, and runs the check-in with each message. Keeps the Naked setups out of both |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the `[you]`, `[working]` or `[settle]` tag right |
 | `push-guard` | The Factory's push guard, for chats too, and no forced pushes from Claude |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions |
@@ -147,8 +146,9 @@ Everything an `add-on.toml` can say, all of it optional:
 
 ## How install works
 
-[`install`](install) fetches the code of tools that aren't here yet, and works out everything that belongs in place: every file is read and every text is made. Only then does it write anything. So if an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it stops there and nothing in place has changed. After that it puts everything in place, takes away what came off the list, and shows whether each add-on works. `./install --check` only does that last part.
+[`install`](install) fetches the code of tools that aren't here yet, and works out everything that belongs in place: every file is read and every text is made. Only then does it write anything. So if an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it stops there and nothing in place has changed. After that it takes away what came off the list, puts everything in place, and shows whether each add-on works. `./install --check` only does that last part.
 
+- It only installs from `~/dev/github.com/IanStacked/ian-stack`, because links and services lead into the folder it runs from. Any other copy, such as a git worktree, refuses.
 - It remembers what it put in place in `~/ian-stack/installed.json`. Only that is ever taken away.
 - If something of yours is where a link should go, yours stays, and the check says NOT YET. A link that leads nowhere is replaced.
 - If something else is where a file should be written, a copy of it is kept beside the new one, ending in `.before-ian-stack-` and a number.
@@ -190,6 +190,8 @@ It needs Linux with systemd. An agent can do all of this except the sign-ins and
 `./install` ends with a list of checks, and `./install --check` shows it again. "The last backup is good" says NOT YET until the first night, or until `~/dev/github.com/IanStacked/backups/backups.py run`.
 
 To bring the old chats back too, copy the newest dated folder from a backup drive before step 4: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (`systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
+
+Before copying a restored SQLite database over the live one, stop the program that uses it and move aside any leftover `-wal` and `-shm` files beside it, or they can corrupt the restored one.
 
 ## What this doesn't bring back
 

@@ -8,7 +8,6 @@ factory
 
 # How chats behave
 context-layer
-naked-stays-out
 chat-title
 push-guard
 closed-to-other-chats

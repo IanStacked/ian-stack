@@ -7,3 +7,4 @@ install = ["mkdir", "-p", "-m", "700", "{home}/ian-stack/data"]  # the saved cha
 
 [files]
 "{home}/ian-stack/bin/shared-memory" = "shared-memory"
+"{home}/.config/shared-memory/leave-out" = "leave-out"  # keeps the Naked chats out of all of it
