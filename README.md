@@ -2,6 +2,16 @@
 
 How Ian works with AI agents, and the one place to start from. Point an agent here to understand the whole stack, or to set it up on a new computer.
 
+## Principles
+
+What makes something fit in this stack. How Ian works with agents is separate, in [`pages/`](pages).
+
+1. **One job each.** Every piece is its own repo and works without the others.
+2. **Easy to make yours.** Each piece has one obvious place to add your own: a page, a number, a wake-up.
+3. **Any model, any repo.** Nothing gets special handling for one of them.
+4. **One chat is home for a task.** It sees the work through to the end, together with the Factory.
+5. **An open chat means something.** What's finished gets out of the way.
+
 ## The pieces
 
 Each tool is its own repo and works without the others. This repo holds what connects them.
@@ -28,7 +38,7 @@ Each tool is its own repo and works without the others. This repo holds what con
 
 ## What's in this repo
 
-- `pages/` is what agents are told, in Ian's words: how he works, patterns agents fall into, and what a message to him looks like. **Changing these waits for Ian.**
+- `pages/` is Ian's own half of the context layer: what agents are told, in his words: how he works, patterns agents fall into, and what a message to him looks like. **Changing these waits for Ian.**
 - `connect/` is how each tool is plugged in:
   - `t3-setups.json`: the Fresh setups in T3 Code
   - `claude.json`: Claude's settings, with the check-in

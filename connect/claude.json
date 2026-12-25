@@ -6,10 +6,6 @@
   "{home}/.claude-b/**"
  ],
  "permissions": {
-  "ask": [
-   "Bash(gh pr merge *)",
-   "mcp__t3-code__pull_request_merge"
-  ],
   "deny": [
    "Bash(git push --force *)",
    "Bash(git push -f *)",
