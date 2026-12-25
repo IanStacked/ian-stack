@@ -95,7 +95,7 @@ def fills(text):
 
 
 def setups():
-    """T3 Code's settings, and the Fresh setups that are missing from them or differ."""
+    """T3 Code's settings, and the Ian Stack setups that are missing from them or differ."""
     settings = json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
     there = settings.get("providerInstances", {})
     return settings, {k: v for k, v in json.loads(filled("t3-setups.json")).items() if there.get(k) != v}
@@ -159,7 +159,7 @@ def check():
         "Chats start with your pages and the check-in": all(p.exists() and p.read_text() == t for p, t in written().items()),
         "The Factory's agents get your two pages": all(p.resolve() == t.resolve() for p, t in links().items() if p.name.endswith(".md")),
         "The push guard is on in chats": os.access(guard, os.X_OK) and guard.resolve().is_relative_to(FACTORY),
-        "T3 Code has the Fresh setups": not setups()[1],
+        "T3 Code has the Ian Stack setups": not setups()[1],
         "Chats are saved every minute": fills(cron()),
         "The Factory is running": active("factory.service"),
         "The Factory can reach T3 Code": works(HOME / ".local/bin/factory", "models"),

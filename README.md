@@ -29,7 +29,7 @@ Each tool is its own repo and works without the others. This repo holds what con
 
 ## How it fits together
 
-1. Ian opens a chat in T3 Code with one of the **Fresh** setups: Claude, ChatGPT or Gemini.
+1. Ian opens a chat in T3 Code with one of the **Ian Stack** setups: Claude, ChatGPT or Gemini.
 2. The chat starts with Ian's pages. With each message, the context layer adds what he said in his other chats on that project.
 3. When Ian approves a piece of work, the chat hands it to the Factory. The Factory's builder and reviewer get his first two pages too.
 4. The Factory opens a pull request. It tells the chat when it's stuck, when the work is ready, and how the merge went. Ian decides on the merge.
@@ -42,7 +42,7 @@ Each tool is its own repo and works without the others. This repo holds what con
 
 - `pages/` is Ian's own half of the context layer: what agents are told, in his words: how he works, patterns agents fall into, and what a message to him looks like. **Changing these waits for Ian.**
 - `connect/` is how each tool is plugged in:
-  - `t3-setups.json`: the Fresh setups in T3 Code
+  - `t3-setups.json`: the Ian Stack setups in T3 Code. Their ids still say `fresh`, the first name, because existing chats are tied to them
   - `claude.json`: Claude's settings, with the check-in
   - `codex`: starts ChatGPT with the pages and the check-in
   - `leave-out`: keeps the Naked setups out of the saved chats
@@ -73,7 +73,7 @@ It needs Linux with systemd. An agent can do all of this except the sign-ins and
    ~/dev/github.com/IanStacked/ian-stack/install
    ```
 5. Run `loginctl enable-linger`, so everything keeps running when nobody is signed in.
-6. Open T3 Code, start a chat with **Fresh - Claude 1**, and ask it how Ian works. It should know.
+6. Open T3 Code, start a chat with **Ian Stack - Claude 1**, and ask it how Ian works. It should know.
 
 `./install` ends with a list of checks, and `./install --check` shows it again. "The last backup is good" says NOT YET until the first night, or until `~/dev/github.com/IanStacked/backups/backups.py run`.
 
