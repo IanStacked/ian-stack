@@ -125,9 +125,13 @@ class Chats:
         for source in sources:
             try:
                 new, reached[source] = reader.read(source, states.get(source, {}))
-                records += new
+                records += [_writable(r) for r in new]
             except OSError:
                 pass                                # the harness deleted it just now
+            except Unreadable:
+                raise
+            except Exception as e:                  # one odd chat holds up no other
+                raise Unreadable(f"{source} is not in a form known here ({type(e).__name__}: {e})") from e
         return sorted(records, key=lambda r: r.time), reached
 
     def _save(self, chat, reached):
@@ -220,6 +224,12 @@ class Chats:
 def _opening(text):
     """A fingerprint of how a long message opens; None for a short one."""
     return hashlib.sha256(_bytes(text[:OPENING])).hexdigest()[:16] if len(text) > LONG else None
+
+
+def _writable(r):
+    """The record with a "?" for what cannot be stored: half an emoji, or a NUL in a folder's name."""
+    r = r._replace(text=_bytes(r.text).decode())
+    return r._replace(folder=_bytes(r.folder).decode().replace("\0", "?")) if isinstance(r, Message) else r
 
 
 def _bytes(text):

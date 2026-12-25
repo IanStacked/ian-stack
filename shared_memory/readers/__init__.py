@@ -6,7 +6,8 @@ A reader is an object with:
                          `read` last returned for each source
   read(source, state)    (records, state): what the source gained since `state`; {} is its beginning
 
-Either raises Unreadable when what it finds is not in a form it knows.
+Either raises Unreadable when what it finds is not in a form it knows. Any other error from `read` counts
+as that too, for the one chat.
 """
 from typing import NamedTuple
 

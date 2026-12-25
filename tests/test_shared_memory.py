@@ -325,6 +325,47 @@ def test_a_t3_store_in_an_unknown_form_is_said_in_the_folder_and_holds_up_no_oth
         assert "add rye" in out and "T3 Code" not in out
 
 
+@pytest.mark.parametrize("odd", [
+    {"origin": "human"}, {"timestamp": 5}, {"cwd": 5}, {"message": {"content": 5}},
+    {"message": {"content": [{"type": "text", "text": {"parts": []}}]}},
+    {"type": "custom-title", "customTitle": ["Rye"]}])
+def test_a_transcript_in_an_unknown_form_is_said_in_the_folder_and_holds_up_no_other_chat(world, odd):
+    for chat in ("aaaa1111", "bbbb2222", "cccc3333"):
+        world.person(chat, NOW, f"hello from {chat}")
+    world.thread("t-1")
+    world.item("t-1", NOW, "user_message", text="add rye")
+    transcript = world.chats / "-made-up/bbbb2222.jsonl"
+    whole = transcript.read_text()
+    line = odd if "customTitle" in odd else {**json.loads(whole), **odd}
+    transcript.write_text(whole + json.dumps(line, separators=(",", ":")) + "\n")
+    for _ in range(2):                              # and it is said for as long as it lasts
+        out = world.fill(fails=True)
+        assert "hello from aaaa1111" in out and "hello from cccc3333" in out and "add rye" in out
+        assert "hello from bbbb2222" not in out and len(world.files()) == 4
+        assert str(transcript) in (world.folder / "0-NOT-UP-TO-DATE.txt").read_text()
+    transcript.write_text(whole)
+    assert "hello from bbbb2222" in world.fill() and not (world.folder / "0-NOT-UP-TO-DATE.txt").exists()
+
+
+@pytest.mark.parametrize("odd, kept", [
+    ({"type": "custom-title", "customTitle": "Bake \ud83e"}, "\nBake ?\n"),
+    ({"cwd": "/code/\ud83e"}, "folder /code/?\n"), ({"cwd": "/code/\0"}, "folder /code/?\n"),
+    ({"message": {"content": "rye \ud83e"}}, "\nrye ?\n")])
+def test_what_cannot_be_stored_in_a_transcript_is_replaced_and_its_chat_kept(world, odd, kept):
+    for chat in ("aaaa1111", "bbbb2222", "cccc3333"):
+        world.person(chat, NOW, f"hello from {chat}")
+    transcript = world.chats / "-made-up/bbbb2222.jsonl"
+    whole = transcript.read_text()
+    line = json.dumps(odd if "customTitle" in odd else {**json.loads(whole), **odd}, separators=(",", ":")) + "\n"
+    transcript.write_text(line + whole)
+    out = world.fill()
+    assert kept in out and all(f"hello from {chat}" in out for chat in ("aaaa1111", "bbbb2222", "cccc3333"))
+    with open(transcript, "a") as f:
+        f.write(line)                               # and when it comes to a chat that has its file
+    out = world.fill()
+    assert world.fill() == out
+
+
 # The check-in
 
 def repo(at, origin=None):
