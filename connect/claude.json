@@ -20,7 +20,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "{home}/fresh/bin/shared-memory check-in || exit 1",
+      "command": "{home}/ian-stack/bin/shared-memory check-in || exit 1",
       "timeout": 15
      }
     ]

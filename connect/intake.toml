@@ -1,2 +1,2 @@
-provider = "fresh-claude-1"
+provider = "ian-stack-claude-1"
 model = "claude-opus-5-6"

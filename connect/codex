@@ -1,3 +1,3 @@
 #!/bin/bash
 # T3 Code starts this in place of Codex. It gives Codex your pages and the context layer's check-in.
-PATH="$HOME/.local/bin:$PATH" exec codex -c "developer_instructions=$(python3 -c 'import json,os;print(json.dumps(open(os.path.expanduser("~/.config/t3-setups/fresh.md")).read()))')" -c 'hooks.UserPromptSubmit=[{hooks=[{type="command",command="{check_in}",timeout=15}]}]' -c 'hooks.state={"/<session-flags>/config.toml:user_prompt_submit:0:0"={trusted_hash="sha256:{check_in_hash}"}}' "$@"
+PATH="$HOME/.local/bin:$PATH" exec codex -c "developer_instructions=$(python3 -c 'import json,os;print(json.dumps(open(os.path.expanduser("~/.config/t3-setups/ian-stack.md")).read()))')" -c 'hooks.UserPromptSubmit=[{hooks=[{type="command",command="{check_in}",timeout=15}]}]' -c 'hooks.state={"/<session-flags>/config.toml:user_prompt_submit:0:0"={trusted_hash="sha256:{check_in_hash}"}}' "$@"

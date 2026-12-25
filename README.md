@@ -42,7 +42,7 @@ Each tool is its own repo and works without the others. This repo holds what con
 
 - `pages/` is Ian's own half of the context layer: what agents are told, in his words: how he works, patterns agents fall into, and what a message to him looks like. **Changing these waits for Ian.**
 - `connect/` is how each tool is plugged in:
-  - `t3-setups.json`: the Ian Stack setups in T3 Code. Their ids still say `fresh`, the first name, because existing chats are tied to them
+  - `t3-setups.json`: the Ian Stack setups in T3 Code.
   - `claude.json`: Claude's settings, with the check-in
   - `codex`: starts ChatGPT with the pages and the check-in
   - `leave-out`: keeps the Naked setups out of the saved chats
@@ -77,7 +77,7 @@ It needs Linux with systemd. An agent can do all of this except the sign-ins and
 
 `./install` ends with a list of checks, and `./install --check` shows it again. "The last backup is good" says NOT YET until the first night, or until `~/dev/github.com/IanStacked/backups/backups.py run`.
 
-To bring the old chats back too, copy the newest dated folder from a backup drive before step 4: `saved-chats` goes to `~/fresh/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (`systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
+To bring the old chats back too, copy the newest dated folder from a backup drive before step 4: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (`systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
 
 ## What this doesn't bring back
 
