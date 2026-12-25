@@ -95,6 +95,8 @@ If something cannot be read, such as T3 Code's store after an update changed it,
 
 ## Test
 
+GitHub runs these on every pull request, and again on `main` after each merge.
+
 ```
 uv run --no-project --with pytest python -m pytest -q
 ```
