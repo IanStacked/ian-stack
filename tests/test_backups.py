@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import io
 import os
 import shutil
@@ -117,6 +118,43 @@ class Restore(BackupTest):
         self.assertEqual((self.source / "a.txt").read_text(), "newer")
         self.assertFalse((self.place / "inside").exists())
 
+    def test_an_interrupted_restore_never_looks_finished(self):
+        data = self.list()
+        self.save(data)
+        target, partial = self.top / "restored", self.top / "restored.partial"
+        real = backups.rsync
+
+        for error in (backups.Problem("the drive went away"), KeyboardInterrupt()):
+            def copy_then_stop(*args, **options):
+                real(*args, **options)
+                raise error
+
+            with self.subTest(repr(error)), mock.patch.object(backups, "rsync", copy_then_stop):
+                with self.assertRaises(type(error)):
+                    backups.restore(data, target, None, None)
+                self.assertFalse(target.exists())
+                self.assertTrue((partial / "things/a.txt").exists())
+            with self.assertRaisesRegex(backups.Problem, "restored.partial already exists"):
+                backups.restore(data, target, None, None)
+            shutil.rmtree(partial)
+
+        self.quietly(backups.restore, data, target, None, None)
+        self.assertEqual((target / "things/a.txt").read_text(), "one")
+        self.assertFalse(partial.exists())
+
+    def test_reminds_about_working_files_only_when_there_is_a_database(self):
+        data = self.list()
+        self.save(data)
+        _, text = self.quietly(backups.restore, data, self.top / "without", None, None)
+        self.assertNotIn("-wal", text)
+        for day, name in enumerate(("deep/app.db", "app.sqlite", "app.sqlite3"), 1):
+            with self.subTest(name):
+                self.database(name)
+                self.save(data, day=day)
+                _, text = self.quietly(backups.restore, data, self.top / f"with-{day}", None, None)
+                self.assertEqual(text.splitlines()[1:], [backups.DATABASE_REMINDER])
+                (self.source / name).unlink()
+
 
 class Nights(BackupTest):
     def test_unchanged_files_and_databases_take_no_more_space(self):
@@ -160,6 +198,32 @@ class Nights(BackupTest):
         first, second = (night / "things/a.txt" for night in backups.good_nights(self.place))
         self.assertFalse(first.samefile(second))
         self.assertEqual(second.read_text(), "one")
+
+    def test_a_read_error_in_the_last_night_fails_the_night(self):
+        data = self.list()
+        self.save(data)
+        with mock.patch.object(backups.filecmp, "cmp", side_effect=OSError(errno.EIO, "Input/output error")):
+            with self.assertRaisesRegex(backups.Problem, "2026-01-20.*a.txt: .*Input/output error"):
+                self.save(data, day=1)
+        self.assertEqual(self.nights(), ["2026-01-20"])
+
+    def test_a_folder_that_lost_all_its_files_fails_the_night(self):
+        empty = self.write("../other/sub/file.txt", "x")
+        with_other = self.list(f'[[save]]\nname = "other"\npath = "{self.top}/other"')
+        self.save(with_other)
+        self.save(self.list(), day=1)  # a night without the folder doesn't hide that it had files
+        empty.unlink()
+        with self.assertRaisesRegex(backups.Problem, "^other: there are no files to save.*2026-01-20"):
+            self.save(with_other, day=2)
+        self.assertEqual(self.nights(), ["2026-01-20", "2026-01-21"])
+
+    def test_a_folder_that_never_had_files_is_fine(self):
+        (self.source / "a.txt").unlink()
+        (self.source / "sub").mkdir()
+        data = self.list()
+        for day in (0, 1):
+            self.save(data, day=day)
+        self.assertEqual(self.nights(), ["2026-01-20", "2026-01-21"])
 
     def test_a_failed_replacement_leaves_nothing_behind(self):
         data = self.list()
@@ -340,6 +404,17 @@ class Databases(BackupTest):
         self.assertEqual(sorted(os.listdir(saved)), ["a.txt", "app.db"])
         with contextlib.closing(sqlite3.connect(saved / "app.db")) as copy:
             self.assertEqual(copy.execute("select text from note").fetchall(), [("kept",)])
+
+    def test_a_damaged_one_fails_the_night(self):
+        self.database("db.sqlite", rows=5_000).close()
+        data = self.list()
+        self.save(data)
+        with open(self.source / "db.sqlite", "r+b") as file:
+            file.seek(5 * 4096)
+            file.write(b"\xff" * 4096)
+        with self.assertRaisesRegex(backups.Problem, "db.sqlite: the database is damaged"):
+            self.save(data, day=1)
+        self.assertEqual(self.nights(), ["2026-01-20"])
 
     def test_locked_does_not_hang_and_the_rest_is_still_copied(self):
         self.database("db.sqlite").execute("begin exclusive")

@@ -30,6 +30,10 @@ LATE = timedelta(hours=26)
 LOCK_WAIT = 30  # seconds to wait for a database someone holds locked
 SQLITE_HEADER = b"SQLite format 3\0"
 SQLITE_SIDE_FILES = ("-wal", "-shm", "-journal")
+DATABASE_REMINDER = (
+    "This includes SQLite databases. Before copying one over the live one, stop the program that uses it "
+    "and move aside any -wal, -shm and -journal files beside the live one."
+)
 
 
 class Problem(Exception):
@@ -150,7 +154,7 @@ def rsync(*args, names=None, fine=(0,)):
 
 
 def copy_database(source, target):
-    """Copy a database with SQLite's own backup."""
+    """Copy a database with SQLite's own backup, and check that the copy is whole."""
     deadline = time.monotonic() + LOCK_WAIT
 
     def give_up_when_locked(status, _remaining, _total):
@@ -160,6 +164,8 @@ def copy_database(source, target):
     with closing(sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=1)) as original:
         with closing(sqlite3.connect(target)) as copy:
             original.backup(copy, progress=give_up_when_locked)
+            (result,) = copy.execute("PRAGMA quick_check(1)").fetchone()
+            check(result == "ok", f"the database is damaged: {result}")
     shutil.copystat(source, target)
 
 
@@ -231,10 +237,15 @@ def share_unchanged(new, earlier, link):
             share_unchanged(path, match, link)
         elif path.is_file() and match.is_file():
             try:
-                if is_unchanged(path, match):
-                    link.unlink(missing_ok=True)
-                    os.link(match, link)
-                    link.replace(path)
+                unchanged = is_unchanged(path, match)
+            except OSError as error:
+                raise Problem(f"can't compare {path} with {match}: {error}")
+            if not unchanged:
+                continue
+            try:
+                link.unlink(missing_ok=True)
+                os.link(match, link)
+                link.replace(path)
             except OSError:
                 pass  # the new copy stays, and only takes more space
     os.utime(new, ns=(times.st_atime_ns, times.st_mtime_ns))
@@ -266,6 +277,17 @@ def good_nights(folder):
     return sorted(p for p in folder.iterdir() if re.fullmatch(r"\d{4}-\d\d-\d\d_\d{6}", p.name) and p.is_dir())
 
 
+def has_files(folder):
+    return any(path.is_symlink() or not path.is_dir() or has_files(path) for path in folder.iterdir())
+
+
+def check_not_emptied(new, name, nights):
+    """Refuse an entry with no files if it had some in the last good night that holds it."""
+    earlier = [night / name for night in nights if (night / name).exists()][-1:]
+    if earlier and not has_files(new):
+        check(not has_files(earlier[0]), f"there are no files to save, but {earlier[0]} has some")
+
+
 def claim(folder):
     """Make an empty folder this program's own, and private. Refuse one that holds anything else."""
     if not (folder / MARKER).exists():
@@ -291,6 +313,8 @@ def save_night(place, items, keep, now):
             name = item["name"]
             try:
                 found = copy_item(item, unfinished / name)
+                if not found:
+                    check_not_emptied(unfinished / name, name, good_nights(folder))
             except (Problem, OSError) as error:
                 found = [str(error)]
             problems += [f"{name}: {problem}" for problem in found]
@@ -385,7 +409,9 @@ def status(data, record_file, now):
 
 def restore(data, target, wanted_night, name):
     target = Path(os.path.abspath(target.expanduser()))
+    partial = target.with_name(f"{target.name}.partial")
     check(not os.path.lexists(target), f"{target} already exists. Restore into a new folder.")
+    check(not os.path.lexists(partial), f"{partial} already exists, maybe from a restore that stopped. Move or delete it first.")
     for place in data["place"]:
         inside = target.resolve().is_relative_to(place["folder"].resolve())
         check(not inside, f"{target} is inside the saved copies. Restore somewhere else.")
@@ -402,12 +428,16 @@ def restore(data, target, wanted_night, name):
     night = max(nights, key=lambda n: n.name)
     check(name is None or (name in os.listdir(night)), f"{night} has no '{name}'. It has: {', '.join(sorted(os.listdir(night)))}")
 
-    target.mkdir(mode=0o700, parents=True)
+    partial.mkdir(mode=0o700, parents=True)
     try:
-        rsync("--recursive", night / name if name else f"{night}/", f"{target}/")
+        rsync("--recursive", night / name if name else f"{night}/", f"{partial}/")
     except Problem as problem:
-        raise Problem(f"{target} is not complete: {problem}")
+        raise Problem(f"The restore did not finish. What it copied is in {partial}: {problem}")
+    os.sync()  # the files must be on the disk before the name says they are
+    partial.rename(target)
     print(f"Restored {night}{'/' + name if name else ''} to {target}")
+    if any(is_database(path) for path in target.rglob("*")):
+        print(DATABASE_REMINDER)
 
 
 # The timer

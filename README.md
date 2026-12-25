@@ -19,11 +19,11 @@ Saves a list of folders every night to two drives, and restores them.
     music-app/playlists/
 ```
 
-Every night is a full copy you can open and read without this program. First everything is copied fresh, with `rsync`. Then the new copy is compared with the last good night. A file with the same contents, permissions and date is replaced by a hard link: a second name for the file already saved that night, so it takes no more space. Only saved nights share files with each other, never with your originals. A run needs room for one more full copy while it works. Because the nights share files, editing a file inside one night changes it in the others too. Restore it first, then edit.
+Every night is a full copy you can open and read without this program. First everything is copied fresh, with `rsync`. Then the new copy is compared with the last good night. A file with the same contents, permissions and date is replaced by a hard link: a second name for the file already saved that night, so it takes no more space. If last night's file can't be read, the run fails, because the drive may be failing. Only saved nights share files with each other, never with your originals. A run needs room for one more full copy while it works. Because the nights share files, editing a file inside one night changes it in the others too. Restore it first, then edit.
 
-**Databases** can change while they are being copied, which would leave a broken copy. So each copied file that turns out to be a SQLite database is replaced by one made with SQLite's own backup, which gives the database as it was at one moment. SQLite may leave two small working files, ending in `-wal` and `-shm`, beside the original. If something holds a database locked for 30 seconds, that database is reported as failed and the rest carries on.
+**Databases** can change while they are being copied, which would leave a broken copy. So each copied file that turns out to be a SQLite database is replaced by one made with SQLite's own backup, which gives the database as it was at one moment. SQLite then checks the copy, and a damaged one fails the night. SQLite may leave two small working files, ending in `-wal` and `-shm`, beside the original. If something holds a database locked for 30 seconds, that database is reported as failed and the rest carries on.
 
-**A night is good only if everything on the list was saved.** Files inside a saved folder may come and go during the copy, but whatever the list names must be there from start to end. Until then its folder is called `unfinished`. It gets its date at the very end. If anything fails, it stays `unfinished`, the good nights stay as they are, and the next run starts it again.
+**A night is good only if everything on the list was saved.** Files inside a saved folder may come and go during the copy, but whatever the list names must be there from start to end. Until then its folder is called `unfinished`. It gets its date at the very end. If anything fails, it stays `unfinished`, the good nights stay as they are, and the next run starts it again. A folder with no files to save also fails the night if it had files in its last good night, because that usually means a drive isn't mounted or something was deleted by mistake. If you emptied it on purpose, put any file in it.
 
 **Old nights** are deleted only after a new good one is in place. The last 14 dates are kept. If you save twice on one date, the newer one is kept.
 
@@ -44,7 +44,9 @@ Every night is a full copy you can open and read without this program. First eve
 | `./backups.py restore ~/restored` | Copies the latest good night into a new folder |
 | `./backups.py restore ~/restored --night 2026-01-31 --name notes` | Copies one name from one night |
 
-Restore uses whichever place has the newest good night, and stops if the folder you name already exists. Nothing is ever put back over the originals; you move it yourself. `run` and `status` exit with an error when something is wrong. What went wrong in the last run is kept beside the list, in `list.last-run.json`. A place is late when its last good night is more than 26 hours old.
+Restore uses whichever place has the newest good night, and stops if the folder you name already exists. The copy is made in `~/restored.partial` and gets its real name only once it is complete. If a restore stops halfway, move or delete that folder before trying again. Nothing is ever put back over the originals; you move it yourself. `run` and `status` exit with an error when something is wrong. What went wrong in the last run is kept beside the list, in `list.last-run.json`. A place is late when its last good night is more than 26 hours old.
+
+**Putting a SQLite database back:** before copying it over the live one, stop the program that uses it and move aside any `-wal`, `-shm` and `-journal` files beside the live one.
 
 If this computer is lost, the second drive is enough: open the newest dated folder and copy out what you need.
 
