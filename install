@@ -24,6 +24,7 @@ T3 = HOME / ".t3/userdata"
 GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexdigest()  # how T3 Code names it
 BACKUPS = HOME / ".config/backups/list.toml"
 INTAKE = HOME / ".config/intake"
+ADD_ONS = HOME / ".config/shared-memory/add-ons"
 TOOLS = ["shared-memory", "factory", "backups", "agent-data", "intake"]
 PAGES = ["shared-memory-page.service", "ian-stack-hub.service"]
 NEEDED = ["git", "gh", "uv", "rsync", "crontab", "systemctl", "t3", "claude", "codex"]
@@ -80,6 +81,8 @@ def links():
         HOME / "ian-stack/git-hooks": FACTORY / "hooks",
         # What the Factory gives its builders and reviewers.
         **{FACTORY / "pages" / p.name: p for p in sorted((HERE / "pages").glob("[12]-*.md"))},
+        # What the check-in adds to each message.
+        **{ADD_ONS / p.name: p for p in sorted((HERE / "connect/add-ons").iterdir())},
         # What Intake looks at, and how it reaches the phone.
         **{INTAKE / "wakes" / p.name: p for p in sorted((HERE / "connect/wakes").iterdir())},
         INTAKE / "settings.toml": HERE / "connect/intake.toml",
@@ -161,6 +164,7 @@ def check():
         "GitHub is signed in": works("gh", "auth", "status"),
         "The tools are here": all((CODE / t).exists() for t in TOOLS),
         "Chats start with your pages and the check-in": all(p.exists() and p.read_text() == t for p, t in written().items()),
+        "The check-in has its add-ons": all(p.resolve() == t for p, t in links().items() if ADD_ONS in p.parents),
         "The Factory's agents get your two pages": all(p.resolve() == t.resolve() for p, t in links().items() if p.name.endswith(".md")),
         "The push guard is on in chats": os.access(guard, os.X_OK) and guard.resolve().is_relative_to(FACTORY),
         "T3 Code has the Ian Stack setups": not setups()[1],

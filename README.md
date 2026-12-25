@@ -57,6 +57,7 @@ On this computer it is at `http://127.0.0.1:3793`. On Ian's other devices it is 
   - `t3-setups.json`: the Ian Stack setups in T3 Code.
   - `claude.json`: Claude's settings, with the check-in
   - `codex`: starts ChatGPT with the pages and the check-in
+  - `add-ons/`: what the check-in adds to each message. `chat-title` shows a chat its own title, so it keeps the `[you]`, `[working]` or `[settle]` tag right
   - `leave-out`: keeps the Naked setups out of the saved chats
   - `factory.service`: keeps the Factory running
   - `shared-memory-page.service` and `ian-stack-hub.service`: keep the context page and the hub running
