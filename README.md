@@ -50,9 +50,10 @@ Each tool is its own repo and works without the others. This repo holds what con
   - `wakes/`: what Intake looks at: Ian's live projects, the errors his apps report, and the backups
   - `intake.toml`: the setup Intake's chats use
   - `backups.toml`: what a new computer backs up
+  - `factory-settings.json`: the models the Factory's builder and reviewer start with on a new computer
 - `install` puts all of it in place. Gemini's part is written by it directly.
 
-Edit here, then run `./install`. The copies it makes in `~/.config/t3-setups`, and `~/.config/shared-memory/leave-out`, are overwritten each time. Two things it leaves alone: a running Factory, which needs `systemctl --user restart factory` to pick up a changed `factory.service`, and a backup list that is already there.
+Edit here, then run `./install`. It also reinstalls `shared-memory` and `factory` from their folders next to this one, so after pulling new code there, run it again. The copies it makes in `~/.config/t3-setups`, and `~/.config/shared-memory/leave-out`, are overwritten each time. Three things it leaves alone: a running Factory, which needs `systemctl --user restart factory` to pick up new code or a changed `factory.service`, and a backup list or Factory settings (`~/.local/share/factory/settings.json`) that are already there.
 
 ## Set up a new computer
 

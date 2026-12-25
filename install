@@ -112,8 +112,7 @@ def install():
         if not (CODE / tool).exists():
             run("gh", "repo", "clone", f"IanStacked/{tool}", CODE / tool)
     for tool in ("shared-memory", "factory"):
-        if not (HOME / ".local/bin" / tool).exists():
-            run("uv", "tool", "install", CODE / tool)
+        run("uv", "tool", "install", "--reinstall", CODE / tool)
 
     for path, text in written().items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +125,12 @@ def install():
             path.unlink()
         if not path.exists():
             path.symlink_to(target)
+
+    # Only a start: once they are there, they are Ian's to change.
+    for path, name in {BACKUPS: "backups.toml", FACTORY / "settings.json": "factory-settings.json"}.items():
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(HERE / "connect" / name, path)
 
     settings, missing = setups()
     if missing:
@@ -142,9 +147,6 @@ def install():
         run("crontab", "-", input=cron() + CRON + "\n")
     run("systemctl", "--user", "daemon-reload")
     run("systemctl", "--user", "enable", "--now", "factory.service", CODE / "agent-data/agent-data.service")
-    if not BACKUPS.exists():
-        BACKUPS.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(HERE / "connect/backups.toml", BACKUPS)
     run(CODE / "backups/backups.py", "install")
     run(CODE / "intake/intake.py", "install")
 
