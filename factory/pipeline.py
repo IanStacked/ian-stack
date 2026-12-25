@@ -5,26 +5,28 @@ Each move reads the task's row, does one thing and saves the result, so a restar
 
 import json
 import os
-import signal
 import subprocess
 import time
 
-from . import addons, github, store, t3, words
+from . import addons, computer, github, room, store, t3, words
 
 POLL = int(os.environ.get("FACTORY_POLL", "60"))  # seconds between looks at a pull request
-TEST_LIMIT = 30 * 60
+TEST_LIMIT = 30 * 60  # seconds, not counting time spent paused
 ROUNDS = 5  # reviews in a row that find problems before the chat is told
 OVER = ("merged", "closed")
 
 
 def run(task_id):
-    failures = 0
+    failures, check_old = 0, True
     while (task := store.get(task_id))["state"] not in OVER:
         try:
+            if check_old:
+                finish_old(task)
+                check_old = False
             move(task)
             failures = 0
         except Exception as error:  # noqa: BLE001 - whatever it is, it is saved and the chat is told
-            failures += 1
+            failures, check_old = failures + 1, True
             last = store.steps(task_id)[-1]
             if (last["kind"], last["text"]) != ("error", str(error)):
                 store.step(task_id, "error", str(error))
@@ -35,6 +37,23 @@ def run(task_id):
                 ask_chat(task, str(error), stopped=True)
             else:
                 time.sleep(POLL)
+
+
+def finish_old(task):
+    """Nothing new starts on a task while a step from before a restart or an error is still at work.
+
+    Its tests are stopped, because their result can't be read any more. An agent finishes its turn.
+    """
+    computer.end_scope(tests_scope(task))
+    turns = [s for s in store.steps(task["id"]) if s["kind"] in ("to builder", "from builder", "to reviewer", "from reviewer")]
+    if not turns or turns[-1]["kind"].startswith("from"):
+        return
+    if turns[-1]["kind"] == "to builder":
+        thread = task["thread"] or t3.find(task["repo"], build_title(task))
+    else:
+        thread = t3.find(task["repo"], review_title(task, sum(s["kind"] == "to reviewer" for s in turns)))
+    if thread:
+        t3.wait_until_idle(thread)
 
 
 def move(task):
@@ -52,6 +71,18 @@ def move(task):
 
 def branch_of(task):
     return f"factory/{task['id']}"
+
+
+def build_title(task):
+    return f"Factory {task['id']}: build"
+
+
+def review_title(task, number):
+    return f"Factory {task['id']}: review {number}"
+
+
+def tests_scope(task):
+    return f"factory-tests-{task['id']}"
 
 
 def start(task):
@@ -76,18 +107,17 @@ def ask_agent(task, role, message, schema, no_tool, **new):
 
 
 def ask_builder(task):
-    title = f"Factory {task['id']}: build"
+    title = build_title(task)
     thread, message = task["thread"] or t3.find(task["repo"], title), task["todo"]
-    if task["sent"]:
-        if thread:
-            t3.wait_until_idle(thread)
-            message = words.no_result(message)  # whole, because it may never have arrived
-    store.step(task["id"], "to builder", message, model=task["builder"])
-    store.update(task["id"], sent=1)
-    new = {"thread": thread} if thread else {
-        "model": task["builder"], "title": title, "base": f"origin/{task['base']}", "branch": branch_of(task)
-    }  # fmt: skip
-    thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
+    if task["sent"] and thread:
+        message = words.no_result(message)  # whole, because it may never have arrived
+    with room.step(task):
+        store.step(task["id"], "to builder", message, model=task["builder"])
+        store.update(task["id"], sent=1)
+        new = {"thread": thread} if thread else {
+            "model": task["builder"], "title": title, "base": f"origin/{task['base']}", "branch": branch_of(task)
+        }  # fmt: skip
+        thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
     if not task["worktree"]:
         store.update(task["id"], thread=thread, worktree=t3.folder(thread))
     store.step(task["id"], "from builder", result["text"], model=task["builder"], thread=thread, **result)
@@ -134,17 +164,23 @@ def run_tests(task, command):
         text = "The project has no tests."
         store.step(task["id"], "tests", text, command="", passed=None)
         return text
-    process = subprocess.Popen(
-        ["bash", "-lc", command], cwd=task["worktree"], start_new_session=True, text=True, errors="replace",
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    )  # fmt: skip
-    try:
-        output, _ = process.communicate(timeout=TEST_LIMIT)
-        ending = "passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}"
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        output, _ = process.communicate()
-        ending = f"FAILED, stopped after {TEST_LIMIT // 60} minutes"
+    scope = tests_scope(task)
+    with room.step(task) as step:
+        process = subprocess.Popen(
+            computer.in_scope(scope, ["bash", "-lc", command]), cwd=task["worktree"], text=True, errors="replace",
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )  # fmt: skip
+        step.scope = scope
+        ending = ""
+        while process.returncode is None:
+            try:
+                output, _ = process.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                if step.ran() > TEST_LIMIT:
+                    ending = f"FAILED, stopped after {TEST_LIMIT // 60} minutes"
+                    computer.end_scope(scope)
+        computer.end_scope(scope)  # what the tests left running
+    ending = ending or ("passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}")
     text = f"`{command}` {ending}\n\n{output[-20000:].strip()}"
     store.step(task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending)
     return text
@@ -158,11 +194,13 @@ def review(task, tests):
     branch = f"{branch_of(task)}-review-{number}"
     # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
     commit = github.head(task["worktree"])
-    store.step(task["id"], "to reviewer", message, model=task["reviewer"])
-    thread, result = ask_agent(
-        task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL,
-        model=task["reviewer"], title=f"Factory {task['id']}: review {number}", base=commit, branch=branch,
-    )  # fmt: skip
+    title = review_title(task, number)
+    with room.step(task):
+        store.step(task["id"], "to reviewer", message, model=task["reviewer"])
+        thread, result = ask_agent(
+            task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL,
+            model=task["reviewer"], title=title, base=commit, branch=branch,
+        )  # fmt: skip
     github.drop_copy(task["repo"], t3.folder(thread), branch)
     if result["verdict"] == "problems" and not result["problems"]:
         result["problems"] = [result["summary"]]

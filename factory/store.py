@@ -87,17 +87,31 @@ def update(task_id, **fields):
 
 
 def step(task_id, kind, text, /, **data):
+    """Save a step. Returns its row, for `reword`."""
     db = connect()
-    db.execute(
+    row = db.execute(
         "insert into steps (task, at, kind, text, data) values (?, ?, ?, ?, ?)",
         (task_id, time.time(), kind, text, json.dumps(data)),
-    )
+    ).lastrowid
+    db.close()
+    return row
+
+
+def reword(row, text):
+    db = connect()
+    db.execute("update steps set text = ? where id = ?", (text, row))
     db.close()
 
 
 def steps(task_id):
     rows = _rows("select * from steps where task = ? order by id", task_id)
     return [{**row, "data": json.loads(row["data"])} for row in rows]
+
+
+def held(task_id):
+    """The step that says this task is waiting for room or paused, and why. None if it is neither."""
+    last = _rows("select * from steps where task = ? order by id desc limit 1", task_id)[0]
+    return last if last["kind"] in ("waiting for room", "paused") else None
 
 
 def hold_lock():

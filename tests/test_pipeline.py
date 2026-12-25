@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from factory import github, pipeline, store, t3
+from factory import computer, github, pipeline, room, store, t3
 
 BUILT = {"status": "done", "text": "Added it.", "title": "Add it", "tests": "true"}
 PASS = {"verdict": "pass", "problems": [], "summary": "Fine."}
@@ -20,6 +20,12 @@ def world(tmp_path, monkeypatch):
     """A task on a repo, agents that give the scripted results, and what reached the chat and GitHub."""
     monkeypatch.setattr(store, "HOME", tmp_path / "store")
     monkeypatch.setattr(pipeline.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(room.threading.Event, "wait", lambda event: event.is_set() or room.look())
+    monkeypatch.setattr(room, "GAP", 0)
+    monkeypatch.setattr(computer, "free_memory", lambda: 0.5)
+    monkeypatch.setattr(computer, "processors_busy", lambda: 0.5)
+    monkeypatch.setattr(computer, "in_scope", lambda name, command: command)
+    monkeypatch.setattr(computer, "end_scope", lambda name: None)
     repo, copy = tmp_path / "repo", tmp_path / "copy"
     me = "git config user.name t && git config user.email t@example.com"
     sh(tmp_path, "git init -q --bare -b main origin.git && git clone -q origin.git repo")
@@ -120,6 +126,90 @@ def test_a_result_lost_in_a_restart_is_asked_for_again(world):
         world.move()
     task = world.move(2)
     assert "no result" in world.sent[1] and task["pr"]
+
+
+@pytest.mark.parametrize("during", ["builder", "tests", "reviewer"])
+def test_nothing_new_starts_on_a_task_before_its_old_step_is_over(world, monkeypatch, during):
+    """The Factory dies in the middle of a step, and starts again."""
+    def dies(*args):
+        raise KeyboardInterrupt
+    world.results = {"builder": [dies], "tests": [build(world)], "reviewer": [build(world), dies]}[during]
+    run_tests = pipeline.run_tests
+    if during == "tests":
+        monkeypatch.setattr(pipeline, "run_tests", dies)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.run(world.task)
+    monkeypatch.setattr(pipeline, "run_tests", run_tests)
+
+    did = []
+    monkeypatch.setattr(computer, "end_scope", lambda name: did.append(name))
+    monkeypatch.setattr(t3, "find", lambda repo, title: title)
+    monkeypatch.setattr(t3, "wait_until_idle", did.append)
+    monkeypatch.setattr(room, "carry_on", lambda step, start=room.carry_on: (did.append("new"), start(step)))
+
+    def stops(*args):
+        raise KeyboardInterrupt
+    world.results = [stops]
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.run(world.task)
+    old = {"builder": [f"Factory {world.task}: build"], "tests": [], "reviewer": [f"Factory {world.task}: review 1"]}[during]
+    assert did == [f"factory-tests-{world.task}", *old, "new"] and room.steps == []
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_failed_lookup_is_tried_again_before_anything_new(world, monkeypatch, known):
+    """T3 Code can't say at first, and then the old turn turns out to be running still."""
+    world.results = [build(world), PASS]
+    world.move(3)
+    store.update(world.task, todo="more", sent=1, state="building", **({} if known else {"thread": ""}))
+    store.step(world.task, "to builder" if known else "to reviewer", "more")
+    did, fails = [], [1, 1]
+
+    def lookup(answer):
+        def ask(*args):
+            did.append("asked")
+            if fails:
+                fails.pop()
+                raise RuntimeError("T3 Code: not now")
+            return answer
+        return ask
+    if known:  # its saved thread is used, so the title is never looked up
+        monkeypatch.setattr(t3, "find", lambda *args: pytest.fail("looked up a known builder"))
+        monkeypatch.setattr(t3, "wait_until_idle", lookup(None))
+    else:
+        monkeypatch.setattr(t3, "find", lookup("old"))
+        monkeypatch.setattr(t3, "wait_until_idle", did.append)
+
+    def stops(task):
+        did.append("moved")
+        raise KeyboardInterrupt
+    monkeypatch.setattr(pipeline, "move", stops)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.run(world.task)
+    assert did == ["asked", "asked", "asked", *([] if known else ["old"]), "moved"]
+
+
+def test_an_agent_is_at_work_while_its_command_is(monkeypatch):
+    says = [("running", 0), ("waiting", 0), ("completed", 0), ("waiting", 1)]
+    monkeypatch.setattr(t3, "_t3", lambda *args: None)
+    monkeypatch.setattr(t3, "_json", lambda done: {"thread": dict(zip(("status", "pendingRequestCount"), says.pop(0)))})
+    monkeypatch.setattr(t3.time, "sleep", lambda seconds: None)
+    t3.wait_until_idle("a")
+    assert len(says) == 1
+    t3.wait_until_idle("a")
+    assert says == []
+
+
+def test_only_a_project_t3_does_not_know_has_no_threads(monkeypatch):
+    def says(code, out, err):
+        monkeypatch.setattr(t3, "_t3", lambda *args: subprocess.CompletedProcess(args, code, out, err))
+    says(1, "", "No T3 Code project matches '/x'. Pass a project id or a path inside a project.")
+    assert t3.find("/x", "a") == ""
+    says(0, '[{"title": "a", "threadId": "1"}]', "")
+    assert t3.find("/x", "a") == "1" and t3.find("/x", "b") == ""
+    says(1, "", "No running T3 Code server")
+    with pytest.raises(RuntimeError, match="No running"):
+        t3.find("/x", "a")
 
 
 def test_a_strangers_comment_does_not_reach_the_builder(world):

@@ -1,5 +1,6 @@
 """`factory run`: starts each task's thread, and shows Agent Trace on a local page."""
 
+import signal
 import sys
 import threading
 import time
@@ -7,7 +8,7 @@ from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import github, pipeline, store
+from . import github, pipeline, room, store
 
 STYLE = """
 :root { color-scheme: light dark; --line: #8884; --dim: #777; --accent: #b4530a; }
@@ -15,7 +16,7 @@ body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 0 auto; p
 h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 36px; }
 a { color: inherit; } .dim { color: var(--dim); font-size: 14px; }
 .row { display: block; padding: 12px 0; border-top: 1px solid var(--line); text-decoration: none; overflow-wrap: anywhere; }
-.state { font-size: 13px; font-weight: 600; } .waiting, .bad { color: var(--accent); }
+.state { font-size: 13px; font-weight: 600; } .waiting, .held, .bad { color: var(--accent); }
 details { border-top: 1px solid var(--line); padding: 10px 0; } summary { cursor: pointer; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 15px; margin: 10px 0 4px; }
 .output { font: 13px/1.5 ui-monospace, monospace; }
@@ -24,6 +25,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 
 SAYS = {
     "request": "Request saved", "to builder": "Given to the builder", "from builder": "Builder finished",
     "tests": "Tests", "to reviewer": "Given to a fresh reviewer", "from reviewer": "Reviewer",
+    "waiting for room": "Waiting for room", "paused": "Paused", "running": "Running",
     "question": "Question", "stopped": "Stopped", "answer": "Answer", "error": "Error, trying again",
     "pull request": "Pull request opened", "comment": "Comment on the pull request", "failed check": "Failed check",
     "conflict": "Conflict", "reply": "Reply posted", "ready": "Ready to merge", "merged": "Merged", "closed": "Closed",
@@ -44,12 +46,18 @@ def link(url, text):
     return f'<a href="{escape(url)}">{escape(text)}</a>'
 
 
+def held(task):
+    """Why a task is waiting for room or paused, if it is."""
+    step = store.held(task["id"])
+    return f'<br><span class="held">{escape(step["text"])}</span> <span class="dim">{when(step["at"])}</span>' if step else ""
+
+
 def home():
     tasks = store.tasks()
     rows = "".join(
         f'<a class="row" href="/task/{t["id"]}"><span class="state {t["state"]}">{t["state"]}</span> '
         f'<span class="dim">{escape(t["repo"].rsplit("/", 1)[-1])}, {when(t["created"])}</span><br>'
-        f"{escape(t['request'].strip()[:160])}</a>"
+        f"{escape(t['request'].strip()[:160])}{held(t)}</a>"
         for t in tasks
     )
     made = {t["pr"] for t in tasks}
@@ -91,7 +99,7 @@ def trace(task):
     pr = f"<p>{link(task['pr'], task['pr'])}</p>" if task["pr"] else ""
     return shell(f"Task {task['id']}", f"""<p class="dim"><a href="/">Agent Trace</a></p>
 <h1>Task {task["id"]}: <span class="{task["state"]}">{task["state"]}</span></h1>{pr}
-<p class="dim">{escape(task["repo"])}<br>Builder {escape(task["builder"])}, reviewer {escape(task["reviewer"])}</p>{rows}""")
+<p class="dim">{escape(task["repo"])}<br>Builder {escape(task["builder"])}, reviewer {escape(task["reviewer"])}{held(task)}</p>{rows}""")
 
 
 class skipped:
@@ -129,7 +137,16 @@ def serve(args):
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=skipped.keep_reading, daemon=True).start()
+    threading.Thread(target=room.keep_looking, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # so that a stop gets to `finally`
     print(f"The Factory is running. Agent Trace: http://127.0.0.1:{args.port}", flush=True)
+    try:
+        work()
+    finally:
+        room.stop()
+
+
+def work():
     running = {}
     while True:
         for task in store.tasks():

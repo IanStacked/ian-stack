@@ -68,9 +68,12 @@ def ask(repo, message, schema, *, thread="", model="", title="", base="", branch
 
 
 def find(repo, title):
-    """The thread with this title, or "". Finds an agent that was started just before a restart."""
+    """The thread with this title, or "". Finds an agent that was started just before a restart.
+
+    If T3 Code can't say, that is an error and not "", because the agent may be at work.
+    """
     done = _t3("thread", "list", "--project", repo, "--json")
-    if done.returncode:
+    if "No T3 Code project matches" in done.stderr:  # nothing has been started there yet
         return ""
     return next((t["threadId"] for t in _json(done) if t["title"] == title), "")
 
@@ -78,7 +81,8 @@ def find(repo, title):
 def wait_until_idle(thread):
     while True:
         state = _json(_t3("thread", "show", thread, "--json"))["thread"]
-        if state["status"] != "running" or state["pendingRequestCount"]:
+        # "waiting" without a question is an agent whose command is still running in the background.
+        if state["status"] not in ("running", "waiting") or state["pendingRequestCount"]:
             return
         time.sleep(5)
 
