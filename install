@@ -129,7 +129,7 @@ def mistakes(a, add_ons, names):
     sources = [*([a["page"]] if "page" in a else []), *a.get("services", [])]
     sources += [source for key in ("files", "starters") for source in a.get(key, {}).values()]
     # A link can lead to what a tool makes later, but not to nothing in this repo or in a tool's code.
-    sources += [source for source in a.get("links", {}).values() if not source.startswith("/") or Path(source).is_relative_to(CODE)]
+    targets = [source for source in a.get("links", {}).values() if not source.startswith("/") or Path(source).is_relative_to(CODE)]
     commands = [a[key][0] for key in ("install", "uninstall") if key in a and a[key][0].startswith("/")]
     # What comes with a tool can't be looked at until its code is here. Then install reads the config again.
     coming = [CODE / repo for repo in fetched({n: other for n, other in add_ons.items() if not misfits_in(other)}) if not (CODE / repo).exists()]
@@ -138,6 +138,7 @@ def mistakes(a, add_ons, names):
         *(f"it needs {need}, which isn't on the list" for need in a.get("needs", []) if need not in names),
         *(f"{place} isn't a full path. Start it with {{home}}" for place in places if not place.startswith("/")),
         *(f"there is no file {a['folder'] / source}" for source in sources if known(source) and not (a["folder"] / source).is_file()),
+        *(f"there is nothing at {a['folder'] / target}" for target in targets if known(target) and not (a["folder"] / target).exists()),
         *(f"{command} isn't a program that can be run" for command in commands if known(command) and not shutil.which(command)),
         *(["restart needs services"] if a.get("restart") and not a.get("services") else []),
         *(f"{id} has to be like one of {', '.join(base_setups())}" for id, setup in a.get("setups", {}).items()
@@ -293,7 +294,7 @@ def put(want, add_ons, record):
         for service in want["services"]:
             note(record["services"], service)
         run("systemctl", "--user", "enable", "--now", *[service for own in said(add_ons, "services") for service in own])
-        if again := [service for a in add_ons.values() if a.get("restart") for service in a["services"]]:
+        if again := [Path(service).name for a in add_ons.values() if a.get("restart") for service in a["services"]]:
             run("systemctl", "--user", "restart", *again)
     for a in add_ons.values():
         if "uninstall" in a:

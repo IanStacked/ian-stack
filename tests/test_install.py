@@ -209,6 +209,29 @@ class InstallTest(unittest.TestCase):
             self.works(self.computer.install())
             self.assertEqual((self.computer.home / ".config/intake/settings.toml").exists(), bool(then))
 
+    def test_a_service_from_a_tool_can_be_restarted(self):
+        self.computer.add_on("page", 'repo = "agent-data"\nservices = ["{code}/agent-data/agent-data.service"]\nrestart = true')
+        self.computer.config("mine", "page")
+        self.works(self.computer.install("mine"))
+        self.works(self.computer.install())
+        self.assertIn("systemctl --user restart agent-data.service", self.computer.calls())
+        self.computer.config("mine")
+        self.works(self.computer.install())
+        self.assertEqual(self.computer.running(), [])
+
+    def test_a_link_can_lead_to_a_folder(self):
+        folder = self.computer.add_on("skill", '[links]\n"{home}/.claude/skills/x" = "skill"')
+        (folder / "skill").mkdir()
+        self.computer.config("mine", "skill")
+        self.works(self.computer.install("mine"))
+        self.works(self.computer.install())
+        there = self.computer.home / ".claude/skills/x"
+        self.assertEqual(there.resolve(), (folder / "skill").resolve())
+        self.computer.config("mine")
+        self.works(self.computer.install())
+        self.assertFalse(there.is_symlink())
+        self.assertTrue((folder / "skill").is_dir())
+
     # A config that is wrong
 
     def test_a_wrong_config_changes_nothing(self):
@@ -248,7 +271,7 @@ class InstallTest(unittest.TestCase):
             ("no-file-there",): "no-file-there: there is no file",
             ("no-starter-there",): "no-starter-there: there is no file",
             ("no-service",): "no-service: there is no file",
-            ("no-link", "intake"): "no-link: there is no file",
+            ("no-link", "intake"): "no-link: there is nothing at",
             ("no-command",): "no-command: install",
             ("no-program", "intake"): "nope.py isn't a program that can be run",
             ("no-check",): "no-check: checks",
