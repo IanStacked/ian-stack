@@ -1,5 +1,5 @@
 {
-  "fresh-claude-1": {
+  "ian-stack-claude-1": {
     "driver": "claudeAgent",
     "displayName": "Ian Stack - Claude 1",
     "environment": [
@@ -15,17 +15,17 @@
       },
       {
         "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/fresh/git-hooks",
+        "value": "{home}/ian-stack/git-hooks",
         "sensitive": false
       }
     ],
     "enabled": true,
     "usageAccess": "allowed",
     "config": {
-      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/fresh.json --append-system-prompt-file {home}/.config/t3-setups/fresh.md"
+      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md"
     }
   },
-  "fresh-claude-2": {
+  "ian-stack-claude-2": {
     "driver": "claudeAgent",
     "displayName": "Ian Stack - Claude 2",
     "environment": [
@@ -41,18 +41,18 @@
       },
       {
         "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/fresh/git-hooks",
+        "value": "{home}/ian-stack/git-hooks",
         "sensitive": false
       }
     ],
     "enabled": true,
     "usageAccess": "allowed",
     "config": {
-      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/fresh.json --append-system-prompt-file {home}/.config/t3-setups/fresh.md",
+      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md",
       "homePath": "{home}/.claude-b"
     }
   },
-  "fresh-chatgpt": {
+  "ian-stack-chatgpt": {
     "driver": "codex",
     "displayName": "Ian Stack - ChatGPT",
     "environment": [
@@ -68,17 +68,17 @@
       },
       {
         "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/fresh/git-hooks",
+        "value": "{home}/ian-stack/git-hooks",
         "sensitive": false
       }
     ],
     "enabled": true,
     "usageAccess": "allowed",
     "config": {
-      "binaryPath": "{home}/.config/t3-setups/fresh-codex"
+      "binaryPath": "{home}/.config/t3-setups/ian-stack-codex"
     }
   },
-  "fresh-antigravity": {
+  "ian-stack-gemini": {
     "driver": "antigravity",
     "displayName": "Ian Stack - Gemini",
     "environment": [
@@ -94,7 +94,7 @@
       },
       {
         "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/fresh/git-hooks",
+        "value": "{home}/ian-stack/git-hooks",
         "sensitive": false
       }
     ],

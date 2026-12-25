@@ -12,7 +12,7 @@ folder = "~/backups/nights"
 
 [[save]]
 name = "saved-chats"
-path = "~/fresh/data"
+path = "~/ian-stack/data"
 
 [[save]]
 name = "factory"

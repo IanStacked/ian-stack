@@ -21,13 +21,13 @@ SETUPS = HOME / ".config/t3-setups"
 UNITS = HOME / ".config/systemd/user"
 FACTORY = HOME / ".local/share/factory"
 T3 = HOME / ".t3/userdata"
-GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"fresh-antigravity").hexdigest()  # how T3 Code names it
+GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexdigest()  # how T3 Code names it
 BACKUPS = HOME / ".config/backups/list.toml"
 INTAKE = HOME / ".config/intake"
 TOOLS = ["shared-memory", "factory", "backups", "agent-data", "intake"]
 NEEDED = ["git", "gh", "uv", "rsync", "crontab", "systemctl", "t3", "claude", "codex"]
-CHECK_IN = f"{HOME}/fresh/bin/shared-memory check-in || exit 1"
-CRON = f"* * * * * {HOME}/.local/bin/shared-memory --data {HOME}/fresh/data fill >/dev/null"
+CHECK_IN = f"{HOME}/ian-stack/bin/shared-memory check-in || exit 1"
+CRON = f"* * * * * {HOME}/.local/bin/shared-memory --data {HOME}/ian-stack/data fill >/dev/null"
 
 
 def run(*command, **options):
@@ -61,13 +61,13 @@ def written():
     """Every file this makes, with what belongs in it."""
     gemini_hook = {"check-in": {"PreInvocation": [{"type": "command", "command": CHECK_IN, "timeout": 15}]}}
     return {
-        SETUPS / "fresh.md": pages(),
-        SETUPS / "fresh.json": filled("claude.json"),
-        SETUPS / "fresh-codex": filled("codex"),
+        SETUPS / "ian-stack.md": pages(),
+        SETUPS / "ian-stack.json": filled("claude.json"),
+        SETUPS / "ian-stack-codex": filled("codex"),
         GEMINI / "AGENTS.md": pages(),
         GEMINI / "config/hooks.json": json.dumps(gemini_hook) + "\n",
-        HOME / "fresh/bin/shared-memory":
-            f'#!/bin/sh\nexport SHARED_MEMORY_DATA={HOME}/fresh/data\nexec {HOME}/.local/bin/shared-memory "$@"\n',
+        HOME / "ian-stack/bin/shared-memory":
+            f'#!/bin/sh\nexport SHARED_MEMORY_DATA={HOME}/ian-stack/data\nexec {HOME}/.local/bin/shared-memory "$@"\n',
         HOME / ".config/shared-memory/leave-out": filled("leave-out"),
         UNITS / "factory.service": filled("factory.service"),
     }
@@ -76,7 +76,7 @@ def written():
 def links():
     return {
         # The Factory's push guard, for the chats too.
-        HOME / "fresh/git-hooks": FACTORY / "hooks",
+        HOME / "ian-stack/git-hooks": FACTORY / "hooks",
         # What the Factory gives its builders and reviewers.
         **{FACTORY / "pages" / p.name: p for p in sorted((HERE / "pages").glob("[12]-*.md"))},
         # What Intake looks at, and how it reaches the phone.
@@ -118,7 +118,7 @@ def install():
     for path, text in written().items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    for path in (SETUPS / "fresh-codex", HOME / "fresh/bin/shared-memory"):
+    for path in (SETUPS / "ian-stack-codex", HOME / "ian-stack/bin/shared-memory"):
         path.chmod(0o755)
     for path, target in links().items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -137,7 +137,7 @@ def install():
         new.write_text(json.dumps(settings, indent=2))
         new.replace(T3 / "settings.json")
 
-    (HOME / "fresh/data").mkdir(mode=0o700, parents=True, exist_ok=True)
+    (HOME / "ian-stack/data").mkdir(mode=0o700, parents=True, exist_ok=True)
     if not fills(cron()):
         run("crontab", "-", input=cron() + CRON + "\n")
     run("systemctl", "--user", "daemon-reload")
@@ -150,7 +150,7 @@ def install():
 
 
 def check():
-    guard = HOME / "fresh/git-hooks/pre-push"
+    guard = HOME / "ian-stack/git-hooks/pre-push"
     active = lambda unit: works("systemctl", "--user", "is-active", unit)
     results = {
         "The programs it needs are installed": all(shutil.which(c) for c in NEEDED),
