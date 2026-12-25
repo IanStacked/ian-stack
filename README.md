@@ -9,7 +9,7 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 1. A chat hands over a request with `factory start`. It is saved in the person's words.
 2. One agent, the builder, works on it in its own copy of the project, on its own branch.
 3. The Factory runs the project's own tests there. The builder says which command that is, unless the request came with one.
-4. A fresh agent, the reviewer, gets the request, the change and the test results, and answers pass or a list of problems. Problems go back to the builder, and a new reviewer looks at the next result. After five reviews in a row with problems, the chat that asked is told.
+4. A fresh agent, the reviewer, gets the request, the change, the test results and the earlier reviews of the change, and answers pass or a list of problems. Something is a problem if it breaks in normal use, isn't safe, doesn't match the request, or is bigger or more complicated than the request needs. Anything else goes in the review's summary and doesn't hold up the change. Problems go back to the builder, and a new reviewer looks at the next result. After three reviews in a row with problems, the chat that asked is told.
 5. The Factory pushes the branch and opens the pull request. A failing test is not hidden: the reviewer weighs it, and the pull request shows it.
 6. It looks at the pull request every minute. Comments, failed checks and conflicts go to the builder, and what comes back goes through steps 3 and 4 again before it is pushed. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed first. This lasts until the pull request is merged or closed. The Factory doesn't merge.
 

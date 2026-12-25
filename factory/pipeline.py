@@ -12,7 +12,7 @@ from . import addons, computer, github, guard, room, store, t3, words
 
 POLL = int(os.environ.get("FACTORY_POLL", "60"))  # seconds between looks at a pull request
 TEST_LIMIT = 30 * 60  # seconds, not counting time spent paused
-ROUNDS = 5  # reviews in a row that find problems before the chat is told
+ROUNDS = 3  # reviews in a row that find problems before the chat is told
 OVER = ("merged", "closed")
 
 
@@ -193,7 +193,8 @@ def review(task, tests):
     done = store.steps(task["id"])
     number = 1 + sum(s["kind"] == "to reviewer" for s in done)
     since = "\n\n".join(s["text"] for s in done if s["kind"] in ("answer", "comment"))
-    message = words.review(task["request"], since, f"origin/{task['base']}", tests)
+    reviews = "\n\n".join(s["text"] for s in done if s["kind"] == "from reviewer")
+    message = words.review(task["request"], since, f"origin/{task['base']}", tests, reviews)
     branch = f"{branch_of(task)}-review-{number}"
     # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
     commit = github.head(task["worktree"])

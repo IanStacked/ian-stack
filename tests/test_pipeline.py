@@ -89,6 +89,26 @@ def test_problems_go_back_to_the_builder_until_it_passes(world):
     assert task["pr"] and task["state"] == "following"
 
 
+def test_a_new_reviewer_gets_the_earlier_reviews_whole(world):
+    def found(n):
+        return {"verdict": "problems", "problems": [f"wrong {n}", f"also {n}"], "summary": f"Look {n}."}
+    world.results = [build(world), found(1), build(world, "two"), found(2), build(world, "three"), PASS]
+    world.move(4)
+    first, second, third = world.sent[1::2]
+    line = "\n\nEarlier reviews of this change, oldest first:\n\n"
+    one, two = (f"problems: Look {n}.\n- wrong {n}\n- also {n}\n\n" for n in (1, 2))
+    assert "Earlier reviews" not in first
+    assert f"{line}{one}Your result" in second and f"{line}{one}{two}Your result" in third
+
+
+def test_the_chat_is_told_after_three_reviews_in_a_row_with_problems(world):
+    found = {"verdict": "problems", "problems": ["no"], "summary": "No."}
+    world.results = [build(world), found, build(world, "two"), found, build(world, "three"), found]
+    assert world.move(3)["state"] == "building"
+    assert world.move(2)["state"] == "waiting"
+    assert "3 reviews in a row found problems" in world.told[0]
+
+
 def test_every_new_agent_gets_the_persons_pages_as_they_are_then(world):
     pages = store.HOME / "pages"
     pages.mkdir()

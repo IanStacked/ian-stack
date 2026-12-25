@@ -40,8 +40,9 @@ Your result has four parts:
 - tests: the command that runs the project's own tests from this folder. Empty if it has none."""
 
 
-def review(request, since, base, tests):
+def review(request, since, base, tests, reviews):
     later = f"\n\nSaid about it since, oldest first:\n\n<since>\n{since}\n</since>" if since else ""
+    earlier = f"\n\nEarlier reviews of this change, oldest first:\n\n{reviews}" if reviews else ""
     return f"""The Factory takes a request to a pull request that is ready to merge. Another agent built this one, and you are the fresh agent that compares the result with the request. The request, in the person's own words:
 
 <request>
@@ -54,12 +55,18 @@ The project's own tests, run by the Factory on this commit:
 
 <tests>
 {tests}
-</tests>
+</tests>{earlier}
 
 Your result has three parts:
-- verdict: `pass` if the change does what was asked and is ready to merge, or `problems`.
-- problems: with `problems`, each one with where it is and what goes wrong. The builder gets this list as you write it, fixes it, and another fresh agent looks at the new result. Empty with `pass`.
-- summary: what you checked and what you found. It is shown on the pull request.
+- verdict: `problems` if any of these is true, otherwise `pass`:
+  - It breaks or gives a wrong result in normal use.
+  - It can lose data, leak a secret, or be attacked through what strangers send it.
+  - It misses part of the request, or does something else.
+  - It is bigger or more complicated than the request needs.
+
+  A comment or note explaining one of these doesn't settle it.
+- problems: with `problems`, each one with where it is and a case that shows it, or the simpler version. The builder gets this list as you write it, fixes it, and another fresh agent looks at the new result. Empty with `pass`.
+- summary: what you checked and what you found, and anything else, which doesn't hold up the change. It is shown on the pull request.
 
 Your own question tool, if you have one, reaches nobody. What can't be settled from the request and the change can go in the result."""
 
