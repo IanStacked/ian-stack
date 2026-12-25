@@ -8,7 +8,7 @@ import os
 import subprocess
 import time
 
-from . import addons, computer, github, room, store, t3, words
+from . import addons, computer, github, guard, room, store, t3, words
 
 POLL = int(os.environ.get("FACTORY_POLL", "60"))  # seconds between looks at a pull request
 TEST_LIMIT = 30 * 60  # seconds, not counting time spent paused
@@ -95,6 +95,7 @@ def start(task):
 
 
 def ask_agent(task, role, message, schema, no_tool, **new):
+    guard.attach(task["repo"])  # before the agent starts, because T3 Code makes its copy and starts it in one go
     thread, result = t3.ask(task["repo"], message, schema, **new)
     for _ in range(3):
         if result:
@@ -112,6 +113,8 @@ def ask_builder(task):
     if task["sent"] and thread:
         message = words.no_result(message)  # whole, because it may never have arrived
     with room.step(task):
+        if not thread:
+            message = store.pages() + message
         store.step(task["id"], "to builder", message, model=task["builder"])
         store.update(task["id"], sent=1)
         new = {"thread": thread} if thread else {
@@ -196,6 +199,7 @@ def review(task, tests):
     commit = github.head(task["worktree"])
     title = review_title(task, number)
     with room.step(task):
+        message = store.pages() + message
         store.step(task["id"], "to reviewer", message, model=task["reviewer"])
         thread, result = ask_agent(
             task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL,

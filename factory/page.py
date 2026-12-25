@@ -8,7 +8,7 @@ from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import github, pipeline, room, store
+from . import github, guard, pipeline, room, store
 
 STYLE = """
 :root { color-scheme: light dark; --line: #8884; --dim: #777; --accent: #b4530a; }
@@ -134,6 +134,7 @@ def serve(args):
     lock = store.hold_lock()
     if not lock:
         sys.exit("The Factory is already running.")
+    guard.install()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=skipped.keep_reading, daemon=True).start()

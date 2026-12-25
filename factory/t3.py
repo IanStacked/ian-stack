@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 CHAT_VARIABLE = "T3CODE_THREAD_ID"  # T3 sets this in every chat, on every provider
+COPIES = f"factory-{'[0-9a-f]' * 6}-*"  # the folders T3 makes for the branches factory/<task> and factory/<task>-review-1
 
 
 def _t3(*args, text=None):

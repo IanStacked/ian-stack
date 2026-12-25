@@ -89,6 +89,39 @@ def test_problems_go_back_to_the_builder_until_it_passes(world):
     assert task["pr"] and task["state"] == "following"
 
 
+def test_every_new_agent_gets_the_persons_pages_as_they_are_then(world):
+    pages = store.HOME / "pages"
+    pages.mkdir()
+    (pages / "b.md").write_text("# Second\n")
+    (pages / "a.md").write_text("First, before.")
+    found = {"verdict": "problems", "problems": ["no"], "summary": "No."}
+
+    def edits():
+        (pages / "a.md").write_text("First, after.")
+        return build(world)()
+    world.results = [edits, found, build(world, "two"), PASS]
+    world.move(3)
+    builder, reviewer, again, second = world.sent
+    assert builder.startswith("First, before.\n\n# Second\n\n\nThe Factory takes")
+    assert reviewer.startswith("First, after.\n\n# Second\n\n\nThe Factory takes") and second.startswith("First, after.")
+    assert "First" not in again
+    assert pipeline.last_step(store.get(world.task), "to reviewer")["text"] == second
+
+
+def test_without_pages_the_messages_are_the_factorys_own(world):
+    world.results = [build(world), PASS]
+    world.move(2)
+    assert all(message.startswith("The Factory takes") for message in world.sent)
+
+
+def test_the_guard_is_on_before_an_agent_starts(world):
+    def looks():
+        assert "guard.config" in github.git(store.get(world.task)["repo"], "config", "--get-regexp", "^includeif")
+        return build(world)()
+    world.results = [looks, PASS]
+    world.move(2)
+
+
 def test_a_question_waits_for_the_chats_answer(world):
     world.results = [{**BUILT, "status": "question", "text": "How big?"}, build(world), PASS]
     task = world.move(3)

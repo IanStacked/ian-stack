@@ -17,6 +17,24 @@ A question from the builder goes to the chat that asked for the work, and that t
 
 Comments from people without access to the repo are saved but not given to the builder, because on a public repo anybody can write one.
 
+## Your own pages
+
+Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every builder and every fresh reviewer, whichever model it is. They come whole, in order of file name, at the start of the agent's first message, with nothing added around them. The folder is read each time an agent starts, so an edited page counts from the next agent on, and Agent Trace shows what each one got.
+
+The Factory comes with no pages. Without any, agents get only the Factory's own messages.
+
+## The push guard
+
+A push from a builder's or a reviewer's copy of a project is refused if it would overwrite commits on any branch or delete the main branch. Git itself does the refusing, so it is the same for every model and every project.
+
+1. Before a push, git runs a small script called a hook. `factory run` puts the guard, `guard.sh`, in `~/.local/share/factory/hooks` under the name of every hook.
+2. Before an agent starts, the Factory adds one entry to the project's `.git/config`. It tells git to use that folder in copies named the way T3 Code names the Factory's, such as `factory-54f14a-…`. It is there before the copy is, so the guard is on when the agent starts. The person's own checkout has another name, so git ignores the entry there.
+3. After its own check, the guard runs the project's own hook, wherever the project keeps it. If that one refuses, git stops as usual.
+
+The guard is for mistakes. `git push --no-verify` skips it, a main branch with a name other than `main` or `master` can be deleted, and a project that keeps separate git settings per checkout may not be covered. A checkout somebody names exactly like a Factory copy gets the guard too.
+
+Tools that install hooks, such as `pre-commit install`, can't do so from inside a guarded copy; hooks installed in the person's own checkout run in the copies too.
+
 ## Room on the computer
 
 A builder's turn, a review and a test run are the steps that take real memory and processors.
@@ -69,6 +87,7 @@ Each gets the task as JSON on its input.
 - `room.py` is when a step may run, and `computer.py` is everything that knows about Linux. A Mac would need its own version of that file.
 - `store.py` is the record: a row per task and a row per step.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
+- `guard.py` puts the push guard in place, and `guard.sh` is the guard.
 - `t3.py` is everything that knows about T3 Code. Another front end is another file like it.
 - `github.py` is git and GitHub, `addons.py` the two spots, `page.py` Agent Trace.
 

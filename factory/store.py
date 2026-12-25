@@ -43,6 +43,11 @@ create index if not exists steps_task on steps (task, id);
 """
 
 
+def pages():
+    """The person's own pages, whole, to go before an agent's first message. Empty if there are none."""
+    return "".join(f"{page.read_text()}\n\n" for page in sorted((HOME / "pages").glob("[!.]*.md")))
+
+
 def connect():
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     db = sqlite3.connect(HOME / "factory.db", timeout=30, isolation_level=None)
