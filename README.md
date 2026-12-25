@@ -19,6 +19,7 @@ Each tool is its own repo and works without the others. This repo holds what con
 | Piece | Repo | What it does |
 | --- | --- | --- |
 | **Context layer** | [shared-memory](https://github.com/IanStacked/shared-memory) | Saves Ian's chats as plain text, and tells each chat what Ian said in his other chats on the same project |
+| **Intake** | [intake](https://github.com/IanStacked/intake) | Opens a chat when something breaks, and sends one line to the phone |
 | **Factory** | [factory](https://github.com/IanStacked/factory) | Takes an approved request to a pull request that's ready to merge: one agent builds, a fresh one reviews |
 | **Data page** | [agent-data](https://github.com/IanStacked/agent-data) | Shows what a merged change costs and how long it takes |
 | **Backups** | [backups](https://github.com/IanStacked/backups) | Saves the chats and records every night, and restores them |
@@ -31,8 +32,9 @@ Each tool is its own repo and works without the others. This repo holds what con
 1. Ian opens a chat in T3 Code with one of the **Fresh** setups: Claude, ChatGPT or Gemini.
 2. The chat starts with Ian's pages. With each message, the context layer adds what he said in his other chats on that project.
 3. When Ian approves a piece of work, the chat hands it to the Factory. The Factory's builder and reviewer get his first two pages too.
-4. The Factory opens a pull request. If it gets stuck, it asks the chat. When it's ready it stops there and doesn't message anyone, so ask the chat or look at Agent Trace, the Factory's own page. Ian decides on the merge.
-5. The data page reads the Factory's record, and backups copies it all every night.
+4. The Factory opens a pull request. It tells the chat when it's stuck, when the work is ready, and how the merge went. Ian decides on the merge.
+5. When a site goes down, an app reports an error or a backup fails, Intake opens a chat in that project. That chat finds the cause, and a fix goes the same way as any other work.
+6. The data page reads the Factory's record, and backups copies it all every night.
 
 **Naked** setups are the plain models, for testing how they behave on their own. Their chats get none of the above, and what is typed in them isn't saved or passed on to other chats. They are still in T3 Code's own history and its backup. The Factory runs its agents on them and adds what each one needs.
 
@@ -45,6 +47,8 @@ Each tool is its own repo and works without the others. This repo holds what con
   - `codex`: starts ChatGPT with the pages and the check-in
   - `leave-out`: keeps the Naked setups out of the saved chats
   - `factory.service`: keeps the Factory running
+  - `wakes/`: what Intake looks at: Ian's live projects, the errors his apps report, and the backups
+  - `intake.toml`: the setup Intake's chats use
   - `backups.toml`: what a new computer backs up
 - `install` puts all of it in place. Gemini's part is written by it directly.
 
@@ -79,6 +83,8 @@ To bring the old chats back too, copy the newest dated folder from a backup driv
 
 - **Sign-ins, keys and passwords.** None are in any of these repos.
 - **Ian's apps and websites.** Each has its own repo. Hosting them, renewing their keys, watching for errors and phone alerts are still done by everythingdev, the system before this one.
+- **Intake's line to the phone,** until `~/.config/intake/telegram.toml` is there. Intake's `examples/phone` says what goes in it.
+- **App errors.** Everythingdev still collects them, so on a computer without it Intake sees none.
 - **The data page's everythingdev tab.** Its numbers live on the old computer, so it shows an error there.
 - **Codex and Gemini chats from a plain terminal.** The context layer only saves those from T3 Code.
 - **The second backup drive.** Add it to `~/.config/backups/list.toml`.

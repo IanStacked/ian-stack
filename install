@@ -23,7 +23,8 @@ FACTORY = HOME / ".local/share/factory"
 T3 = HOME / ".t3/userdata"
 GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"fresh-antigravity").hexdigest()  # how T3 Code names it
 BACKUPS = HOME / ".config/backups/list.toml"
-TOOLS = ["shared-memory", "factory", "backups", "agent-data"]
+INTAKE = HOME / ".config/intake"
+TOOLS = ["shared-memory", "factory", "backups", "agent-data", "intake"]
 NEEDED = ["git", "gh", "uv", "rsync", "crontab", "systemctl", "t3", "claude", "codex"]
 CHECK_IN = f"{HOME}/fresh/bin/shared-memory check-in || exit 1"
 CRON = f"* * * * * {HOME}/.local/bin/shared-memory --data {HOME}/fresh/data fill >/dev/null"
@@ -78,6 +79,10 @@ def links():
         HOME / "fresh/git-hooks": FACTORY / "hooks",
         # What the Factory gives its builders and reviewers.
         **{FACTORY / "pages" / p.name: p for p in sorted((HERE / "pages").glob("[12]-*.md"))},
+        # What Intake looks at, and how it reaches the phone.
+        **{INTAKE / "wakes" / p.name: p for p in sorted((HERE / "connect/wakes").iterdir())},
+        INTAKE / "settings.toml": HERE / "connect/intake.toml",
+        INTAKE / "phone": CODE / "intake/examples/phone",
     }
 
 
@@ -141,6 +146,7 @@ def install():
         BACKUPS.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(HERE / "connect/backups.toml", BACKUPS)
     run(CODE / "backups/backups.py", "install")
+    run(CODE / "intake/intake.py", "install")
 
 
 def check():
@@ -149,7 +155,7 @@ def check():
     results = {
         "The programs it needs are installed": all(shutil.which(c) for c in NEEDED),
         "GitHub is signed in": works("gh", "auth", "status"),
-        "The four tools are here": all((CODE / t).exists() for t in TOOLS),
+        "The tools are here": all((CODE / t).exists() for t in TOOLS),
         "Chats start with your pages and the check-in": all(p.exists() and p.read_text() == t for p, t in written().items()),
         "The Factory's agents get your two pages": all(p.resolve() == t.resolve() for p, t in links().items() if p.name.endswith(".md")),
         "The push guard is on in chats": os.access(guard, os.X_OK) and guard.resolve().is_relative_to(FACTORY),
@@ -158,6 +164,8 @@ def check():
         "The Factory is running": active("factory.service"),
         "The Factory can reach T3 Code": works(HOME / ".local/bin/factory", "models"),
         "The data page is running": active("agent-data.service"),
+        "Intake looks every minute": active("intake.timer") and all(p.resolve() == t for p, t in links().items() if INTAKE in p.parents),
+        "Intake can reach your phone": (INTAKE / "telegram.toml").exists(),
         "Backups run every night": active("backups.timer"),
         "The last backup is good": works(CODE / "backups/backups.py", "status"),
     }
