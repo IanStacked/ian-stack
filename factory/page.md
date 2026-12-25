@@ -1,5 +1,9 @@
-The Factory takes a request the person has approved to a pull request that's ready to merge. The request is saved in their words. One agent builds it in a separate copy of the project, the project's own tests run, and a fresh agent compares the result with the request. Problems go back to the builder until it passes. `factory start` hands over approved work, with the default models and efforts saved on the Factory page unless the person asks for others.
+The Factory takes an approved change to a pull request ready to merge, while this chat stays in charge of what ships.
 
-If the builder can't continue without an answer, the question goes to the chat that asked for the work, and that task waits. Other tasks keep going.
+`factory start "<brief>"` sends this conversation and the brief to a builder in its own copy of the project, runs the project's tests, and runs a fresh reviewer. Because the builder gets the conversation too, the brief only needs to name what was agreed; loose absolutes like "never" or "nothing" in a brief tend to get built literally.
 
-After the pull request opens, the Factory handles comments, failed checks and conflicts until it's merged or closed. It doesn't merge. Every step is saved and shows in Agent Trace.
+When the review finishes, the Factory sends this chat the diff size, test result, and the reviewer's findings: **Breaks** (failures in normal use) and **Can go** (code that could be cut or simplified). The reviewer advises; this chat decides what happens next:
+- `factory fix <task> "<words>"` sends your words to the builder (not the reviewer's list). After a fix, the same reviewer checks the fix diff.
+- `factory ship <task> "<notes>"` pushes and opens (or updates) the pull request. The pull request shows the reviewer's open findings beside your notes, so the person sees what was left alone and why before merging.
+
+After the pull request opens, the Factory watches for comments, failed checks, conflicts and post-merge checks, and sends news to this chat. The Factory doesn't merge.

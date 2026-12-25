@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 
 CHAT_VARIABLE = "T3CODE_THREAD_ID"  # T3 sets this in every chat, on every provider
-COPIES = f"factory-{'[0-9a-f]' * 6}-*"  # the folders T3 makes for the branches factory/<task> and factory/<task>-review-1
+COPIES = f"factory-{'[0-9a-f]' * 6}-*"  # the folders T3 makes for the branches factory/<task> and factory/<task>-review
+CONVERSATION_LIMIT = 60_000  # characters kept from the tail of the home chat
 
 
 def _t3(*args, text=None):
@@ -24,6 +25,49 @@ def _json(done):
 
 def this_chat():
     return os.environ.get(CHAT_VARIABLE, "")
+
+
+def conversation(chat):
+    """Recent messages from a chat, plain text, oldest first. Empty if unavailable."""
+    if not chat:
+        return ""
+    done = _t3("thread", "show", chat, "--messages", "200", "--json")
+    if done.returncode:
+        return ""
+    try:
+        messages = json.loads(done.stdout).get("messages") or []
+    except ValueError:
+        return ""
+    parts = []
+    for m in messages:
+        text = (m.get("text") or "").strip()
+        if not text:
+            continue
+        if m.get("role") == "assistant":
+            who = "Chat"
+        elif m.get("senderThreadId") or (m.get("createdBy") and m.get("createdBy") != "user"):
+            who = "System"
+        else:
+            who = "Person"
+        parts.append((f"{who}: ", text))
+    marker = "[earlier messages omitted]"
+    budget = CONVERSATION_LIMIT - len(marker.encode()) - 2
+    kept, size, cut = [], 0, False
+    for prefix, body in reversed(parts):
+        full = (prefix + body).encode()
+        extra = len(full) + (2 if kept else 0)
+        if size + extra > budget:
+            if not kept:
+                head = prefix.encode()
+                tail = body.encode()[-(budget - len(head)):].decode("utf-8", errors="ignore")
+                kept.append(prefix + tail)
+            cut = True
+            break
+        kept.append(prefix + body)
+        size += extra
+    if cut:
+        kept.append(marker)
+    return "\n\n".join(reversed(kept))
 
 
 def models():

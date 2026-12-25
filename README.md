@@ -1,27 +1,29 @@
 # Factory
 
-Takes a request to a pull request that is ready to merge.
+Takes an approved change to a pull request ready to merge, while the chat that asked stays in charge of scope and what ships.
 
 Works with any model and in any repo. Our own checks run on our side, and anything a repo or GitHub adds is extra.
 
 ## How it works
 
-1. A chat hands over a request with `factory start`. It is saved in the person's words.
+1. A chat hands over a short brief with `factory start`. The Factory also snapshots the chat's conversation from T3 Code so the builder and reviewer see what the person actually said.
 2. One agent, the builder, works on it in its own copy of the project, on its own branch.
-3. The Factory runs the project's own tests there. The builder says which command that is, unless the request came with one.
-4. A fresh agent, the reviewer, gets the request, the change, the test results and the earlier reviews of the change, and answers pass or a list of problems. Something is a problem if it breaks in normal use, isn't safe, doesn't match the request, or is bigger or more complicated than the request needs. Anything else goes in the review's summary and doesn't hold up the change. Problems go back to the builder, and a new reviewer looks at the next result. After three reviews in a row with problems, the chat that asked is told.
-5. The Factory pushes the branch and opens the pull request. A failing test is not hidden: the reviewer weighs it, and the pull request shows it.
-6. It looks at the pull request every minute. Comments, failed checks and conflicts go to the builder, and what comes back goes through steps 3 and 4 again before it is pushed. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed first. This lasts until the pull request is merged or closed.
+3. The Factory runs the project's own tests there. The builder says which command that is, unless the task came with one.
+4. A fresh advisory reviewer gets the conversation, the brief, the change and the test results, and reports **Breaks** (concrete failures in normal use) and **Can go** (code that could be cut or simplified). The reviewer has no veto.
+5. The Factory sends the diff size, test result, builder's note and reviewer's findings straight to the chat that asked. That chat decides:
+   - `factory fix <task> "<words>"` sends its own directive to the builder. After the fix, tests re-run and the same reviewer checks only the fix diff for regressions, then reports back to the chat.
+   - `factory ship <task> "<notes>"` pushes the branch and opens (or updates) the pull request. Any reviewer findings raised during review are shown on the pull request beside the chat's notes, so the person sees what was left alone and why before merging.
+6. Once the pull request is open, the Factory looks at it every minute. Comments, failed checks and conflicts are sent to the chat that asked, which decides whether to send a directive with `factory fix`. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed before pushing. This lasts until the pull request is merged or closed.
 7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
 8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. Then the chat is told that they passed, or which failed. If nothing starts within ten minutes, or something still runs after two hours, it is told that instead, and the task ends.
 
-A question from the builder goes to the chat that asked for the work, and that task waits. So does anything that stops a task three times in a row, such as a failed push. Other tasks keep going.
+A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does an error that stops a task three times in a row. Other tasks keep going.
 
-Comments from people without access to the repo are saved but not given to the builder, because on a public repo anybody can write one.
+Comments from people without access to the repo are saved but not sent to the chat, because on a public repo anybody can write one.
 
 ## Your own pages
 
-Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every builder and every fresh reviewer, whichever model it is. They come whole, in order of file name, at the start of the agent's first message, with nothing added around them. The folder is read each time an agent starts, so an edited page counts from the next agent on, and Agent Trace shows what each one got.
+Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every builder and every reviewer, whichever model it is. They come whole, in order of file name, at the start of the agent's first message, with nothing added around them. The folder is read each time an agent starts, so an edited page counts from the next agent on, and Agent Trace shows what each one got.
 
 The Factory comes with no pages. Without any, agents get only the Factory's own messages.
 
@@ -69,12 +71,13 @@ factory run
 
 ```
 factory models
-factory start "the request"
-factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.2-sol "the request"
-factory start --reviewer-effort high "the request"
+factory start "the brief"
+factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.3-astra "the brief"
+factory start --reviewer-effort medium "the brief"
+factory fix <task> "fix X, cut Y, leave Z alone"
+factory ship <task> "left Z alone because..."
 factory show
 factory show <task>
-factory answer <task> "the answer"
 ```
 
 The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. Without the flags, a task uses the defaults in the settings. A default effort belongs to the default model: a task that names another model gets that one's built-in level, unless it names an effort too. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
@@ -87,15 +90,6 @@ Every default is in one file, `~/.local/share/factory/settings.json`: the defaul
 
 Agent Trace works under a path such as `/factory/` too. The proxy has to remove that path and pass on the `Host` the browser sent, or saving is refused as coming from another site.
 
-## Add-ons
-
-An add-on is an executable file in `~/.local/share/factory/addons`. There are two spots, named for their file:
-
-- `question`: a question came up. What the add-on prints is the answer. With no add-on, or if it prints nothing, the question goes to the chat.
-- `ready`: a pull request is ready to merge. What it prints is saved as a step. The chat is told either way.
-
-Each gets the task as JSON on its input.
-
 ## The code
 
 - `pipeline.py` is what happens to a task, one move at a time.
@@ -104,7 +98,7 @@ Each gets the task as JSON on its input.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
 - `guard.py` puts the guard in place, and `guard.sh` is the guard.
 - `t3.py` is everything that knows about T3 Code. Another front end is another file like it.
-- `github.py` is git and GitHub, `addons.py` the two spots, `page.py` Agent Trace.
+- `github.py` is git and GitHub, `page.py` Agent Trace.
 
 ## Test
 

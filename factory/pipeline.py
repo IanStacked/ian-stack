@@ -8,8 +8,9 @@ import os
 import subprocess
 import time
 from datetime import datetime
+from pathlib import Path
 
-from . import addons, computer, github, guard, room, store, t3, words
+from . import computer, github, guard, room, store, t3, words
 
 POLL = int(os.environ["FACTORY_POLL"]) if "FACTORY_POLL" in os.environ else None  # instead of poll_seconds in the settings
 OVER = ("merged", "closed")
@@ -33,7 +34,7 @@ def run(task_id):
             following = task["state"] in ("following", "ready", "checking")
             if not task["question"] and failures >= (30 if following else 3):
                 failures = 0
-                ask_chat(task, str(error), stopped=True)
+                ask_chat(task, str(error), kind="stopped")
             else:
                 wait_to_look()
 
@@ -54,24 +55,26 @@ def finish_old(task):
     if turns[-1]["kind"] == "to builder":
         thread = task["thread"] or t3.find(task["repo"], build_title(task))
     else:
-        thread = t3.find(task["repo"], review_title(task, sum(s["kind"] == "to reviewer" for s in turns)))
+        thread = task["review_thread"] or t3.find(task["repo"], review_title(task))
     if thread:
         t3.wait_until_idle(thread)
 
 
 def move(task):
     if task["question"]:
-        wait_for_answer(task)
+        wait_for_chat(task)
     elif task["state"] == "queued":
         start(task)
     elif task["state"] == "checking":
         after_merge(task)
+    elif task["state"] == "shipping":
+        deliver(task)
     elif task["todo"]:
         build(task)
-    elif task["state"] == "building":
-        deliver(task)
-    else:
+    elif task["pr"]:
         follow(task)
+    else:  # e.g. a task from before advisory reviews stopped with empty todo and no PR
+        ask_chat(task, "The task has no pending work and no pull request. Use `factory fix` or `factory ship`.", kind="stopped")
 
 
 def branch_of(task):
@@ -82,8 +85,8 @@ def build_title(task):
     return f"Factory {task['id']}: build"
 
 
-def review_title(task, number):
-    return f"Factory {task['id']}: review {number}"
+def review_title(task):
+    return f"Factory {task['id']}: review"
 
 
 def tests_scope(task):
@@ -92,11 +95,11 @@ def tests_scope(task):
 
 def start(task):
     github.git(task["repo"], "fetch", "origin", task["base"])
-    todo = words.build(task["request"], branch_of(task), f"origin/{task['base']}")
+    todo = words.build(task["request"], task["conversation"], branch_of(task), f"origin/{task['base']}")
     store.update(task["id"], state="building", todo=f"{todo}\n\n{task['todo']}".strip())
 
 
-# Building: the builder, the tests, the reviewer.
+# Building: the builder, the tests, the advisory reviewer.
 
 
 def ask_agent(task, role, message, schema, no_tool, **new):
@@ -115,6 +118,9 @@ def ask_agent(task, role, message, schema, no_tool, **new):
 def ask_builder(task):
     title = build_title(task)
     thread, message = task["thread"] or t3.find(task["repo"], title), task["todo"]
+    if task["pr"] and task["worktree"] and not task["sent"]:
+        github.git(task["worktree"], "fetch", "origin", task["base"], branch_of(task))
+        github.git(task["worktree"], "merge", "--ff-only", f"origin/{branch_of(task)}")
     if task["sent"] and thread:
         message = words.no_result(message)  # whole, because it may never have arrived
     with room.step(task):
@@ -137,35 +143,30 @@ def build(task):
     result = ask_builder(task)
     task = store.get(task["id"])
     if result["status"] == "question":
-        store.update(task["id"], todo="", sent=0)
         return ask_chat(task, result["text"])
     check(task, result)
 
 
 def check(task, result):
-    """Test and review what is committed. Problems go to the builder."""
+    """Test and review what is committed, then send the report to the home chat."""
     folder = task["worktree"]
     if status := github.git(folder, "status", "--porcelain"):
-        return give_builder(task, words.uncommitted(status))
+        return store.update(task["id"], todo=words.uncommitted(status), sent=0)
     commit = github.head(folder)
-    if task["pr"] and commit == last_passed(task):
-        return store.update(task["id"], todo="", sent=0, state="building")  # only a reply to post
     if not github.git(folder, "rev-list", f"origin/{task['base']}..HEAD"):
-        store.update(task["id"], todo="", sent=0)
         return ask_chat(task, f"The builder finished without changing anything. It said:\n\n{result['text']}")
+    if task["pr"] and commit == task["reviewed_commit"]:
+        return ask_chat(task, f"The builder made no new commits. It said:\n\n{result['text']}")
     tests = run_tests(task, task["tests"] or result["tests"])
-    verdict = review(task, tests)
-    if verdict["verdict"] == "pass":
-        store.update(task["id"], todo="", sent=0, state="building")
-    else:
-        give_builder(task, words.problems(verdict["problems"]))
-        rounds = rounds_since_question(task)
-        if rounds >= store.config()["review_rounds"]:
-            ask_chat(task, words.still_problems(rounds, verdict["problems"]), stopped=True)
-
-
-def give_builder(task, message):
-    store.update(task["id"], todo=message, sent=0)
+    report = review(task, tests)
+    task = store.get(task["id"])
+    round_num = sum(s["kind"] == "from reviewer" for s in store.steps(task["id"]))
+    diff_stat = github.diff_stat(folder, f"origin/{task['base']}")
+    ask_chat(
+        task,
+        words.review_for_chat(task["id"], round_num, diff_stat, tests_summary(task), result["text"], report["breaks"], report["can_go"]),
+        kind="review",
+    )
 
 
 def run_tests(task, command):
@@ -196,78 +197,101 @@ def run_tests(task, command):
     return text
 
 
+def tests_summary(task):
+    tests = last_step(task, "tests")
+    if not tests or not tests["data"].get("command"):
+        return tests["text"] if tests else "No tests run."
+    line = f"`{tests['data']['command']}` {tests['data']['ending']}"
+    if tests["data"]["passed"] is False:
+        output = tests["text"].partition("\n\n")[2].replace(f"{task['worktree']}/", "")
+        tail = "\n".join(output.splitlines()[-30:])
+        return f"{line}\n\n~~~\n{tail}\n~~~"
+    return line
+
+
+def format_findings(breaks, can_go):
+    parts = []
+    if breaks:
+        parts.append("Breaks:\n" + "\n".join(f"- {b}" for b in breaks))
+    if can_go:
+        parts.append("Can go:\n" + "\n".join(f"- {c}" for c in can_go))
+    return "\n\n".join(parts)
+
+
 def review(task, tests):
-    done = store.steps(task["id"])
-    number = 1 + sum(s["kind"] == "to reviewer" for s in done)
-    since = "\n\n".join(s["text"] for s in done if s["kind"] in ("answer", "comment"))
-    reviews = "\n\n".join(s["text"] for s in done if s["kind"] == "from reviewer")
-    message = words.review(task["request"], since, f"origin/{task['base']}", tests, reviews)
-    branch = f"{branch_of(task)}-review-{number}"
-    # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
     commit = github.head(task["worktree"])
-    title = review_title(task, number)
+    existing = task["review_thread"] or t3.find(task["repo"], review_title(task))
+    review_worktree = task["review_worktree"] or (t3.folder(existing) if existing else "")
+    has_copy = bool(existing and review_worktree and Path(review_worktree).exists())
+    recheck = bool(has_copy and task["reviewed_commit"])
+    if has_copy:
+        github.sync_copy(review_worktree, commit)
+        new = {"thread": existing}
+        if recheck:
+            fix = last_step(task, "answer")
+            message = words.recheck(fix["text"] if fix else "", task["reviewed_commit"], tests)
+        else:  # first review was interrupted after T3 created its thread and branch
+            message = words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests)
+    else:
+        message = store.pages() + words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests)
+        branch = f"{branch_of(task)}-review"
+        # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
+        new = {
+            "model": task["reviewer"], "effort": task["reviewer_effort"], "title": review_title(task),
+            "base": commit, "branch": branch,
+        }  # fmt: skip
     with room.step(task):
-        message = store.pages() + message
-        store.step(task["id"], "to reviewer", message, model=task["reviewer"], effort=task["reviewer_effort"])
-        thread, result = ask_agent(
-            task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL,
-            model=task["reviewer"], effort=task["reviewer_effort"], title=title, base=commit, branch=branch,
-        )  # fmt: skip
-    github.drop_copy(task["repo"], t3.folder(thread), branch)
+        store.step(task["id"], "to reviewer", message, model=task["reviewer"], effort=task["reviewer_effort"], recheck=recheck)
+        thread, result = ask_agent(task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL, **new)
+    review_worktree = review_worktree if has_copy else t3.folder(thread)
+    store.update(task["id"], review_thread=thread, review_worktree=review_worktree, reviewed_commit=commit)
     t3.settle(thread)
-    if result["verdict"] == "problems" and not result["problems"]:
-        result["problems"] = [result["summary"]]
-    listed = "".join(f"\n- {p}" for p in result["problems"])
-    text = f"{result['verdict']}: {result['summary']}{listed}"
-    store.step(task["id"], "from reviewer", text, model=task["reviewer"], effort=task["reviewer_effort"], thread=thread, commit=commit, **result)
+    findings = format_findings(result["breaks"], result["can_go"])
+    text = f"{result['summary']}\n\n{findings}" if findings else result["summary"]
+    store.step(
+        task["id"], "from reviewer", text,
+        model=task["reviewer"], effort=task["reviewer_effort"], thread=thread, commit=commit, recheck=recheck, **result,
+    )  # fmt: skip
     return result
 
 
-def last_passed(task):
-    passed = [s["data"]["commit"] for s in store.steps(task["id"]) if s["data"].get("verdict") == "pass"]
-    return passed[-1] if passed else ""
+# Home chat decisions: every review, question, or stop goes to the chat that asked.
 
 
-def rounds_since_question(task):
-    rounds = 0
-    for s in store.steps(task["id"]):
-        if s["kind"] in ("question", "stopped") or s["data"].get("verdict") == "pass":
-            rounds = 0
-        elif s["data"].get("verdict") == "problems":
-            rounds += 1
-    return rounds
+def ask_chat(task, text, kind="question"):
+    store.step(task["id"], kind, text, state=task["state"])
+    clear = {"todo": "", "sent": 0} if kind != "stopped" else {}
+    store.update(task["id"], question=text, answer=None, decision="", state="waiting", **clear)
 
 
-# Questions: to the add-on if there is one, else to the chat that asked.
-
-
-def ask_chat(task, question, stopped=False):
-    store.step(task["id"], "stopped" if stopped else "question", question, state=task["state"])
-    store.update(task["id"], question=question, answer=None, state="waiting")
-
-
-def wait_for_answer(task):
-    asked = [s for s in store.steps(task["id"]) if s["kind"] in ("question", "stopped")][-1]
-    if task["answer"] is not None:
-        todo, sent = task["todo"], task["sent"]
-        if task["answer"]:
-            answer = words.answer(task["question"], task["answer"])
-            store.step(task["id"], "answer", answer)
-            todo, sent = f"{answer}\n\n{todo}".strip(), 0
+def wait_for_chat(task):
+    asked = [s for s in store.steps(task["id"]) if s["kind"] in ("question", "review", "stopped")][-1]
+    if task["decision"]:
+        decision, reply = task["decision"], task["answer"] or ""
+        if decision == "ship":
+            store.step(task["id"], "answer", reply, decision="ship", commit=task["reviewed_commit"])
+            return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="shipping")
+        store.step(task["id"], "answer", reply, decision=decision)
         was = asked["data"]["state"]
-        state = "building" if todo and was not in ("queued", "checking") else was
-        return store.update(task["id"], question="", answer=None, todo=todo, sent=sent, state=state)
+        todo, sent = task["todo"], task["sent"]
+        if reply:
+            todo = f"{reply}\n\n{todo}".strip() if was == "queued" else reply
+            sent = 0
+        state = "building" if reply and was not in ("queued", "checking") else was
+        return store.update(task["id"], question="", answer=None, decision="", todo=todo, sent=sent, state=state)
     last = store.steps(task["id"])[-1]
-    if last["kind"] in ("question", "stopped", "error"):  # nobody has been given it yet
-        if answer := addons.run("question", task):
-            store.step(task["id"], "note", "The question add-on answered.")
-            return store.update(task["id"], answer=answer)
+    if last["kind"] in ("question", "review", "stopped", "error"):  # not sent to the chat yet
         if task["chat"]:
-            say = words.stopped_for_chat if asked["kind"] == "stopped" else words.question_for_chat
-            t3.tell(task["chat"], say(task["id"], task["request"], task["question"]))
+            if asked["kind"] == "review":
+                message = task["question"]
+            elif asked["kind"] == "stopped":
+                message = words.stopped_for_chat(task["id"], task["request"], task["question"])
+            else:
+                message = words.question_for_chat(task["id"], task["request"], task["question"])
+            t3.tell(task["chat"], message)
             store.step(task["id"], "note", "Sent to the chat that asked for the work.", chat=task["chat"])
         else:
-            store.step(task["id"], "note", "No chat asked for this work, so the question waits here.")
+            store.step(task["id"], "note", "No chat asked for this work, so it waits here.")
     time.sleep(2)
 
 
@@ -278,43 +302,64 @@ def last_step(task, kind):
     return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == kind), None)
 
 
+def last_ship(task):
+    return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") == "ship"), None)
+
+
 def deliver(task):
-    """Push what passed, then open the pull request or reply on it."""
+    """Push what the home chat chose to ship, then open or update the pull request."""
     built = last_step(task, "from builder")
+    shipped = last_ship(task)
+    notes = shipped["text"].strip() if shipped else ""
+    approved = shipped["data"].get("commit", "") if shipped else ""
     if task["pr"]:
         # First, because a merged or closed pull request may have no branch left to fetch.
         if github.look(task["pr"])["state"] != "OPEN":
             return store.update(task["id"], state="following")  # follow() records the ending
         github.take_pushed(task["worktree"], branch_of(task))
-    if github.head(task["worktree"]) != last_passed(task):
+    if github.head(task["worktree"]) != approved:
         return check(task, built["data"])
     github.push(task["worktree"], branch_of(task))
     t3.settle(task["thread"])
     if task["pr"]:
-        github.comment(task["pr"], built["data"]["text"])
-        store.step(task["id"], "reply", built["data"]["text"])
+        reply = update_comment(task, built, notes)
+        github.comment(task["pr"], reply)
+        store.step(task["id"], "reply", reply)
         return store.update(task["id"], state="following")
     title = built["data"]["title"] or task["request"].strip().splitlines()[0][:70]
-    url = github.open_pull_request(task["worktree"], branch_of(task), task["base"], title, describe(task, built))
+    url = github.open_pull_request(task["worktree"], branch_of(task), task["base"], title, describe(task, built, notes))
     store.step(task["id"], "pull request", url)
     store.update(task["id"], pr=url, state="following")
 
 
-def describe(task, built):
-    tests, verdict = last_step(task, "tests"), last_step(task, "from reviewer")
-    command = tests["data"]["command"]
-    result = f"`{command}` {tests['data']['ending']}" if command else tests["text"]
-    if tests["data"]["passed"] is False:
-        output = tests["text"].partition("\n\n")[2].replace(f"{task['worktree']}/", "")
-        end = "\n".join(output.splitlines()[-40:])
-        result += f"\n\n~~~\n{end}\n~~~"
-    return f"""{built["data"]["text"]}
+def findings_since(steps):
+    breaks = [b for r in steps for b in r["data"].get("breaks", [])]
+    can_go = [c for r in steps for c in r["data"].get("can_go", [])]
+    return format_findings(breaks, can_go)
 
-**Tests:** {result}
 
-**Review:** {verdict["data"]["summary"]}
+def update_comment(task, built, notes):
+    steps = store.steps(task["id"])
+    last_sent = max((i for i, s in enumerate(steps) if s["kind"] in ("pull request", "reply")), default=-1)
+    reviews = [s for s in steps[last_sent + 1:] if s["kind"] == "from reviewer"]
+    parts = [notes or built["data"]["text"]]
+    if findings := findings_since(reviews):
+        parts.append("**Reviewer findings raised during review:**\n" + findings)
+    return "\n\n".join(parts)
 
-Built by {task["builder"]}, reviewed by {task["reviewer"]}. Factory task {task["id"]}."""
+
+def describe(task, built, notes):
+    reviews = [s for s in store.steps(task["id"]) if s["kind"] == "from reviewer"]
+    latest = reviews[-1]
+    sections = [built["data"]["text"]]
+    if notes:
+        sections.append(f"**Notes from the chat:**\n{notes}")
+    sections.append(f"**Tests:** {tests_summary(task)}")
+    sections.append(f"**Review:** {latest['data']['summary']}")
+    if findings := findings_since(reviews):
+        sections.append("**Reviewer findings raised during review:**\n" + findings)
+    sections.append(f"Built by {task['builder']}, reviewed by {task['reviewer']}. Factory task {task['id']}.")
+    return "\n\n".join(sections)
 
 
 def follow(task):
@@ -326,6 +371,8 @@ def follow(task):
         store.step(task["id"], state, f"The pull request was {state}.")
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
+            if task["review_worktree"]:
+                github.drop_copy(task["repo"], task["review_worktree"], f"{branch_of(task)}-review")
             state = "checking"
         return store.update(task["id"], state=state)
 
@@ -343,7 +390,7 @@ def follow(task):
                 add(c["id"], "comment", text)
             else:
                 seen.append(c["id"])
-                store.step(task["id"], "note", f"Not given to the builder, from someone without access to the repo. {text}")
+                store.step(task["id"], "note", f"Not sent to the chat, from someone without access to the repo. {text}")
     if pr["failed"] and not pr["running"] and (key := f"checks {pr['headRefOid']}") not in seen:
         logs = [words.failed_check(c.get("name") or c.get("context"), github.failed_log(task["pr"], c)) for c in pr["failed"]]
         add(key, "failed check", "\n\n".join(logs))
@@ -351,10 +398,10 @@ def follow(task):
         add(key, "conflict", words.conflict(f"origin/{task['base']}"))
 
     if news:
-        github.git(task["worktree"], "fetch", "origin", task["base"], branch_of(task))
-        github.git(task["worktree"], "merge", "--ff-only", f"origin/{branch_of(task)}")  # commits others pushed
-        todo = words.pull_request(task["pr"], "\n\n".join(news))
-        return store.update(task["id"], seen=json.dumps(seen), todo=todo, sent=0, state="building")
+        if task["chat"]:
+            t3.tell(task["chat"], words.pr_news_for_chat(task["id"], task["pr"], "\n\n".join(news)))
+        store.update(task["id"], seen=json.dumps(seen), state="following")
+        return wait_to_look()
 
     ready = pr["mergeable"] == "MERGEABLE" and not pr["running"] and not pr["failed"]
     looked, key = f"looked {pr['headRefOid']}", f"ready {pr['headRefOid']}"
@@ -363,11 +410,10 @@ def follow(task):
     elif ready and key not in seen:
         if (told := f"told {pr['headRefOid']}") not in seen:
             tell_chat(task, words.ready(task["pr"]))
-            seen.append(told)  # saved now, so an add-on that fails doesn't repeat the message
+            seen.append(told)
             store.update(task["id"], seen=json.dumps(seen))
-        said = addons.run("ready", task)
         seen.append(key)
-        store.step(task["id"], "ready", "The pull request is ready to merge." + (f"\n\n{said}" if said else ""))
+        store.step(task["id"], "ready", "The pull request is ready to merge.")
     state = "ready" if ready and key in seen else "following"
     store.update(task["id"], seen=json.dumps(seen), state=state)
     wait_to_look()

@@ -31,9 +31,9 @@ label { display: block; margin: 16px 0; } select, input { display: block; max-wi
 
 SAYS = {
     "request": "Request saved", "to builder": "Given to the builder", "from builder": "Builder finished",
-    "tests": "Tests", "to reviewer": "Given to a fresh reviewer", "from reviewer": "Reviewer",
-    "waiting for room": "Waiting for room", "paused": "Paused", "running": "Running",
-    "question": "Question", "stopped": "Stopped", "answer": "Answer", "error": "Error, trying again",
+    "tests": "Tests", "to reviewer": "Given to the reviewer", "from reviewer": "Reviewer",
+    "review": "Sent to the home chat", "waiting for room": "Waiting for room", "paused": "Paused", "running": "Running",
+    "question": "Question", "stopped": "Stopped", "answer": "Home chat decided", "error": "Error, trying again",
     "pull request": "Pull request opened", "comment": "Comment on the pull request", "failed check": "Failed check",
     "conflict": "Conflict", "reply": "Reply posted", "ready": "Ready to merge", "merged": "Merged", "closed": "Closed",
     "after merge": "After the merge",
@@ -41,7 +41,6 @@ SAYS = {
 
 NUMBERS = {
     "Limits for a task": {
-        "review_rounds": "Reviews in a row with problems before the chat is asked",
         "test_timeout_minutes": "Minutes before a test run is stopped, not counting time paused",
         "poll_seconds": "Seconds between looks at an open pull request",
         "after_merge_start_minutes": "Minutes to wait after a merge if no checks start",
@@ -109,11 +108,21 @@ def home():
 
 def summary(s):
     data, label = s["data"], SAYS.get(s["kind"], s["kind"])
-    if s["kind"] == "tests" and data["command"]:
+    if s["kind"] == "tests" and data.get("command"):
         label += f": {data['ending']}"
     if s["kind"] == "from reviewer":
-        label += ": pass" if data["verdict"] == "pass" else f": {len(data['problems'])} to fix"
-    if s["kind"] == "from builder" and data["status"] == "question":
+        if "verdict" in data:  # older records from before advisory reviews
+            label += ": pass" if data["verdict"] == "pass" else f": {len(data.get('problems', []))} to fix"
+        else:
+            breaks, can_go = len(data.get("breaks", [])), len(data.get("can_go", []))
+            if not breaks and not can_go:
+                label += ": clean"
+            else:
+                parts = ([f"{breaks} breaks"] if breaks else []) + ([f"{can_go} can go"] if can_go else [])
+                label += ": " + ", ".join(parts)
+    if s["kind"] == "answer" and data.get("decision"):
+        label = f"Home chat: {data['decision']}"
+    if s["kind"] == "from builder" and data.get("status") == "question":
         label = "Builder asked a question"
     if s["kind"] == "note":
         label = s["text"].splitlines()[0][:120]
@@ -125,7 +134,7 @@ def summary(s):
 def trace(task):
     steps = store.steps(task["id"])
     rows = "".join(
-        f"<details{' open' if s['kind'] in ('request', 'question', 'stopped', 'answer') else ''}>"
+        f"<details{' open' if s['kind'] in ('request', 'review', 'question', 'stopped', 'answer') else ''}>"
         f"<summary>{summary(s)}</summary><pre{' class="output"' if s['kind'] in ('tests', 'failed check') else ''}>{escape(s['text'])}</pre></details>"
         for s in steps
     )

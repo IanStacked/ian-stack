@@ -13,7 +13,6 @@ from pathlib import Path
 HOME = Path(os.environ.get("FACTORY_HOME") or Path.home() / ".local/share/factory")
 
 DEFAULTS = {  # the numbers in settings.json, for when it leaves one out
-    "review_rounds": 3,  # reviews in a row that find problems before the chat is told
     "test_timeout_minutes": 30,  # not counting time spent paused
     "poll_seconds": 60,  # between looks at a pull request
     "after_merge_start_minutes": 10,  # after a merge with nothing started
@@ -24,7 +23,6 @@ DEFAULTS = {  # the numbers in settings.json, for when it leaves one out
     "step_gap_seconds": 10,  # after a start or resume before the next one, so that its use has begun to show
 }
 RANGES = {  # the lowest and highest each can be
-    "review_rounds": (1, inf),
     "test_timeout_minutes": (1, inf),
     "poll_seconds": (1, inf),
     "after_merge_start_minutes": (0, inf),
@@ -39,10 +37,11 @@ SCHEMA = """
 create table if not exists tasks (
   id text primary key,
   created real not null,
-  state text not null,      -- queued, building, waiting, following, ready, checking (what runs after the merge), merged, closed
+  state text not null,      -- queued, building, waiting, shipping, following, ready, checking, merged, closed
   repo text not null,       -- the checkout the request was made in
-  request text not null,    -- the person's words, unchanged
-  chat text not null,       -- the chat that asked; questions and news go there
+  request text not null,    -- the brief from the chat
+  conversation text not null default '', -- snapshot of the home chat at `factory start`
+  chat text not null,       -- the chat that asked; reviews, questions and news go there
   builder text not null,    -- provider:model
   reviewer text not null,
   builder_effort text not null default '',   -- if empty, the model's built-in one is used
@@ -51,9 +50,13 @@ create table if not exists tasks (
   tests text not null,      -- the test command, if given with the request
   thread text not null default '',
   worktree text not null default '',
+  review_thread text not null default '',
+  review_worktree text not null default '',
+  reviewed_commit text not null default '',
   todo text not null default '',      -- the message the builder still has to act on
   sent integer not null default 0,    -- 1 once the builder has been given it
-  question text not null default '',  -- what the task is waiting to have answered
+  question text not null default '',  -- what the task is waiting on the home chat for
+  decision text not null default '',  -- fix or ship
   answer text,
   pr text not null default '',
   seen text not null default '[]'     -- what on the pull request has been dealt with
@@ -121,8 +124,8 @@ def connect():
     db.execute("pragma journal_mode = wal")
     db.executescript(SCHEMA)
     there = [column["name"] for column in db.execute("pragma table_info(tasks)")]
-    for name in ("builder_effort", "reviewer_effort"):
-        if name not in there:  # a record from before tasks had an effort
+    for name in ("builder_effort", "reviewer_effort", "conversation", "review_thread", "review_worktree", "reviewed_commit", "decision"):
+        if name not in there:  # a record from before this column existed
             try:
                 db.execute(f"alter table tasks add column {name} text not null default ''")
             except sqlite3.OperationalError as error:

@@ -43,6 +43,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("T3CODE_HOME", str(home))
     monkeypatch.setattr(github, "checkout_of", lambda folder: "/repo")
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
+    monkeypatch.setattr(t3, "conversation", lambda chat: "")
 
 
 @pytest.fixture
@@ -96,7 +97,7 @@ def test_a_default_that_is_no_longer_offered_is_shown_as_such(ask):
 
 
 NUMBERS = {
-    "review_rounds": 5, "test_timeout_minutes": 45, "poll_seconds": 90, "after_merge_start_minutes": 0, "after_merge_max_minutes": 60,
+    "test_timeout_minutes": 45, "poll_seconds": 90, "after_merge_start_minutes": 0, "after_merge_max_minutes": 60,
     "start_free_memory_pct": 30, "pause_free_memory_pct": 0, "max_cpu_busy_pct": 100, "step_gap_seconds": 0,
 }  # fmt: skip
 
@@ -116,7 +117,7 @@ def test_the_page_shows_and_saves_every_number_in_one_tidy_file(ask):
     ({"poll_seconds": "soon"}, "Seconds between looks at an open pull request: this must be a whole number."),
     ({"poll_seconds": "1.5"}, "must be a whole number"),
     ({"poll_seconds": ""}, "must be a whole number"),
-    ({"review_rounds": 0}, "must be 1 or more"),
+    ({"test_timeout_minutes": 0}, "must be 1 or more"),
     ({"step_gap_seconds": -1}, "must be 0 or more"),
     ({"max_cpu_busy_pct": 101}, "must be from 1 to 100"),
     ({"pause_free_memory_pct": 30}, "must be less than the free memory needed"),
@@ -132,7 +133,7 @@ def test_the_page_refuses_numbers_that_cannot_work_and_saves_nothing(ask, wrong,
 
 def test_a_number_that_is_missing_or_cannot_be_used_is_its_default():
     assert store.config() == store.DEFAULTS
-    store.save_settings({"builder": "a:one", "poll_seconds": "soon", "review_rounds": 0, "max_cpu_busy_pct": True, "step_gap_seconds": 5})
+    store.save_settings({"builder": "a:one", "poll_seconds": "soon", "test_timeout_minutes": 0, "max_cpu_busy_pct": True, "step_gap_seconds": 5})
     assert store.config() == {**store.DEFAULTS, "step_gap_seconds": 5}
     (store.HOME / "settings.json").write_text('{"poll_seconds": 20,}')
     assert store.config() == store.DEFAULTS
@@ -159,8 +160,8 @@ def test_the_page_says_when_factory_poll_is_used_and_keeps_the_saved_number(ask,
     shown = ask("GET", "/settings")[2]
     assert "FACTORY_POLL is set, so it is 3." in shown
     posted = dict(re.findall('type="number" name="([^"]*)" value="([^"]*)"', shown))  # what a browser sends
-    ask("POST", "/settings", **{**posted, "review_rounds": 8})
-    assert store.settings() == {**NUMBERS, "review_rounds": 8}
+    ask("POST", "/settings", **{**posted, "test_timeout_minutes": 15})
+    assert store.settings() == {**NUMBERS, "test_timeout_minutes": 15}
 
 
 def test_every_link_works_on_its_own_and_under_a_path(ask):
@@ -235,12 +236,12 @@ def test_the_page_refuses_an_effort_the_model_does_not_offer(ask):
 def test_a_saved_effort_stays_only_with_its_model(ask):
     store.save_settings({"builder": "a:one", "builder_effort": "gone"})
     assert "gone (not offered now)" in ask("GET", "/settings")[2]
-    ask("POST", "/settings", builder="a:one", review_rounds=4)  # a browser leaves out what isn't offered
-    assert store.settings() == {"builder": "a:one", "builder_effort": "gone", "review_rounds": 4}
+    ask("POST", "/settings", builder="a:one", test_timeout_minutes=15)  # a browser leaves out what isn't offered
+    assert store.settings() == {"builder": "a:one", "builder_effort": "gone", "test_timeout_minutes": 15}
     ask("POST", "/settings", builder="b:two")
-    assert store.settings() == {"builder": "b:two", "review_rounds": 4}
+    assert store.settings() == {"builder": "b:two", "test_timeout_minutes": 15}
     ask("POST", "/settings", builder="", builder_effort="low")
-    assert store.settings() == {"review_rounds": 4}
+    assert store.settings() == {"test_timeout_minutes": 15}
 
 
 @pytest.mark.parametrize("flags, runs", [
@@ -311,4 +312,6 @@ def test_a_record_from_before_effort_keeps_working(ask):
         thread.join()
     assert [task["builder_effort"] for task in found] == [""] * 8
     store.step("old", "to builder", "Go", model="a:one")
-    assert ask("GET", "/task/old")[2].count("a:one, built-in effort") == 2
+    store.step("old", "from reviewer", "pass: Fine.", verdict="pass", problems=[], summary="Fine.")
+    body = ask("GET", "/task/old")[2]
+    assert body.count("a:one, built-in effort") == 2 and "Reviewer: pass" in body

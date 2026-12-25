@@ -35,6 +35,35 @@ def head(folder):
     return git(folder, "rev-parse", "HEAD")
 
 
+def diff_stat(folder, base):
+    """Lines added and removed from `base` to HEAD, with code and tests counted separately."""
+    out = git(folder, "diff", "--numstat", f"{base}...HEAD")
+    if not out:
+        return "0 files changed"
+    lines = out.splitlines()
+    code, tests, other = [0, 0], [0, 0], [0, 0]
+    for line in lines:
+        added, removed, path = line.split("\t", 2)
+        if added == "-" or removed == "-":
+            continue
+        name = path.lower()
+        bucket = tests if ("test" in name.split("/")[-1] or "/tests/" in f"/{name}") else other if name.endswith((".md", ".txt")) else code
+        bucket[0] += int(added)
+        bucket[1] += int(removed)
+    parts = [f"+{code[0]}/-{code[1]} code"]
+    if any(tests):
+        parts.append(f"+{tests[0]}/-{tests[1]} tests")
+    if any(other):
+        parts.append(f"+{other[0]}/-{other[1]} docs")
+    return f"{', '.join(parts)} ({len(lines)} {'file' if len(lines) == 1 else 'files'})"
+
+
+def sync_copy(folder, commit):
+    """Point a reviewer's worktree cleanly at `commit` for a second look."""
+    git(folder, "reset", "--hard", commit)
+    git(folder, "clean", "-fd")
+
+
 def drop_copy(repo, folder, branch=""):
     """Remove a worktree if it holds nothing that isn't committed. Git refuses otherwise, and it stays."""
     try:
