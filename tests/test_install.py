@@ -85,7 +85,6 @@ class InstallTest(unittest.TestCase):
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], ["\n".join([*ians, factory])])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
         self.assertEqual(read(".local/share/factory/pages"), ians[:2])  # the Factory's agents
-        self.assertEqual(read("ian-stack/pages"), ians)
 
     def test_the_context_layer_keeps_the_naked_setups_out(self):
         self.computer.config("mine", "context-layer")

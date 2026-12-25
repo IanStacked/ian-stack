@@ -16,8 +16,8 @@ check() {
     shift 2
     file=$("$@" --name-only -z --diff-filter=ACMR | tr '\0' '\n' | while IFS= read -r path; do
         case ${path##*/} in
-        .env*.example | .env*.sample | .env*.template) ;;
-        .env | .env.* | *.pem | *.key | id_rsa | id_ed25519 | serviceAccountKey.json | telegram.toml | .secrets.sh)
+        (.env*.example | .env*.sample | .env*.template) ;;
+        (.env | .env.* | *.pem | *.key | id_rsa | id_ed25519 | serviceAccountKey.json | telegram.toml | .secrets.sh)
             printf '%s\n' "$path"
             break ;;
         esac
