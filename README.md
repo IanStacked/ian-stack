@@ -2,7 +2,7 @@
 
 Opens a chat when something breaks: a site is down, a backup is late, an error shows up. The agent in that chat looks for the cause, so an answer or a fix is waiting when you come in. One problem opens one chat and sends one line to your phone, and one more line when it is over. Repeats don't send more.
 
-It works with T3 Code, on Linux with systemd.
+It works with T3 Code, on Linux (with systemd) and macOS. On Windows, use it inside WSL, which is Linux.
 
 ## Add your own wake
 
@@ -10,7 +10,7 @@ A wake is a program that prints what is wrong right now. Any language works. Thi
 
 ```sh
 #!/bin/sh
-used=$(df --output=pcent / | tr -dc 0-9)
+used=$(df -P ~ | awk 'NR == 2 { print $5 + 0 }')
 if [ "$used" -lt 90 ]; then
   echo '[]'
 else
@@ -31,10 +31,10 @@ It prints a JSON list, `[]` when all is well. Each problem in it has four texts:
 
 A wake doesn't have to remember anything or know what was already reported. Print everything that is wrong now, every time.
 
-Two examples are in `examples/wakes`. They are off until you copy them to `~/.config/intake/wakes` and change the lines at the top:
+Two examples are in `examples/wakes`. They are off until you put them in `~/.config/intake/wakes`:
 
-- `site-down`: a list of addresses. Anything but a good answer is a problem.
-- `backups-late`: asks [backups](https://github.com/IanStacked/backups) for its status.
+- `site-down`: a list of addresses. Anything but a good answer is a problem. Copy it and change the list at the top.
+- `backups-late`: asks [backups](https://github.com/IanStacked/backups) for its status. Link it with `ln -s "$PWD/examples/wakes/backups-late" ~/.config/intake/wakes/`, and it finds a `backups` folder next to this one, or in `~/code`. If yours is somewhere else, copy the file and write the path in it. `BACKUPS_BIN` can name it too, but the timer doesn't see what you set in your shell.
 
 ## How it works
 
@@ -68,10 +68,14 @@ intake install   # look every minute
 | --- | --- |
 | `intake run` | Runs every wake once and tells the chats what is new |
 | `intake show` | Prints what was wrong at the last run, and which chat has it |
-| `intake install` | Has systemd run it every minute, for your user |
+| `intake install` | Has systemd (Linux) or launchd (macOS) run it every minute, for your user |
 | `intake uninstall` | Undoes that. Your wakes, settings and record stay |
 
-The timer uses this copy of the program, and the `PATH` you had when you ran `install`. Install again if either changes. If your timers stop when you log out, `loginctl enable-linger` keeps them running. What went wrong while sending is in `journalctl --user -u intake`.
+The timer uses this copy of the program, and the `PATH` you had when you ran `install`. Install again if either changes.
+
+- **Linux:** if your timers stop when you log out, `loginctl enable-linger` keeps them running. What went wrong while sending is in `journalctl --user -u intake`.
+- **macOS:** it runs while you are logged in. What went wrong while sending is in `~/Library/Logs/intake.log`.
+- **Windows:** WSL needs [systemd turned on](https://learn.microsoft.com/windows/wsl/systemd).
 
 **The model.** Chats use the project's own model. To choose one for all of them, write both lines in `~/.config/intake/settings.toml`:
 
@@ -104,4 +108,4 @@ What Intake remembers is in `~/.local/share/intake/record.json`.
 python3 -m unittest discover -s tests
 ```
 
-The tests use made-up data and stand-ins, and never touch the real T3 Code, systemd or phone. GitHub runs them on every pull request, and again on main after each merge.
+The tests use made-up data and stand-ins, and never touch the real T3 Code, systemd, launchd or phone. GitHub runs them on every pull request, and again on main after each merge.
