@@ -82,7 +82,7 @@ def _news(chats, heading, news, room):
 
 def _block(chats, message, words, ending=""):
     _, _, at, file, name, _ = message
-    return (f"\n=== {name or 'A chat with no name yet'}, {_when(at)}\n{ending}"
+    return (f"\n=== {name or 'A chat with no name yet'}, {when(at)}\n{ending}"
             f"The person said: {words}\nThe whole chat is in {chats.folder / file}\n")
 
 
@@ -111,19 +111,23 @@ def _left(chats, older):
         return ""
     files = list(dict.fromkeys(message[3] for message in older))
     more = f" and {len(files) - 5} more" if len(files) > 5 else ""
-    return (f"\n[no room for {len(older)} older, said from {_when(older[-1][2])} to {_when(older[0][2])}. "
+    return (f"\n[no room for {len(older)} older, said from {when(older[-1][2])} to {when(older[0][2])}. "
             f"They are in {chats.folder}: {', '.join(files[:5])}{more}]\n")
+
+
+def programs(place):
+    """The person's add-ons: what in that folder can be run."""
+    try:
+        return sorted(p for p in place.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.name[0] != ".")
+    except OSError:
+        return []
 
 
 def _add_ons(place, chat, folder, since):
     """What each program in the person's add-ons folder prints, under its name. All run at once, for 2 seconds."""
-    try:
-        programs = sorted(p for p in place.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.name[0] != ".")
-    except OSError:
-        return ""
     about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder, "SHARED_MEMORY_SINCE": str(int(since))}
     running, out = [], ""
-    for program in programs:
+    for program in programs(place):
         printed = tempfile.TemporaryFile()
         try:
             # Not started in the project's folder, where what lies around could change what it does.
@@ -154,7 +158,7 @@ def _add_ons(place, chat, folder, since):
     return out
 
 
-def _when(at):
+def when(at):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 

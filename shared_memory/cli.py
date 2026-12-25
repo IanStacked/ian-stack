@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -7,6 +8,7 @@ from pathlib import Path
 from . import hooks
 from .chats import Chats
 from .check_in import check_in
+from .page import Page, server
 from .readers import found
 
 
@@ -51,8 +53,16 @@ def main(argv=None):
                                   "the last 24 hours instead.")
     c.add_argument("--chat", help="the id of the chat the text is for")
     c.add_argument("--folder", default=os.getcwd(), help="where that chat is working (default: here)")
+    w = do.add_parser("page", help="shows the saved chats and the check-in's status in a browser, on this computer "
+                                   "only; changes nothing")
+    w.add_argument("--port", type=int, default=os.environ.get("SHARED_MEMORY_PORT") or 3792,
+                   help="(default: %(default)s)")
+    w.add_argument("--pages", default=os.environ.get("SHARED_MEMORY_PAGES"), metavar="FOLDER",
+                   help="a folder of Markdown files to show too")
     a = p.parse_args(argv)
 
+    if a.do == "page":
+        return _page(a)
     readers = found(a.chats, a.t3, left_out())
     if a.do == "check-in":
         return _check_in(a, readers)
@@ -66,6 +76,14 @@ def main(argv=None):
     for problem in chats.problems:
         print(problem, file=sys.stderr)
     return 1 if chats.problems else 0
+
+
+def _page(a):
+    with server(Page(a.data, left_out, settings() / "add-ons", a.pages), a.port) as web:
+        print(f"http://127.0.0.1:{web.server_port}", flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            web.serve_forever()
+    return 0
 
 
 def _check_in(a, readers):

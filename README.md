@@ -55,6 +55,15 @@ Each program in `~/.config/shared-memory/add-ons` adds what it prints, under its
 
 `add-ons/what-changed` in this repo prints the commits made since that time. It is off until it is copied there.
 
+## The page
+
+`shared-memory page` shows the saved chats in a browser, at `http://127.0.0.1:3792`, until it is stopped: filtered by project, searched by any words in them, and each one whole. It also shows which chats checked in last, what is left out, which add-ons are on, and a warning when the chats are not up to date. It only reads.
+
+- `--port`, or `SHARED_MEMORY_PORT`, is another port.
+- `--pages FOLDER`, or `SHARED_MEMORY_PAGES`, also shows each `.md` file in that folder, as plain text.
+
+Only this computer can reach it, and it asks for no password. Its links are relative, so a proxy can serve it under a path such as `/context/`: the proxy takes that path off, and has to do the asking who may see it.
+
 ## Deleting and leaving out
 
 Deleting a chat's file, or all of them, is enough: a chat whose file is gone is not written again. Moving or renaming a file counts as deleting it. A chat stays when the agent tool deletes its own copy.
@@ -95,6 +104,7 @@ If something cannot be read, such as T3 Code's store after an update changed it,
 - `readers/` has one reader per place chats are kept. `readers/__init__.py` says what a reader provides.
 - `readers/commits.py` works out what a commit or pull request command made.
 - `check_in.py` puts the check-in's text together. `hooks.py` is the part that knows the agent tools, and `projects.py` works out which project a folder belongs to.
+- `page.py` is the page.
 - `chats.py` writes the folder. Beside it, `read-so-far.db` holds how far each chat was read, which chats have a file, where in it each message is, how far each chat has been told, and fingerprints of long openings. Deleting it starts over: chats that were deleted come back.
 
 ## Test
