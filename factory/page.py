@@ -29,6 +29,7 @@ SAYS = {
     "question": "Question", "stopped": "Stopped", "answer": "Answer", "error": "Error, trying again",
     "pull request": "Pull request opened", "comment": "Comment on the pull request", "failed check": "Failed check",
     "conflict": "Conflict", "reply": "Reply posted", "ready": "Ready to merge", "merged": "Merged", "closed": "Closed",
+    "after merge": "After the merge",
 }  # fmt: skip
 
 

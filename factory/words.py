@@ -143,3 +143,34 @@ The request:
 def still_problems(rounds, found):
     listed = "\n".join(f"- {p}" for p in found)
     return f"{rounds} reviews in a row found problems. The latest:\n\n{listed}"
+
+
+def news_for_chat(task_id, request, news):
+    return f"""From the Factory, task {task_id}. {news}
+
+The request:
+
+{request}"""
+
+
+def ready(url):
+    return f"The pull request is ready to merge: {url}"
+
+
+def closed(url):
+    return f"The pull request was closed without merging: {url}"
+
+
+def after_merge(url, checks, failed, running):
+    def listed(some):
+        return "\n".join(f"- {c['name']} ({c['result']}): {c['link']}" for c in some)
+
+    if not checks:
+        return f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {url}"
+    still = f"After two hours this was still running:\n\n{listed(running)}"
+    if failed:
+        text = f"The pull request was merged, and this failed afterwards:\n\n{listed(failed)}"
+        return f"{text}\n\n{still}" if running else text
+    if running:
+        return f"The pull request was merged. {still}"
+    return f"The pull request was merged, and everything GitHub ran on it afterwards passed: {url}"

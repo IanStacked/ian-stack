@@ -2,13 +2,18 @@
 
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from factory import computer, github, pipeline, room, store, t3
+from factory import computer, github, pipeline, room, store, t3, words
 
 BUILT = {"status": "done", "text": "Added it.", "title": "Add it", "tests": "true"}
 PASS = {"verdict": "pass", "problems": [], "summary": "Fine."}
+
+
+def check(name, result="success", running=False, failed=False):
+    return {"name": name, "link": f"https://ci/{name}", "result": result, "running": running, "failed": failed}
 
 
 def sh(cwd, command):
@@ -35,7 +40,9 @@ def world(tmp_path, monkeypatch):
         def __init__(self):
             self.results, self.told, self.sent, self.replies, self.comments, self.bases = [], [], [], [], [], []
             self.settled = []
-            self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b"}
+            self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b",
+                       "mergedAt": datetime.now(timezone.utc).isoformat(), "mergeCommit": {"oid": "m"}}
+            self.checks = [check("test")]
 
         def commit(self, name):
             (copy / name).write_text(name)
@@ -72,6 +79,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(github, "open_pull_request", lambda *args: "https://github.com/o/r/pull/1")
     monkeypatch.setattr(github, "comment", lambda url, text: w.replies.append(text))
     monkeypatch.setattr(github, "comments", lambda url: w.comments)
+    monkeypatch.setattr(github, "checks_on", lambda url, commit: w.checks)
     monkeypatch.setattr(github, "look", lambda url: {**w.pr, "headRefOid": (github.git(repo, "ls-remote", "origin", f"factory/{w.task}").split() or [""])[0]})
     return w
 
@@ -401,7 +409,7 @@ def test_it_ends_when_the_branch_is_gone_before_the_builder_finishes(world, endi
     comment_while(world, meanwhile)
     world.results += [PASS]
     task = world.move(3)
-    assert task["state"] == ending.lower() and world.replies == []
+    assert task["state"] == {"MERGED": "checking", "CLOSED": "closed"}[ending] and world.replies == []
     assert not github.git(task["repo"], "ls-remote", "origin", f"factory/{world.task}")
 
 
@@ -425,3 +433,135 @@ def test_it_stops_when_the_pull_request_is_merged_or_closed(world, monkeypatch, 
     pipeline.run(world.task)
     assert store.get(world.task)["state"] == ending.lower()
     assert bool(dropped) == (ending == "MERGED")
+
+
+PR = "https://github.com/o/r/pull/1"
+
+
+def ends(world, state, checks=(), minutes=0):
+    world.results = [build(world), PASS]
+    world.move(3)
+    merged = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    world.pr |= {"state": state, "mergedAt": merged.isoformat().replace("+00:00", "Z")}
+    world.checks = list(checks)
+    world.move()
+
+
+def said(world, news):
+    return f"From the Factory, task {world.task}. {news}\n\nThe request:\n\nAdd it"
+
+
+def test_the_chat_is_told_once_per_commit_that_is_ready(world):
+    world.results = [build(world), PASS]
+    world.move(7)
+    ready = said(world, f"The pull request is ready to merge: {PR}")
+    assert world.told == [ready]
+    world.results = [build(world, "two"), PASS]
+    world.comments = [{"id": "1", "who": "ian", "where": "", "text": "add two", "trusted": True}]
+    world.move(7)
+    assert world.told == [ready, ready]
+
+
+def fails_to_tell(world, monkeypatch, times):
+    left = [1] * times
+
+    def tell(chat, message):
+        if left:
+            left.pop()
+            raise RuntimeError("T3 Code: not now")
+        world.told.append(message)
+    monkeypatch.setattr(t3, "tell", tell)
+
+
+def test_a_ready_message_t3_cannot_take_is_tried_again(world, monkeypatch):
+    fails_to_tell(world, monkeypatch, 1)
+    world.results = [build(world), PASS]
+    world.move(4)
+    with pytest.raises(RuntimeError):
+        world.move()
+    assert "ready" not in world.kinds()
+    assert world.move(2)["state"] == "ready"
+    assert len(world.told) == world.kinds().count("ready") == 1
+
+
+def test_an_addon_that_fails_does_not_repeat_the_ready_message(world, monkeypatch):
+    left = [1]
+    monkeypatch.setattr(pipeline.addons, "run", lambda spot, task: pytest.fail(f"no {left.pop()}") if left else "Did it.")
+    world.results = [build(world), PASS]
+    world.move(4)
+    with pytest.raises(pytest.fail.Exception):
+        world.move()
+    assert world.move()["state"] == "ready"
+    assert len(world.told) == 1 and "Did it." in pipeline.last_step(store.get(world.task), "ready")["text"]
+
+
+@pytest.mark.parametrize("checks, minutes, news", [
+    ([check("test"), check("deploy")], 1, f"The pull request was merged, and everything GitHub ran on it afterwards passed: {PR}"),
+    ([check("test"), check("deploy", "failure", failed=True)], 1,
+     "The pull request was merged, and this failed afterwards:\n\n- deploy (failure): https://ci/deploy"),
+    ([], 11, f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {PR}"),
+    ([check("test"), check("deploy", "queued", running=True)], 121,
+     "The pull request was merged. After two hours this was still running:\n\n- deploy (queued): https://ci/deploy"),
+    ([check("test", "failure", failed=True), check("deploy", "queued", running=True)], 121,
+     "The pull request was merged, and this failed afterwards:\n\n- test (failure): https://ci/test"
+     "\n\nAfter two hours this was still running:\n\n- deploy (queued): https://ci/deploy"),
+])  # fmt: skip
+def test_the_chat_is_told_what_github_ran_after_the_merge(world, monkeypatch, checks, minutes, news):
+    fails_to_tell(world, monkeypatch, 2)
+    ends(world, "MERGED", checks, minutes)
+    pipeline.run(world.task)
+    assert world.told == [said(world, news)] and store.get(world.task)["state"] == "merged"
+    assert world.kinds().count("merged") == world.kinds().count("after merge") == 1
+
+
+@pytest.mark.parametrize("checks, minutes", [([], 9), ([check("test", "failure", failed=True), check("deploy", "queued", True)], 119)])
+def test_it_waits_for_what_github_runs_after_the_merge(world, checks, minutes):
+    ends(world, "MERGED", checks, minutes)
+    assert world.move(3)["state"] == "checking" and world.told == []
+
+
+def test_a_deploy_that_starts_when_the_tests_end_is_waited_for(world, monkeypatch):
+    ends(world, "MERGED")
+    looks = [[check("test")], [check("test"), check("deploy", "queued", True)], *[[check("test"), check("deploy")]] * 2]
+    monkeypatch.setattr(github, "checks_on", lambda url, commit: looks.pop(0))
+    world.move()
+    assert "after merge" not in world.kinds()
+    assert world.move()["state"] == "merged" and looks == []
+
+
+def test_the_chat_is_told_once_when_the_pull_request_is_closed(world, monkeypatch):
+    fails_to_tell(world, monkeypatch, 2)
+    with pytest.raises(RuntimeError):
+        ends(world, "CLOSED")
+    pipeline.run(world.task)
+    assert world.told == [said(world, f"The pull request was closed without merging: {PR}")]
+    assert world.kinds().count("closed") == 1
+
+
+def test_without_a_chat_the_news_is_only_in_the_steps(world):
+    store.update(world.task, chat="")
+    ends(world, "MERGED", [check("test")])
+    pipeline.run(world.task)
+    assert world.told == [] and "after merge" in world.kinds()
+
+
+def test_words_with_an_answer_after_the_merge_do_not_start_the_builder(world):
+    ends(world, "MERGED", [check("test")])
+    pipeline.ask_chat(store.get(world.task), "GitHub is down", stopped=True)
+    store.update(world.task, answer="try again")
+    assert world.move()["state"] == "checking"
+    assert world.move()["state"] == "merged" and len(world.sent) == 2
+
+
+def test_checks_and_statuses_are_read_as_one_list(monkeypatch):
+    runs = [("a", "completed", "success"), ("b", "completed", "cancelled"), ("c", "in_progress", None), ("d", "completed", "skipped")]
+    says = {
+        "check-runs": [{"check_runs": [{"name": n, "html_url": n, "status": s, "conclusion": c}]} for n, s, c in runs],
+        "status": [{"statuses": [{"context": s, "target_url": None, "state": s} for s in ("pending", "error", "success")]}],
+    }
+    monkeypatch.setattr(github, "run", lambda *command: json.dumps(says[command[-1].rsplit("/", 1)[1]]))
+    found = github.checks_on(PR, "m")
+    assert [c["name"] for c in found if c["running"]] == ["c", "pending"]
+    assert [c["name"] for c in found if c["failed"]] == ["b", "error"]
+    news = words.after_merge(PR, found, [c for c in found if c["failed"]], [])
+    assert news.endswith("- b (cancelled): b\n- error (error): https://github.com/o/r/commit/m")

@@ -7,12 +7,15 @@ import json
 import os
 import subprocess
 import time
+from datetime import datetime
 
 from . import addons, computer, github, guard, room, store, t3, words
 
 POLL = int(os.environ.get("FACTORY_POLL", "60"))  # seconds between looks at a pull request
 TEST_LIMIT = 30 * 60  # seconds, not counting time spent paused
 ROUNDS = 3  # reviews in a row that find problems before the chat is told
+NOTHING_RAN = 10 * 60  # seconds after a merge with nothing started
+STILL_RUNNING = 2 * 60 * 60  # seconds after a merge before the task ends anyway
 OVER = ("merged", "closed")
 
 
@@ -31,7 +34,7 @@ def run(task_id):
             if (last["kind"], last["text"]) != ("error", str(error)):
                 store.step(task_id, "error", str(error))
             # A look at a pull request repeats anyway, so a short network failure there is no news.
-            following = task["state"] in ("following", "ready")
+            following = task["state"] in ("following", "ready", "checking")
             if not task["question"] and failures >= (30 if following else 3):
                 failures = 0
                 ask_chat(task, str(error), stopped=True)
@@ -61,6 +64,8 @@ def move(task):
         wait_for_answer(task)
     elif task["state"] == "queued":
         start(task)
+    elif task["state"] == "checking":
+        after_merge(task)
     elif task["todo"]:
         build(task)
     elif task["state"] == "building":
@@ -248,7 +253,7 @@ def wait_for_answer(task):
             store.step(task["id"], "answer", answer)
             todo, sent = f"{answer}\n\n{todo}".strip(), 0
         was = asked["data"]["state"]
-        state = "building" if todo and was != "queued" else was
+        state = "building" if todo and was not in ("queued", "checking") else was
         return store.update(task["id"], question="", answer=None, todo=todo, sent=sent, state=state)
     last = store.steps(task["id"])[-1]
     if last["kind"] in ("question", "stopped", "error"):  # nobody has been given it yet
@@ -314,9 +319,12 @@ def follow(task):
     pr = github.look(task["pr"])
     if pr["state"] != "OPEN":
         state = pr["state"].lower()
+        if state == "closed":
+            tell_chat(task, words.closed(task["pr"]))
         store.step(task["id"], state, f"The pull request was {state}.")
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
+            state = "checking"
         return store.update(task["id"], state=state)
 
     seen, news = json.loads(task["seen"]), []
@@ -351,9 +359,38 @@ def follow(task):
     if ready and looked not in seen:
         seen.append(looked)  # checks can take a moment to appear, so ready means two looks in a row
     elif ready and key not in seen:
+        if (told := f"told {pr['headRefOid']}") not in seen:
+            tell_chat(task, words.ready(task["pr"]))
+            seen.append(told)  # saved now, so an add-on that fails doesn't repeat the message
+            store.update(task["id"], seen=json.dumps(seen))
         said = addons.run("ready", task)
         seen.append(key)
         store.step(task["id"], "ready", "The pull request is ready to merge." + (f"\n\n{said}" if said else ""))
     state = "ready" if ready and key in seen else "following"
     store.update(task["id"], seen=json.dumps(seen), state=state)
     time.sleep(POLL)
+
+
+def after_merge(task):
+    """Wait for what GitHub runs on the merge commit, then tell the chat how it went."""
+    pr = github.look(task["pr"])
+    commit = pr["mergeCommit"]["oid"]
+    checks = github.checks_on(task["pr"], commit)
+    running = [c for c in checks if c["running"]]
+    age = time.time() - datetime.fromisoformat(pr["mergedAt"]).timestamp()
+    if (running and age < STILL_RUNNING) or (not checks and age < NOTHING_RAN):
+        return time.sleep(POLL)
+    if checks and not running:
+        time.sleep(POLL)  # one that starts when another ends takes a moment to appear
+        if github.checks_on(task["pr"], commit) != checks:
+            return
+    failed = [c for c in checks if c["failed"]]
+    outcome = words.after_merge(task["pr"], checks, failed, running)
+    tell_chat(task, outcome)
+    store.step(task["id"], "after merge", outcome, passed=False if failed else None)
+    store.update(task["id"], state="merged")
+
+
+def tell_chat(task, news):
+    if task["chat"]:
+        t3.tell(task["chat"], words.news_for_chat(task["id"], task["request"], news))

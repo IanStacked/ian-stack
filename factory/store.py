@@ -14,10 +14,10 @@ SCHEMA = """
 create table if not exists tasks (
   id text primary key,
   created real not null,
-  state text not null,      -- queued, building, waiting, following, ready, merged, closed
+  state text not null,      -- queued, building, waiting, following, ready, checking (what runs after the merge), merged, closed
   repo text not null,       -- the checkout the request was made in
   request text not null,    -- the person's words, unchanged
-  chat text not null,       -- the chat that asked; questions go there
+  chat text not null,       -- the chat that asked; questions and news go there
   builder text not null,    -- provider:model
   reviewer text not null,
   base text not null,       -- the branch the pull request goes into

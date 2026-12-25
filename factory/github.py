@@ -76,14 +76,33 @@ def comment(url, text):
 
 
 def look(url):
-    """The pull request now: state, commits, conflict, checks."""
-    fields = "state,mergeable,headRefOid,baseRefOid,statusCheckRollup"
+    """The pull request now: state, commits, conflict, checks, merge."""
+    fields = "state,mergeable,headRefOid,baseRefOid,statusCheckRollup,mergeCommit,mergedAt"
     pr = json.loads(run("gh", "pr", "view", url, "--json", fields))
     checks = pr["statusCheckRollup"] or []
     results = [c.get("conclusion") or c.get("state") or "" for c in checks]
     pr["running"] = any(r in ("", "PENDING", "EXPECTED") for r in results)
     pr["failed"] = [c for c, r in zip(checks, results) if r in FAILED]
     return pr
+
+
+def checks_on(url, commit):
+    """Every check and commit status on a commit of the pull request's repo."""
+    owner, repo = url.split("/")[3:5]
+    page = f"{url.partition('/pull/')[0]}/commit/{commit}"  # for a status without a link of its own
+
+    def read(kind, key):
+        pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{owner}/{repo}/commits/{commit}/{kind}"))
+        return [c for page in pages for c in page[key]]
+
+    found = [(c["name"], c["html_url"], c["conclusion"] or c["status"], c["status"] != "completed")
+             for c in read("check-runs", "check_runs")]  # fmt: skip
+    found += [(c["context"], c["target_url"], c["state"], c["state"] == "pending") for c in read("status", "statuses")]
+    return [
+        {"name": name, "link": link or page, "result": result, "running": running,
+         "failed": not running and result not in ("success", "neutral", "skipped")}
+        for name, link, result, running in found
+    ]  # fmt: skip
 
 
 def failed_log(url, check):

@@ -11,7 +11,9 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 3. The Factory runs the project's own tests there. The builder says which command that is, unless the request came with one.
 4. A fresh agent, the reviewer, gets the request, the change, the test results and the earlier reviews of the change, and answers pass or a list of problems. Something is a problem if it breaks in normal use, isn't safe, doesn't match the request, or is bigger or more complicated than the request needs. Anything else goes in the review's summary and doesn't hold up the change. Problems go back to the builder, and a new reviewer looks at the next result. After three reviews in a row with problems, the chat that asked is told.
 5. The Factory pushes the branch and opens the pull request. A failing test is not hidden: the reviewer weighs it, and the pull request shows it.
-6. It looks at the pull request every minute. Comments, failed checks and conflicts go to the builder, and what comes back goes through steps 3 and 4 again before it is pushed. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed first. This lasts until the pull request is merged or closed. The Factory doesn't merge.
+6. It looks at the pull request every minute. Comments, failed checks and conflicts go to the builder, and what comes back goes through steps 3 and 4 again before it is pushed. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed first. This lasts until the pull request is merged or closed.
+7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
+8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. Then the chat is told that they passed, or which failed. If nothing starts within ten minutes, or something still runs after two hours, it is told that instead, and the task ends.
 
 A question from the builder goes to the chat that asked for the work, and that task waits. So does anything that stops a task three times in a row, such as a failed push. Other tasks keep going.
 
@@ -77,7 +79,7 @@ Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`
 An add-on is an executable file in `~/.local/share/factory/addons`. There are two spots, named for their file:
 
 - `question`: a question came up. What the add-on prints is the answer. With no add-on, or if it prints nothing, the question goes to the chat.
-- `ready`: a pull request is ready to merge. With no add-on, it stops there.
+- `ready`: a pull request is ready to merge. What it prints is saved as a step. The chat is told either way.
 
 Each gets the task as JSON on its input.
 
