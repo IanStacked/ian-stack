@@ -13,7 +13,6 @@ import sqlite3
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
 import traceback
@@ -28,6 +27,7 @@ UNFINISHED = "unfinished"
 MARKER = ".made-by-backups"  # only a folder holding this file is ever cleaned up
 NIGHT = "%Y-%m-%d_%H%M%S"
 LATE = timedelta(hours=26)
+UNLOAD_WAIT = 10  # seconds to wait for launchd to let go of the timer
 LOCK_WAIT = 30  # seconds to wait for a database someone holds locked
 SQLITE_HEADER = b"SQLite format 3\0"
 SQLITE_SIDE_FILES = ("-wal", "-shm", "-journal")
@@ -185,15 +185,12 @@ def copy_database(source, target):
 
 def replace_with_whole_copy(source, copy, earlier):
     """Replace rsync's copy of a database, or share the one in the earlier night if it is the same."""
-    with tempfile.TemporaryDirectory(dir=copy.parent) as folder:
-        whole = Path(folder, "database")
-        copy_database(source, whole)
+    copy.unlink()
+    copy_database(source, copy)
+    same = earlier and os.path.lexists(earlier) and earlier.lstat().st_mode == copy.lstat().st_mode
+    if same and filecmp.cmp(earlier, copy, shallow=False):
         copy.unlink()
-        same = earlier and os.path.lexists(earlier) and earlier.lstat().st_mode == whole.lstat().st_mode
-        if same and filecmp.cmp(earlier, whole, shallow=False):
-            os.link(earlier, copy)
-        else:
-            whole.replace(copy)
+        os.link(earlier, copy)
 
 
 def copy_item(item, target, earlier):
@@ -223,7 +220,8 @@ def copy_item(item, target, earlier):
         problems.append(str(problem))
     make_folders_writable(target)
 
-    for copy in [path for path in target.rglob("*") if not path.is_dir()]:
+    # In reverse, app.db-wal is gone before app.db is replaced, so SQLite can't mix the two.
+    for copy in sorted((path for path in target.rglob("*") if not path.is_dir()), reverse=True):
         name = copy.relative_to(target)
         try:
             if is_side_file(root / name):
@@ -496,8 +494,16 @@ def start_timer():
 def stop_timer(files):
     if sys.platform == "darwin":
         job = f"gui/{os.getuid()}/{MAC_JOB}"
-        if subprocess.run(["launchctl", "print", job], capture_output=True).returncode == 0:
+
+        def loaded():
+            return subprocess.run(["launchctl", "print", job], capture_output=True).returncode == 0
+
+        if loaded():
             command("launchctl", "bootout", job)
+            deadline = time.monotonic() + UNLOAD_WAIT
+            while loaded():  # bootout returns before launchd is done, and loading the job again then fails
+                check(time.monotonic() < deadline, f"launchd did not unload {job} in {UNLOAD_WAIT} seconds")
+                time.sleep(0.2)
     elif any(path.name == "backups.timer" for path in files):
         command("systemctl", "--user", "disable", "--now", "backups.timer")
 

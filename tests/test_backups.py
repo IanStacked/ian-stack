@@ -560,8 +560,18 @@ class Install(BackupTest):
         self.calls.touch()
         stand_ins = self.top / "bin"
         stand_ins.mkdir()
-        for name in ("systemctl", "launchctl"):
-            (stand_ins / name).write_text(f'#!/bin/sh\necho {name} "$@" >> "{self.calls}"\n')
+        # Like launchd, the job stays loaded for a moment after bootout, and can't be loaded twice.
+        self.loaded = self.top / "loaded"
+        launchd = f"""
+            case $1 in
+                print) [ -e "{self.loaded}" ] || exit 113
+                    if [ -e "{self.loaded}.ending" ]; then rm "{self.loaded}" "{self.loaded}.ending"; fi ;;
+                bootstrap) [ ! -e "{self.loaded}" ] || exit 5; touch "{self.loaded}" ;;
+                bootout) touch "{self.loaded}.ending" ;;
+            esac
+        """
+        for name, does in (("systemctl", ""), ("launchctl", launchd)):
+            (stand_ins / name).write_text(f'#!/bin/sh\necho {name} "$@" >> "{self.calls}"\n{does}\n')
             (stand_ins / name).chmod(0o755)
         self.save(self.list())
         env = {"HOME": str(self.top), "PATH": f"{stand_ins}:{os.environ['PATH']}"}
@@ -604,8 +614,19 @@ class Install(BackupTest):
         self.assertEqual(job["EnvironmentVariables"]["PATH"], os.environ["PATH"])
         self.assertEqual(self.command("uninstall", "darwin"), (None, mock.ANY))
         self.assertFalse(plist.exists())
-        self.assertEqual(self.called()[-1], f"launchctl bootout {domain}/com.ianstacked.backups")
+        self.assertIn(f"launchctl bootout {domain}/com.ianstacked.backups", self.called())
+        self.assertFalse(self.loaded.exists())
         self.assertEqual(self.nights(), ["2026-01-20"])
+
+    def test_a_mac_job_that_does_not_unload_is_reported(self):
+        self.command("install", "darwin")
+        never_ends = self.top / "bin/launchctl"
+        never_ends.write_text("#!/bin/sh\nexit 0\n")
+        with mock.patch.object(backups, "UNLOAD_WAIT", 0.3):
+            result, text = self.command("uninstall", "darwin")
+        self.assertEqual(result, 1)
+        self.assertIn("did not unload", text)
+        self.assertTrue((self.top / "Library/LaunchAgents/com.ianstacked.backups.plist").exists())
 
     def test_files_made_by_someone_else_are_left_alone(self):
         for system, file in (
