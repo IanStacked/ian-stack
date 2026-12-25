@@ -23,7 +23,7 @@ Each tool is its own repo and works without the others. This repo holds what con
 | **Factory** | [factory](https://github.com/IanStacked/factory) | Takes an approved request to a pull request that's ready to merge: one agent builds, a fresh one reviews |
 | **Data page** | [agent-data](https://github.com/IanStacked/agent-data) | Shows what a merged change costs and how long it takes |
 | **Backups** | [backups](https://github.com/IanStacked/backups) | Saves the chats and records every night, and restores them |
-| **Ian Stack** | this one | Ian's pages, the connections, and one command that installs everything |
+| **Ian Stack** | this one | Ian's pages, the connections, the hub, and one command that installs everything |
 
 [T3 Code](https://t3.codes) is the app Ian talks to agents in. It isn't his. It runs Claude, ChatGPT and Gemini the same way, and the Factory runs its agents through it.
 
@@ -38,6 +38,18 @@ Each tool is its own repo and works without the others. This repo holds what con
 
 **Naked** setups are the plain models, for testing how they behave on their own. Their chats get none of the above, and what is typed in them isn't saved or passed on to other chats. They are still in T3 Code's own history and its backup. The Factory runs its agents on them and adds what each one needs.
 
+## The hub
+
+One private website with a tab for each page:
+
+- **Factory**: Agent Trace, which shows what each task went through, and the Factory's settings.
+- **Data**: what merged changes cost and how long they take.
+- **Context**: the saved chats, the check-in's status, and Ian's pages.
+
+On this computer it is at `http://127.0.0.1:3793`. On Ian's other devices it is at `https://stack.ianrodgers.dev`, once everythingdev's private-names proxy, which only Ian's Tailscale network can reach, has the name `stack` for port 3793. The hub has no password of its own, so nothing else should be pointed at it.
+
+`hub.py` is all of it. It fetches each page from the tool that makes it and adds the tabs, so every page still works on its own: the Factory on port 3790, Data on 3791 and Context on 3792.
+
 ## What's in this repo
 
 - `pages/` is Ian's own half of the context layer: what agents are told, in his words: how he works, patterns agents fall into, and what a message to him looks like. **Changing these waits for Ian.**
@@ -47,10 +59,12 @@ Each tool is its own repo and works without the others. This repo holds what con
   - `codex`: starts ChatGPT with the pages and the check-in
   - `leave-out`: keeps the Naked setups out of the saved chats
   - `factory.service`: keeps the Factory running
+  - `shared-memory-page.service` and `ian-stack-hub.service`: keep the context page and the hub running
   - `wakes/`: what Intake looks at: Ian's live projects, the errors his apps report, and the backups
   - `intake.toml`: the setup Intake's chats use
   - `backups.toml`: what a new computer backs up
   - `factory-settings.json`: the models the Factory's builder and reviewer start with on a new computer
+- `hub.py` is [the hub](#the-hub). Its tests: `python3 -m unittest discover tests`
 - `install` puts all of it in place. Gemini's part is written by it directly.
 
 Edit here, then run `./install`. It also reinstalls `shared-memory` and `factory` from their folders next to this one, so after pulling new code there, run it again. The copies it makes in `~/.config/t3-setups`, and `~/.config/shared-memory/leave-out`, are overwritten each time. Three things it leaves alone: a running Factory, which needs `systemctl --user restart factory` to pick up new code or a changed `factory.service`, and a backup list or Factory settings (`~/.local/share/factory/settings.json`) that are already there.
@@ -86,6 +100,7 @@ To bring the old chats back too, copy the newest dated folder from a backup driv
 - **Ian's apps and websites.** Each has its own repo. Hosting them, renewing their keys, watching for errors and phone alerts are still done by everythingdev, the system before this one.
 - **Intake's line to the phone,** until `~/.config/intake/telegram.toml` is there. Intake's `examples/phone` says what goes in it.
 - **App errors.** Everythingdev still collects them, so on a computer without it Intake sees none.
+- **The hub's address on other devices.** Everythingdev's proxy provides `stack.ianrodgers.dev`.
 - **The data page's everythingdev tab.** Its numbers live on the old computer, so it shows an error there.
 - **Codex and Gemini chats from a plain terminal.** The context layer only saves those from T3 Code.
 - **The second backup drive.** Add it to `~/.config/backups/list.toml`.
