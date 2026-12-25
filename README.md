@@ -23,7 +23,7 @@ A question from the builder goes to the chat that asked, and that task waits for
 
 `factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. An agent already at work finishes its turn, because the T3 Code command line can't interrupt one, and nothing is done with its result. The branch and an open pull request stay as they are.
 
-A test run is stopped after 30 minutes and counts as failed. When a test run ends for any reason, whatever it left running is stopped too. A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
+A test run is stopped after 30 minutes and counts as failed. When a test run ends for any reason, everything still in its process group is stopped too. A process that detached itself into its own session is not. A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
 
 Comments from people without access to the repo are saved but not sent to the chat, because on a public repo anybody can write one.
 

@@ -124,6 +124,7 @@ def test_a_record_from_before_effort_keeps_working(monkeypatch, capsys):
     store.HOME.mkdir()
     old = "".join(line for line in store.SCHEMA.splitlines(True) if "_effort" not in line)
     db = sqlite3.connect(store.HOME / "factory.db")
+    db.execute("pragma journal_mode = wal")
     db.executescript(old)
     db.execute(
         "insert into tasks (id, created, state, repo, request, chat, builder, reviewer, base, tests)"
