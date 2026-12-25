@@ -60,3 +60,5 @@ Each gets the task as JSON on its input.
 ```
 uv run --with pytest python -m pytest -q
 ```
+
+GitHub runs them on every pull request, and again on main after each merge.
