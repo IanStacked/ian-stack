@@ -67,6 +67,7 @@ def written():
         GEMINI / "config/hooks.json": json.dumps(gemini_hook) + "\n",
         HOME / "fresh/bin/shared-memory":
             f'#!/bin/sh\nexport SHARED_MEMORY_DATA={HOME}/fresh/data\nexec {HOME}/.local/bin/shared-memory "$@"\n',
+        HOME / ".config/shared-memory/leave-out": filled("leave-out"),
         UNITS / "factory.service": filled("factory.service"),
     }
 
