@@ -45,6 +45,8 @@ create table if not exists tasks (
   chat text not null,       -- the chat that asked; questions and news go there
   builder text not null,    -- provider:model
   reviewer text not null,
+  builder_effort text not null default '',   -- if empty, the model's built-in one is used
+  reviewer_effort text not null default '',
   base text not null,       -- the branch the pull request goes into
   tests text not null,      -- the test command, if given with the request
   thread text not null default '',
@@ -74,7 +76,8 @@ def pages():
 
 
 def settings():
-    """What settings.json says: the default models, as provider:model under "builder" and "reviewer", and the numbers in DEFAULTS.
+    """What settings.json says: the default models, as provider:model under "builder" and "reviewer",
+    their efforts under "builder_effort" and "reviewer_effort", and the numbers in DEFAULTS.
 
     What isn't set is left out.
     """
@@ -117,6 +120,14 @@ def connect():
     db.row_factory = sqlite3.Row
     db.execute("pragma journal_mode = wal")
     db.executescript(SCHEMA)
+    there = [column["name"] for column in db.execute("pragma table_info(tasks)")]
+    for name in ("builder_effort", "reviewer_effort"):
+        if name not in there:  # a record from before tasks had an effort
+            try:
+                db.execute(f"alter table tasks add column {name} text not null default ''")
+            except sqlite3.OperationalError as error:
+                if "duplicate column" not in str(error):  # another connection has just added it
+                    raise
     return db
 
 

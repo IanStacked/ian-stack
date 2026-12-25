@@ -40,7 +40,7 @@ def world(tmp_path, monkeypatch):
     class World:
         def __init__(self):
             self.results, self.told, self.sent, self.replies, self.comments, self.bases = [], [], [], [], [], []
-            self.settled = []
+            self.settled, self.runs_on = [], []
             self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b",
                        "mergedAt": datetime.now(timezone.utc).isoformat(), "mergeCommit": {"oid": "m"}}
             self.checks = [check("test")]
@@ -58,13 +58,15 @@ def world(tmp_path, monkeypatch):
             return [s["kind"] for s in store.steps(self.task)]
 
     w = World()
-    w.task = store.add(repo=str(repo), request="Add it", chat="chat", builder="a:b", reviewer="c:d", base="main", tests="")
+    w.task = store.add(repo=str(repo), request="Add it", chat="chat", builder="a:b", reviewer="c:d",
+                       builder_effort="low", reviewer_effort="high", base="main", tests="")  # fmt: skip
 
     def ask(repo_, message, schema, **new):
         if new.get("base") == "origin/main":
             sh(repo, f"git worktree add -q -b {new['branch']} {copy} origin/main")
         w.sent.append(message)
         w.bases.append(new.get("base"))
+        w.runs_on.append((new.get("model"), new.get("effort")))
         result = w.results.pop(0)
         if callable(result):
             result = result()
@@ -99,6 +101,7 @@ def test_problems_go_back_to_the_builder_until_it_passes(world):
     assert "it is upside down" in world.sent[2]
     assert task["pr"] and task["state"] == "following"
     assert len(world.settled) == 3  # both reviewers, then the builder
+    assert world.runs_on == [("a:b", "low"), ("c:d", "high"), (None, None), ("c:d", "high")]
 
 
 def test_a_new_reviewer_gets_the_earlier_reviews_whole(world):

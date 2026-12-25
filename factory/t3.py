@@ -27,22 +27,49 @@ def this_chat():
 
 
 def models():
-    """Every provider:model T3 Code offers here, from what it last saw of each provider."""
+    """Every provider:model T3 Code offers here, from what it last saw of each provider.
+
+    Each has its provider's label, its effort levels, the built-in one of those ("" if T3 Code doesn't say),
+    and the option T3 Code sets the effort with.
+    """
     home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
     instances = json.loads((home / "userdata/settings.json").read_text())["providerInstances"]
-    found = []
+    found = {}
     for name, instance in instances.items():
         cache = home / "caches" / f"{name}.json"
         if instance.get("enabled") and cache.exists():
             label = instance.get("displayName", name)
-            found += [(f"{name}:{m['slug']}", label) for m in json.loads(cache.read_text())["models"]]
+            for model in json.loads(cache.read_text())["models"]:
+                found[f"{name}:{model['slug']}"] = {"label": label, **_effort(model)}
     return found
 
 
-def ask(repo, message, schema, *, thread="", model="", title="", base="", branch=""):
+def _effort(model):
+    for option in (model.get("capabilities") or {}).get("optionDescriptors", []):
+        if option["type"] == "select" and (option.get("role") == "reasoning" or option["id"] in ("effort", "reasoningEffort")):
+            built_in = next((level["id"] for level in option["options"] if level.get("isDefault")), "")
+            return {"option": option["id"], "levels": [level["id"] for level in option["options"]], "built_in": built_in}
+    return {"option": "", "levels": [], "built_in": ""}
+
+
+def refusal(offered, model, effort):
+    """Why this model can't run at this effort, or "". `offered` is what `models` returned."""
+    if model not in offered:
+        return f"{model} is not a model T3 Code offers here."
+    levels = offered[model]["levels"]
+    if effort and effort not in levels:
+        return f"{model} has no effort level {effort}. " + (f"It has {', '.join(levels)}." if levels else "It has none to choose from.")
+    return ""
+
+
+def named(model, effort):
+    return f"{model}, {effort or 'built-in'} effort"
+
+
+def ask(repo, message, schema, *, thread="", model="", effort="", title="", base="", branch=""):
     """Give an agent a message and wait for its result.
 
-    With no thread, a new agent starts on `model` in its own copy of the repo, on a new `branch` from `base`.
+    With no thread, a new agent starts on `model`, at `effort` if there is one, in its own copy of the repo, on a new `branch` from `base`.
     Returns (thread, result). The result is None if the agent used its provider's own question tool;
     T3 Code takes the next message to that thread as the answer.
     """
@@ -55,6 +82,11 @@ def ask(repo, message, schema, *, thread="", model="", title="", base="", branch
         else:
             _t3("project", "add", repo)  # does nothing if it is already there
             provider, _, slug = model.partition(":")
+            if effort:
+                offered = models()
+                if why := refusal(offered, model, effort):
+                    raise RuntimeError(why)
+                flags += ["--option", f"{offered[model]['option']}={effort}"]
             done = _t3(
                 "thread", "start", repo, "-", "--title", title, "--provider", provider, "--model", slug,
                 "--worktree", base, "--branch", branch, *flags, text=message,

@@ -120,15 +120,16 @@ def ask_builder(task):
     with room.step(task):
         if not thread:
             message = store.pages() + message
-        store.step(task["id"], "to builder", message, model=task["builder"])
+        store.step(task["id"], "to builder", message, model=task["builder"], effort=task["builder_effort"])
         store.update(task["id"], sent=1)
         new = {"thread": thread} if thread else {
-            "model": task["builder"], "title": title, "base": f"origin/{task['base']}", "branch": branch_of(task)
+            "model": task["builder"], "effort": task["builder_effort"], "title": title,
+            "base": f"origin/{task['base']}", "branch": branch_of(task),
         }  # fmt: skip
         thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
     if not task["worktree"]:
         store.update(task["id"], thread=thread, worktree=t3.folder(thread))
-    store.step(task["id"], "from builder", result["text"], model=task["builder"], thread=thread, **result)
+    store.step(task["id"], "from builder", result["text"], model=task["builder"], effort=task["builder_effort"], thread=thread, **result)
     return result
 
 
@@ -207,10 +208,10 @@ def review(task, tests):
     title = review_title(task, number)
     with room.step(task):
         message = store.pages() + message
-        store.step(task["id"], "to reviewer", message, model=task["reviewer"])
+        store.step(task["id"], "to reviewer", message, model=task["reviewer"], effort=task["reviewer_effort"])
         thread, result = ask_agent(
             task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL,
-            model=task["reviewer"], title=title, base=commit, branch=branch,
+            model=task["reviewer"], effort=task["reviewer_effort"], title=title, base=commit, branch=branch,
         )  # fmt: skip
     github.drop_copy(task["repo"], t3.folder(thread), branch)
     t3.settle(thread)
@@ -218,7 +219,7 @@ def review(task, tests):
         result["problems"] = [result["summary"]]
     listed = "".join(f"\n- {p}" for p in result["problems"])
     text = f"{result['verdict']}: {result['summary']}{listed}"
-    store.step(task["id"], "from reviewer", text, model=task["reviewer"], thread=thread, commit=commit, **result)
+    store.step(task["id"], "from reviewer", text, model=task["reviewer"], effort=task["reviewer_effort"], thread=thread, commit=commit, **result)
     return result
 
 

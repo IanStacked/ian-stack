@@ -71,18 +71,19 @@ factory run
 factory models
 factory start "the request"
 factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.2-sol "the request"
+factory start --reviewer-effort high "the request"
 factory show
 factory show <task>
 factory answer <task> "the answer"
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Without the flags, a task uses the defaults in the settings. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
+The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. Without the flags, a task uses the defaults in the settings. A default effort belongs to the default model: a task that names another model gets that one's built-in level, unless it names an effort too. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
 
 Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
 
 ## Settings
 
-Every default is in one file, `~/.local/share/factory/settings.json`: the default builder and reviewer, the limits for a task, and what counts as room on the computer. The numbers above are the built-in ones. Change them under Settings on Agent Trace, or in the file. A change counts from the next step or look, without a restart. A number that is missing or can't be used is its built-in default, listed in `store.py`. So are two that can't go together, such as pausing at more free memory than starting needs. `FACTORY_POLL`, if it is set, is used instead of `poll_seconds`.
+Every default is in one file, `~/.local/share/factory/settings.json`: the default builder and reviewer with their efforts, the limits for a task, and what counts as room on the computer. The numbers above are the built-in ones. Change them under Settings on Agent Trace, or in the file. A change counts from the next step or look, without a restart. A number that is missing or can't be used is its built-in default, listed in `store.py`. So are two that can't go together, such as pausing at more free memory than starting needs. `FACTORY_POLL`, if it is set, is used instead of `poll_seconds`.
 
 Agent Trace works under a path such as `/factory/` too. The proxy has to remove that path and pass on the `Host` the browser sent, or saving is refused as coming from another site.
 

@@ -1,5 +1,6 @@
 """`factory run`: starts each task's thread, and shows Agent Trace on a local page."""
 
+import json
 import signal
 import sys
 import threading
@@ -22,6 +23,9 @@ a { color: inherit; } .dim { color: var(--dim); font-size: 14px; }
 details { border-top: 1px solid var(--line); padding: 10px 0; } summary { cursor: pointer; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 15px; margin: 10px 0 4px; }
 .output { font: 13px/1.5 ui-monospace, monospace; }
+.runs { margin: 0; } .runs dt { font-size: 14px; color: var(--dim); } .runs dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 20px 0; padding: 0 16px; min-width: 0; } legend { font-weight: 600; }
+fieldset select { width: 100%; }
 label { display: block; margin: 16px 0; } select, input { display: block; max-width: 100%; box-sizing: border-box; } select, input, button { font: inherit; }
 """
 
@@ -51,6 +55,14 @@ NUMBERS = {
     },
 }
 LABELS = {name: label for group in NUMBERS.values() for name, label in group.items()}
+
+# A model has its own effort levels, so choosing another model shows that one's, at its built-in level.
+EFFORT_SCRIPT = """<script>
+for (const model of document.querySelectorAll("select[name=builder], select[name=reviewer]")) model.onchange = () => {
+  const { builtIn, levels } = model.selectedOptions[0].dataset;
+  model.form[model.name + "_effort"].replaceChildren(new Option(builtIn, ""), ...JSON.parse(levels).map(level => new Option(level, level)));
+};
+</script>"""
 
 
 def shell(title, body):
@@ -106,7 +118,7 @@ def summary(s):
     if s["kind"] == "note":
         label = s["text"].splitlines()[0][:120]
     bad = s["kind"] in ("question", "stopped", "error", "failed check", "conflict") or data.get("passed") is False
-    who = f", {data['model']}" if data.get("model") else ""
+    who = f", {t3.named(data['model'], data.get('effort'))}" if data.get("model") else ""
     return f'<span class="{"bad" if bad else ""}">{escape(label)}</span> <span class="dim">{when(s["at"])}{escape(who)}</span>'
 
 
@@ -117,24 +129,45 @@ def trace(task):
         f"<summary>{summary(s)}</summary><pre{' class="output"' if s['kind'] in ('tests', 'failed check') else ''}>{escape(s['text'])}</pre></details>"
         for s in steps
     )
+    runs = "".join(f"<dt>{role.title()}</dt><dd>{escape(t3.named(task[role], task[f'{role}_effort']))}</dd>" for role in ("builder", "reviewer"))
     pr = f"<p>{link(task['pr'], task['pr'])}</p>" if task["pr"] else ""
     return shell(f"Task {task['id']}", f"""<p class="dim"><a href="../">Agent Trace</a></p>
 <h1>Task {task["id"]}: <span class="{task["state"]}">{task["state"]}</span></h1>{pr}
-<p class="dim">{escape(task["repo"])}<br>Builder {escape(task["builder"])}, reviewer {escape(task["reviewer"])}{held(task)}</p>{rows}""")
+<dl class="runs">{runs}</dl>
+<p class="dim">{escape(task["repo"])}{held(task)}</p>{rows}""")
 
 
 def settings(saved=False):
     offered, now, numbers = t3.models(), store.settings(), store.config()
 
-    def choice(role):
-        chosen = now.get(role, "")
-        options = "".join(
-            f'<option value="{escape(name)}"{" selected" if name == chosen else ""}>{escape(name)} ({escape(label)})</option>'
-            for name, label in offered
+    def built_in(model):
+        if not model["levels"]:
+            return "No levels to choose from"
+        return f"Built-in: {model['built_in']}" if model["built_in"] else "Built-in"
+
+    def pick(name, first, options, chosen):
+        """A select with an empty first option. `options` is the text and attributes of each of the others."""
+        others = "".join(
+            f'<option value="{escape(value)}"{" selected" if value == chosen else ""}{attributes}>{escape(text)}</option>'
+            for value, (text, attributes) in options.items()
         )
-        if chosen and chosen not in dict(offered):
-            options += f"<option selected disabled>{escape(chosen)} (not offered now)</option>"
-        return f'<label>Default {role}<select name="{role}"><option value="">None</option>{options}</select></label>'
+        if chosen and chosen not in options:
+            others += f"<option selected disabled>{escape(chosen)} (not offered now)</option>"
+        return f'<select name="{name}">{first}{others}</select>'
+
+    def choice(role):
+        no_model = "Choose a model first"
+        model, effort = now.get(role, ""), now.get(f"{role}_effort", "")
+        models = {
+            name: (f"{name} ({m['label']})", f' data-built-in="{escape(built_in(m))}" data-levels="{escape(json.dumps(m["levels"]))}"')
+            for name, m in offered.items()
+        }
+        text = built_in(offered[model]) if model in offered else "Built-in" if model else no_model
+        levels = {level: (level, "") for level in offered[model]["levels"]} if model in offered else {}
+        none = f'<option value="" data-built-in="{no_model}" data-levels="[]">None</option>'
+        return f"""<fieldset><legend>Default {role}</legend>
+<label>Model{pick(role, none, models, model)}</label>
+<label>Effort{pick(f"{role}_effort", f'<option value="">{escape(text)}</option>', levels, effort)}</label></fieldset>"""
 
     def number(name, label):
         low, high = store.RANGES[name]
@@ -146,8 +179,8 @@ def settings(saved=False):
 
     groups = "".join(f"<h2>{title}</h2>{''.join(number(*field) for field in group.items())}" for title, group in NUMBERS.items())
     return shell("Settings", f"""<p class="dim"><a href="./">Agent Trace</a></p><h1>Settings</h1>
-<p class="dim">A new task uses these models unless it names others.</p>{"<p>Saved.</p>" if saved else ""}
-<form method="post" action="settings">{choice("builder")}{choice("reviewer")}{groups}<button>Save</button></form>""")
+<p class="dim">A new task uses these models and efforts unless it names others.</p>{"<p>Saved.</p>" if saved else ""}
+<form method="post" action="settings" autocomplete="off">{choice("builder")}{choice("reviewer")}{groups}<button>Save</button></form>{EFFORT_SCRIPT}""")
 
 
 def save_settings(form):
@@ -155,11 +188,15 @@ def save_settings(form):
 
     An empty model clears the default. What isn't posted stays: browsers leave out a choice that is not offered now.
     """
-    chosen = {role: form[role][0] for role in ("builder", "reviewer") if role in form}
-    offered = dict(t3.models())
-    for model in chosen.values():
-        if model and model not in offered:
-            return f"{model} is not a model T3 Code offers here."
+    offered, saved, chosen = t3.models(), store.settings(), {}
+    for role in ("builder", "reviewer"):
+        before, before_effort = saved.get(role, ""), saved.get(f"{role}_effort", "")
+        model = form.get(role, [before])[0]
+        # An effort belongs to its model, so without a new one it stays only if the model does.
+        effort = form.get(f"{role}_effort", [before_effort if model == before else ""])[0] if model else ""
+        if model and (model, effort) != (before, before_effort) and (why := t3.refusal(offered, model, effort)):
+            return why
+        chosen |= {role: model, f"{role}_effort": effort}
     numbers = {}
     for name in [name for name in LABELS if name in form]:
         try:
@@ -174,8 +211,8 @@ def save_settings(form):
         return "The free memory below which test runs are paused must be less than the free memory needed to start a step."
     if now["after_merge_max_minutes"] < now["after_merge_start_minutes"]:
         return "The wait after a merge if checks are still running can't be shorter than the wait if no checks start."
-    in_order = dict.fromkeys(["builder", "reviewer", *store.DEFAULTS])
-    new = {**in_order, **store.settings(), **chosen, **numbers}
+    in_order = dict.fromkeys(["builder", "builder_effort", "reviewer", "reviewer_effort", *store.DEFAULTS])
+    new = {**in_order, **saved, **chosen, **numbers}
     store.save_settings({name: value for name, value in new.items() if value not in (None, "")})
     return ""
 
