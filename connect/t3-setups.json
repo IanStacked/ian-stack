@@ -1,7 +1,7 @@
 {
   "fresh-claude-1": {
     "driver": "claudeAgent",
-    "displayName": "Fresh - Claude 1",
+    "displayName": "Ian Stack - Claude 1",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
@@ -27,7 +27,7 @@
   },
   "fresh-claude-2": {
     "driver": "claudeAgent",
-    "displayName": "Fresh - Claude 2",
+    "displayName": "Ian Stack - Claude 2",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
@@ -54,7 +54,7 @@
   },
   "fresh-chatgpt": {
     "driver": "codex",
-    "displayName": "Fresh - ChatGPT",
+    "displayName": "Ian Stack - ChatGPT",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
@@ -80,7 +80,7 @@
   },
   "fresh-antigravity": {
     "driver": "antigravity",
-    "displayName": "Fresh - Gemini",
+    "displayName": "Ian Stack - Gemini",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
