@@ -34,6 +34,8 @@ Each tool is its own repo and works without the others. This repo holds what con
 4. The Factory opens a pull request. If it gets stuck, it asks the chat. When it's ready it stops there and doesn't message anyone, so ask the chat or look at Agent Trace, the Factory's own page. Ian decides on the merge.
 5. The data page reads the Factory's record, and backups copies it all every night.
 
+**Naked** setups are the plain models, for testing how they behave on their own. Their chats get none of the above, and what is typed in them isn't saved or passed on to other chats. They are still in T3 Code's own history and its backup. The Factory runs its agents on them and adds what each one needs.
+
 ## What's in this repo
 
 - `pages/` is Ian's own half of the context layer: what agents are told, in his words: how he works, patterns agents fall into, and what a message to him looks like. **Changing these waits for Ian.**
@@ -41,11 +43,12 @@ Each tool is its own repo and works without the others. This repo holds what con
   - `t3-setups.json`: the Fresh setups in T3 Code
   - `claude.json`: Claude's settings, with the check-in
   - `codex`: starts ChatGPT with the pages and the check-in
+  - `leave-out`: keeps the Naked setups out of the saved chats
   - `factory.service`: keeps the Factory running
   - `backups.toml`: what a new computer backs up
 - `install` puts all of it in place. Gemini's part is written by it directly.
 
-Edit here, then run `./install`. The copies it makes in `~/.config/t3-setups` are overwritten each time. Two things it leaves alone: a running Factory, which needs `systemctl --user restart factory` to pick up a changed `factory.service`, and a backup list that is already there.
+Edit here, then run `./install`. The copies it makes in `~/.config/t3-setups`, and `~/.config/shared-memory/leave-out`, are overwritten each time. Two things it leaves alone: a running Factory, which needs `systemctl --user restart factory` to pick up a changed `factory.service`, and a backup list that is already there.
 
 ## Set up a new computer
 
