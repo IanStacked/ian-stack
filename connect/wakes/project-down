@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""A wake for Intake: a live project whose own health check says it is down."""
+
+import json
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+CODE = Path.home() / "dev/github.com/IanStacked"
+CHECKS = {
+    "food-review": "scripts/health.sh",
+    "personal-site": "scripts/health.sh",
+    "samhorse": "scripts/health.sh",
+    "usage-audit": "scripts/health.py",
+}
+
+
+def look(name):
+    """What is wrong with the project, or None. A check that can't tell says "unknown", and that is no problem."""
+    try:
+        done = subprocess.run([f"./{CHECKS[name]}"], cwd=CODE / name, capture_output=True, text=True, timeout=25)
+        health = json.loads(done.stdout)
+        if health["liveness"] in ("green", "unknown"):
+            return None
+        return "\n".join(f"{s['name']}: {s['status']}, {s['detail']}" for s in health["services"])
+    except Exception as error:
+        return f"Its health check, {CHECKS[name]}, didn't work: {error}"
+
+
+names = [name for name in CHECKS if (CODE / name).is_dir()]
+with ThreadPoolExecutor() as pool:
+    found = list(zip(names, pool.map(look, names)))
+print(json.dumps([
+    {"id": "down", "project": str(CODE / name), "title": f"{name} is down", "text": wrong}
+    for name, wrong in found if wrong
+]))
