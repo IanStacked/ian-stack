@@ -25,6 +25,7 @@ GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexd
 BACKUPS = HOME / ".config/backups/list.toml"
 INTAKE = HOME / ".config/intake"
 TOOLS = ["shared-memory", "factory", "backups", "agent-data", "intake"]
+PAGES = ["shared-memory-page.service", "ian-stack-hub.service"]
 NEEDED = ["git", "gh", "uv", "rsync", "crontab", "systemctl", "t3", "claude", "codex"]
 CHECK_IN = f"{HOME}/ian-stack/bin/shared-memory check-in || exit 1"
 CRON = f"* * * * * {HOME}/.local/bin/shared-memory --data {HOME}/ian-stack/data fill >/dev/null"
@@ -69,7 +70,7 @@ def written():
         HOME / "ian-stack/bin/shared-memory":
             f'#!/bin/sh\nexport SHARED_MEMORY_DATA={HOME}/ian-stack/data\nexec {HOME}/.local/bin/shared-memory "$@"\n',
         HOME / ".config/shared-memory/leave-out": filled("leave-out"),
-        UNITS / "factory.service": filled("factory.service"),
+        **{UNITS / unit: filled(unit) for unit in ("factory.service", *PAGES)},
     }
 
 
@@ -146,7 +147,8 @@ def install():
     if not fills(cron()):
         run("crontab", "-", input=cron() + CRON + "\n")
     run("systemctl", "--user", "daemon-reload")
-    run("systemctl", "--user", "enable", "--now", "factory.service", CODE / "agent-data/agent-data.service")
+    run("systemctl", "--user", "enable", "--now", "factory.service", CODE / "agent-data/agent-data.service", *PAGES)
+    run("systemctl", "--user", "restart", *PAGES)  # they hold no work, so new code goes in use now
     run(CODE / "backups/backups.py", "install")
     run(CODE / "intake/intake.py", "install")
 
@@ -166,6 +168,8 @@ def check():
         "The Factory is running": active("factory.service"),
         "The Factory can reach T3 Code": works(HOME / ".local/bin/factory", "models"),
         "The data page is running": active("agent-data.service"),
+        "The context page is running": active("shared-memory-page.service"),
+        "The Ian Stack hub is running": active("ian-stack-hub.service"),
         "Intake looks every minute": active("intake.timer") and all(p.resolve() == t for p, t in links().items() if INTAKE in p.parents),
         "Intake can reach your phone": (INTAKE / "telegram.toml").exists(),
         "Backups run every night": active("backups.timer"),
