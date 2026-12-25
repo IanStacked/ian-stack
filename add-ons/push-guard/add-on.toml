@@ -1,0 +1,21 @@
+about = "Refuses a push from a chat that overwrites commits or deletes main, and a commit or push with a secret"
+needs = ["factory"]  # it makes the guard
+
+[links]
+"{home}/ian-stack/git-hooks" = "{home}/.local/share/factory/hooks"
+
+[environment]
+GIT_CONFIG_COUNT = "1"
+GIT_CONFIG_KEY_0 = "core.hooksPath"
+GIT_CONFIG_VALUE_0 = "{home}/ian-stack/git-hooks"
+
+[claude.permissions]
+deny = [
+    "Bash(git push --force *)",
+    "Bash(git push -f *)",
+    "Bash(git push * --force*)",
+    "Bash(git push * -f)",
+]
+
+[checks]
+"The guard is in place" = ["test", "-x", "{home}/ian-stack/git-hooks/pre-push"]

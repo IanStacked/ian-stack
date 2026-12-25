@@ -1,0 +1,13 @@
+about = "Saves the chats and records every night. What it saves is in ~/.config/backups/list.toml"
+programs = ["rsync", "systemctl"]
+
+repo = "backups"
+install = ["{code}/backups/backups.py", "install"]
+uninstall = ["{code}/backups/backups.py", "uninstall"]
+
+[starters]
+"{home}/.config/backups/list.toml" = "list.toml"
+
+[checks]
+"It runs every night" = ["systemctl", "--user", "is-active", "backups.timer"]
+"The last backup is good" = ["{code}/backups/backups.py", "status"]

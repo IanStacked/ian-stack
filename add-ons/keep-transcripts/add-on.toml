@@ -1,0 +1,4 @@
+about = "Claude keeps its own transcripts for ten years instead of a month"
+
+[claude]
+cleanupPeriodDays = 3650

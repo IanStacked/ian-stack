@@ -1,0 +1,5 @@
+about = "The models the Factory's builder and reviewer start with"
+needs = ["factory"]
+
+[starters]
+"{home}/.local/share/factory/settings.json" = "settings.json"

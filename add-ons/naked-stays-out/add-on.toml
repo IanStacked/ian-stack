@@ -1,0 +1,5 @@
+about = "Keeps the Naked setups out of the saved chats and the check-in"
+needs = ["context-layer"]
+
+[files]
+"{home}/.config/shared-memory/leave-out" = "leave-out"

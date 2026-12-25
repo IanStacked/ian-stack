@@ -1,0 +1,90 @@
+"""A made-up computer for the tests: its own home folder, and stand-ins for every program that could reach the real one."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+STAND_INS = ("systemctl", "crontab", "uv", "gh", "git", "rsync", "t3", "claude", "codex")
+REAL = ("sh", "bash", "env", "basename", "mkdir", "rm", "test")  # nothing else is on the PATH
+
+
+class Computer:
+    def __init__(self, folder):
+        self.home, self.state, self.programs = folder / "home", folder / "state", folder / "programs"
+        self.repo = self.home / "dev/github.com/IanStacked/ian-stack"
+        self.record = self.home / "ian-stack/installed.json"
+        self.settings = self.home / ".t3/userdata/settings.json"
+        for new in (self.home, self.state / "active", self.programs):
+            new.mkdir(parents=True)
+        (self.state / "calls").touch()
+        for name in STAND_INS:
+            (self.programs / name).symlink_to(HERE / "stand-in")
+        for name in REAL:
+            (self.programs / name).symlink_to(shutil.which(name))
+        (self.programs / "python3").symlink_to(sys.executable)
+        self.env = {"HOME": str(self.home), "PATH": str(self.programs), "STATE": str(self.state), "PYTHONDONTWRITEBYTECODE": "1"}
+
+    def bring(self, tree=REPO):
+        """Put this version of the repo on the computer, in place of what is there."""
+        shutil.rmtree(self.repo, ignore_errors=True)
+        shutil.copytree(tree, self.repo, ignore=shutil.ignore_patterns(".git", "tests", "__pycache__"))
+
+    def config(self, name, *add_ons):
+        file = self.repo / "configs" / name / "add-ons.txt"
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("".join(f"{add_on}\n" for add_on in add_ons))
+
+    def add_on(self, name, says):
+        folder = self.repo / "add-ons" / name
+        folder.mkdir()
+        (folder / "add-on.toml").write_text(says)
+        return folder
+
+    def install(self, *args):
+        return subprocess.run([self.repo / "install", *args], env=self.env, cwd=self.home, capture_output=True, text=True)
+
+    def put(self, place, text):
+        file = self.home / place
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        return file
+
+    def text(self, place):
+        return (self.home / place).read_text()
+
+    def crontab(self):
+        file = self.state / "crontab"
+        return file.read_text() if file.exists() else ""
+
+    def running(self):
+        return sorted(unit.name for unit in (self.state / "active").iterdir())
+
+    def calls(self):
+        return (self.state / "calls").read_text().splitlines()
+
+    def setups(self):
+        return json.loads(self.settings.read_text())["providerInstances"]
+
+    def everything(self):
+        """{place: what is there}, without the repos and install's record. A link counts as what it leads to."""
+        found = {"crontab": self.crontab(), "running": self.running()}
+        for folder, folders, files in os.walk(self.home):
+            if Path(folder) == self.home / "dev/github.com":
+                folders.clear()
+            for name in (*files, *(f for f in folders if (Path(folder) / f).is_symlink())):
+                path = Path(folder) / name
+                if path != self.record:
+                    found[str(path.relative_to(self.home))] = self.what(path)
+        return found
+
+    def what(self, path):
+        if not path.exists():
+            return "a link that leads nowhere", os.readlink(path)
+        if path.is_dir():
+            return "a link to a folder", str(path.resolve())
+        return "a link" if path.is_symlink() else "a file", path.read_text(), os.access(path, os.X_OK)

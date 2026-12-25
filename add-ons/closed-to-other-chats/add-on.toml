@@ -1,0 +1,4 @@
+about = "A Claude chat refuses messages that other Claude sessions send it"
+
+[claude]
+crossSessionInbound = "refuse"

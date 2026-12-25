@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Stands in for the programs install runs, so a test never reaches the real computer. Its name says which one it is.
+
+What they do is kept in $STATE: `calls` has every command, `active` a file for each running service, `crontab` the crontab.
+"""
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+HOME, STATE = Path.home(), Path(os.environ["STATE"])
+UNITS, ACTIVE, CRONTAB = HOME / ".config/systemd/user", STATE / "active", STATE / "crontab"
+name, args = Path(sys.argv[0]).name, sys.argv[1:]
+with open(STATE / "calls", "a") as calls:
+    print(name, *args, file=calls)
+
+
+def systemctl(user, do, *args):
+    assert user == "--user"
+    units = [arg for arg in args if arg != "--now"]
+    if do == "is-active":
+        return not (ACTIVE / units[0]).exists()
+    # The real one takes a path for some of these and not for others, so install only uses names.
+    if not all("/" not in unit and (UNITS / unit).exists() for unit in units):
+        return 1
+    for unit in units:
+        if do in ("enable", "restart"):
+            (ACTIVE / unit).touch()
+        if do == "disable":
+            (ACTIVE / unit).unlink(missing_ok=True)
+            if (UNITS / unit).is_symlink():
+                (UNITS / unit).unlink()
+
+
+def crontab(what):
+    if what == "-":
+        CRONTAB.write_text(sys.stdin.read())
+    elif not CRONTAB.exists():
+        sys.exit("no crontab for you")
+    else:
+        print(CRONTAB.read_text(), end="")
+
+
+def uv(tool, do, *args):
+    program = HOME / ".local/bin" / Path(args[-1]).name
+    if do == "uninstall":
+        return program.unlink()
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+
+
+def gh(what, do, *args):
+    if do == "clone":
+        shutil.copytree(Path(__file__).resolve().parent / "tools" / Path(args[0]).name, args[1])
+
+
+programs = {"systemctl": systemctl, "crontab": crontab, "uv": uv, "gh": gh}
+sys.exit(programs[name](*args) if name in programs else 0)

@@ -1,0 +1,11 @@
+about = "Takes an approved request to a pull request that is ready to merge, and tells chats so"
+
+tool = "factory"
+page = "{code}/factory/factory/page.md"
+services = ["factory.service"]
+
+[files]
+"{home}/.config/systemd/user/factory.service" = "factory.service"
+
+[checks]
+"The Factory can reach T3 Code" = ["{home}/.local/bin/factory", "models"]

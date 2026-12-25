@@ -1,0 +1,7 @@
+about = "One private website with the Factory, Data and Context pages as tabs, on port 3793"
+
+services = ["ian-stack-hub.service"]
+restart = ["ian-stack-hub.service"]  # it holds no work, so new code goes in use now
+
+[files]
+"{home}/.config/systemd/user/ian-stack-hub.service" = "ian-stack-hub.service"

@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Sets up Ian Stack on this computer. Running it again is safe, and after an edit here it puts the edit in use.
+"""Puts a config in place on this computer. Running it again is safe, and after an edit here it puts the edit in use.
 
-  ./install          does every step, then checks
-  ./install --check  only checks
+  ./install [CONFIG]          puts the add-ons on its list in place, takes away the ones that came off, then checks
+  ./install [CONFIG] --check  only checks
+
+CONFIG is a folder in configs/. Without it, it is the last one used, or the only one there is.
+
+It works out everything first and writes nothing until that is done, so a config that is wrong changes nothing.
 """
 
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -19,17 +25,13 @@ HOME = Path.home()
 CODE = HOME / "dev/github.com/IanStacked"
 SETUPS = HOME / ".config/t3-setups"
 UNITS = HOME / ".config/systemd/user"
-FACTORY = HOME / ".local/share/factory"
 T3 = HOME / ".t3/userdata"
 GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexdigest()  # how T3 Code names it
-BACKUPS = HOME / ".config/backups/list.toml"
-INTAKE = HOME / ".config/intake"
-ADD_ONS = HOME / ".config/shared-memory/add-ons"
-TOOLS = ["shared-memory", "factory", "backups", "agent-data", "intake"]
-PAGES = ["shared-memory-page.service", "ian-stack-hub.service"]
-NEEDED = ["git", "gh", "uv", "rsync", "crontab", "systemctl", "t3", "claude", "codex"]
-CHECK_IN = f"{HOME}/ian-stack/bin/shared-memory check-in || exit 1"
-CRON = f"* * * * * {HOME}/.local/bin/shared-memory --data {HOME}/ian-stack/data fill >/dev/null"
+RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
+# What an add-on.toml can say. The README tells what each one does.
+IN_CHATS = {"page", "message", "claude", "environment", "setups"}
+KEYS = IN_CHATS | {"about", "needs", "programs", "repo", "tool", "files", "links", "starters", "services", "restart",
+                   "cron", "install", "uninstall", "checks"}  # fmt: skip
 
 
 def run(*command, **options):
@@ -37,156 +39,359 @@ def run(*command, **options):
 
 
 def works(*command):
-    return subprocess.run([str(c) for c in command], capture_output=True).returncode == 0
+    try:
+        return subprocess.run([str(c) for c in command], capture_output=True).returncode == 0
+    except (OSError, IndexError):
+        return False
 
 
-def check_in_hash():
-    """Codex runs a hook only when it is given this fingerprint of it."""
-    hook = {"async": False, "command": CHECK_IN, "timeout": 15, "type": "command"}
-    text = json.dumps({"event_name": "user_prompt_submit", "hooks": [hook]}, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
+def stop(why):
+    sys.exit(f"{why}\nNothing was put in place or taken away.")
 
 
-def filled(name):
-    text = (HERE / "connect" / name).read_text()
-    for key, value in {"home": HOME, "check_in": CHECK_IN, "check_in_hash": check_in_hash()}.items():
-        text = text.replace("{" + key + "}", str(value))
+def filled(file, here=HERE):
+    text = file.read_text()
+    for name, folder in {"home": HOME, "code": CODE, "here": here}.items():
+        text = text.replace("{" + name + "}", str(folder))
     return text
 
 
-def pages():
-    own = [p.read_text().strip() for p in sorted((HERE / "pages").glob("*.md"))]
-    return "\n\n".join([*own, (CODE / "factory/factory/page.md").read_text().strip()]) + "\n"
+def merged(one, two):
+    """Both together. Lists are joined, and where there can be only one value, the second one's counts."""
+    if isinstance(one, dict) and isinstance(two, dict):
+        return {**one, **{key: merged(one[key], value) if key in one else value for key, value in two.items()}}
+    return one + two if isinstance(one, list) and isinstance(two, list) else two
 
 
-def written():
-    """Every file this makes, with what belongs in it."""
-    gemini_hook = {"check-in": {"PreInvocation": [{"type": "command", "command": CHECK_IN, "timeout": 15}]}}
+def mark(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+# Working out what belongs in place
+
+
+def read(config):
+    """{name: what its add-on.toml says}, in the order of the config's list."""
+    file = HERE / "configs" / config / "add-ons.txt"
+    if not file.is_file():
+        stop(f"There is no config {config}: {file} isn't there.")
+    names = [name for line in file.read_text().splitlines() if (name := line.split("#")[0].strip())]
+    add_ons = {}
+    for name in names:
+        folder = HERE / "add-ons" / name
+        if not folder.is_dir():
+            stop(f"{file} names {name}, and there is no add-on {name}.")
+        try:
+            add_ons[name] = a = tomllib.loads(filled(folder / "add-on.toml", folder))
+        except (OSError, ValueError) as error:
+            stop(f"{name}: {error}")
+        if unknown := a.keys() - KEYS:
+            stop(f"{name}: an add-on.toml can't say {', '.join(unknown)}.")
+        if missing := [need for need in a.get("needs", []) if need not in names]:
+            stop(f"{name} needs {', '.join(missing)}, which isn't on the list.")
+        a["folder"] = folder
+    return add_ons
+
+
+def repos(add_ons):
+    return [a[key] for a in add_ons.values() for key in ("repo", "tool") if key in a]
+
+
+def part(a):
+    """What one add-on brings, with every file read."""
+    folder = a["folder"]
+    place = lambda key: {str(HOME / Path(where).expanduser()): what for where, what in a.get(key, {}).items()}
+    content = lambda name: [filled(folder / name, folder), os.access(folder / name, os.X_OK)]
+    commands = {key: [a[key]] if key in a else [] for key in ("install", "uninstall")}
+    links = {where: str(folder / target) for where, target in place("links").items()}
+    for target in map(Path, links.values()):  # what a tool makes when it runs can come later
+        if not target.exists() and (target.is_relative_to(HERE) or target.is_relative_to(CODE)):
+            raise FileNotFoundError(f"it links to {target}, which isn't there")
+    setups = {id: merged(base_setups()[own["like"]], own) for id, own in a.get("setups", {}).items()}
+    for setup in setups.values():
+        del setup["like"]
     return {
-        SETUPS / "ian-stack.md": pages(),
-        SETUPS / "ian-stack.json": filled("claude.json"),
-        SETUPS / "ian-stack-codex": filled("codex"),
-        GEMINI / "AGENTS.md": pages(),
-        GEMINI / "config/hooks.json": json.dumps(gemini_hook) + "\n",
-        HOME / "ian-stack/bin/shared-memory":
-            f'#!/bin/sh\nexport SHARED_MEMORY_DATA={HOME}/ian-stack/data\nexec {HOME}/.local/bin/shared-memory "$@"\n',
-        HOME / ".config/shared-memory/leave-out": filled("leave-out"),
-        **{UNITS / unit: filled(unit) for unit in ("factory.service", *PAGES)},
+        "pages": [content(a["page"])[0].strip()] if "page" in a else [],
+        "message": {"the command that runs with each message": a["message"].strip()} if "message" in a else {},
+        "claude": [a["claude"]] if "claude" in a else [],
+        "environment": {name: str(value) for name, value in a.get("environment", {}).items()},
+        "setups": setups,
+        "files": {where: content(name) for where, name in place("files").items()},
+        "links": links,
+        "starters": {where: content(name) for where, name in place("starters").items()},
+        "services": list(a.get("services", [])),
+        "restart": list(a.get("restart", [])),
+        "tools": [a["tool"]] if "tool" in a else [],
+        "cron": a.get("cron", "").splitlines(),
+        "programs": a.get("programs", []) + [command[0] for both in commands.values() for command in both],
+        **commands,
     }
 
 
-def links():
-    return {
-        # The Factory's push guard, for the chats too.
-        HOME / "ian-stack/git-hooks": FACTORY / "hooks",
-        # What the Factory gives its builders and reviewers.
-        **{FACTORY / "pages" / p.name: p for p in sorted((HERE / "pages").glob("[12]-*.md"))},
-        # What the check-in adds to each message.
-        **{ADD_ONS / p.name: p for p in sorted((HERE / "connect/add-ons").iterdir())},
-        # What Intake looks at, and how it reaches the phone.
-        **{INTAKE / "wakes" / p.name: p for p in sorted((HERE / "connect/wakes").iterdir())},
-        INTAKE / "settings.toml": HERE / "connect/intake.toml",
-        INTAKE / "phone": CODE / "intake/examples/phone",
-    }
+def plan(add_ons):
+    """Everything the config puts in place: the base, and what all add-ons bring."""
+    whole, by = part({"folder": HERE}), dict.fromkeys(base_setups(), "the base")
+    whole["setups"] = base_setups()
+    for name, a in add_ons.items():
+        try:
+            own = part(a)
+            json.dumps(own, allow_nan=False)  # most of it ends up in a JSON file
+        except Exception as error:
+            stop(f"{name} can't be used: {error!r}")
+        for thing in [thing for things in own.values() if isinstance(things, dict) for thing in things]:
+            if thing in by:
+                stop(f"{by[thing]} and {name} both provide {thing}.")
+            by[thing] = name
+        whole = merged(whole, own)
+    for service in whole["services"] + whole["restart"]:
+        if str(UNITS / service) not in {**whole["files"], **whole["links"]}:
+            stop(f"The service {service} needs a file in {UNITS}, and no add-on on the list puts it there.")
+    environment = [{"name": name, "value": value, "sensitive": False} for name, value in whole["environment"].items()]
+    if environment:
+        whole["setups"] = {id: {**setup, "environment": environment} for id, setup in whole["setups"].items()}
+    whole["files"] |= chat_files(whole)
+    return whole
 
 
-def cron():
-    return subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+# The base: how Claude, ChatGPT and Gemini are connected. Without add-ons, a chat gets what a Naked one gets.
 
 
-def fills(text):
-    return any("shared-memory" in line and " fill" in line for line in text.splitlines() if not line.startswith("#"))
+def base_setups():
+    return json.loads(filled(HERE / "connect/t3-setups.json"))
 
 
-def setups():
-    """T3 Code's settings, and the Ian Stack setups that are missing from them or differ."""
-    settings = json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
-    there = settings.get("providerInstances", {})
-    return settings, {k: v for k, v in json.loads(filled("t3-setups.json")).items() if there.get(k) != v}
+def chat_files(whole):
+    """The files that chats start with, from the pages, the command for each message and Claude's settings."""
+    text = "\n\n".join(whole["pages"]) + "\n" if whole["pages"] else ""
+    claude = json.loads(filled(HERE / "connect/claude.json"))
+    for settings in whole["claude"]:
+        claude = merged(claude, settings)
+    files, codex = {GEMINI / "AGENTS.md": text} if text else {}, ""
+    for command in whole["message"].values():  # one at most
+        hook = {"type": "command", "command": command, "timeout": 15}
+        claude = merged(claude, {"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}})
+        files[GEMINI / "config/hooks.json"] = json.dumps({"check-in": {"PreInvocation": [hook]}}) + "\n"
+        # Codex runs a hook only when it is given this fingerprint of it.
+        known = {"event_name": "user_prompt_submit", "hooks": [{"async": False, **hook}]}
+        trusted = mark(json.dumps(known, sort_keys=True, separators=(",", ":")).encode())
+        for option in (
+            f'hooks.UserPromptSubmit=[{{hooks=[{{type="command",command={json.dumps(command)},timeout=15}}]}}]',
+            f'hooks.state={{"/<session-flags>/config.toml:user_prompt_submit:0:0"={{trusted_hash="sha256:{trusted}"}}}}',
+        ):
+            codex += f" -c {shlex.quote(option)}"
+    files[SETUPS / "ian-stack.md"] = text
+    files[SETUPS / "ian-stack.json"] = json.dumps(claude, indent=1) + "\n"
+    files[SETUPS / "ian-stack-codex"] = filled(HERE / "connect/codex").replace("{message_hook}", codex)
+    return {str(path): [content, path.name == "ian-stack-codex"] for path, content in files.items()}
 
 
-def install():
-    if missing := [c for c in NEEDED if not shutil.which(c)]:
-        sys.exit(f"Install these first: {', '.join(missing)}. The README says how.")
-    if not works("gh", "auth", "status"):
-        sys.exit("Sign in to GitHub first: gh auth login")
+# Putting it in place
 
-    CODE.mkdir(parents=True, exist_ok=True)
-    for tool in TOOLS:
-        if not (CODE / tool).exists():
-            run("gh", "repo", "clone", f"IanStacked/{tool}", CODE / tool)
-    for tool in ("shared-memory", "factory"):
+
+def missing_programs(whole):
+    needed = ["t3", "claude", "codex", *whole["programs"]]
+    needed += [program for program, kind in {"uv": "tools", "crontab": "cron", "systemctl": "services"}.items() if whole[kind]]
+    return [program for program in dict.fromkeys(needed) if not shutil.which(program)]
+
+
+def install(config, add_ons):
+    if repos(add_ons) and not works("gh", "auth", "status"):
+        stop("GitHub's command line has to be installed and signed in first: gh auth login")
+    for repo in repos(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
+        if not (CODE / repo).exists():
+            CODE.mkdir(parents=True, exist_ok=True)
+            run("gh", "repo", "clone", f"IanStacked/{repo}", CODE / repo)
+    whole, record = plan(add_ons), recorded()
+    if missing := missing_programs(whole):
+        stop(f"Install these first: {', '.join(missing)}. The README says how.")
+    t3_settings()  # if these or the crontab can't be read, that ends it here too
+    crontab = cron() if whole["cron"] or record["cron"] else []
+
+    # From here on things change.
+    record["config"] = config
+    for kind in ("tools", "services", "cron", "uninstall"):
+        record[kind] += [thing for thing in whole[kind] if thing not in record[kind]]
+    try:
+        put(whole, crontab, record)
+        take_away(whole, record)
+    finally:
+        RECORD.parent.mkdir(parents=True, exist_ok=True)
+        RECORD.write_text(json.dumps(record, indent=1) + "\n")
+
+
+def put(whole, crontab, record):
+    for tool in whole["tools"]:
         run("uv", "tool", "install", "--reinstall", CODE / tool)
+    for place, (text, executable) in whole["files"].items():
+        write(Path(place), text.encode(), executable, record["files"])
+    for place, target in whole["links"].items():
+        link(Path(place), target, record["links"])
+    for place, (text, executable) in whole["starters"].items():
+        if not os.path.lexists(place):
+            write(Path(place), text.encode(), executable, {})
+    connect(whole["setups"], record["setups"])
+    if whole["services"]:
+        run("systemctl", "--user", "daemon-reload")
+        run("systemctl", "--user", "enable", "--now", *whole["services"])
+    if whole["restart"]:
+        run("systemctl", "--user", "restart", *whole["restart"])
+    for command in whole["install"]:
+        run(*command)
+    lines = [line for line in crontab if line in whole["cron"] or line not in record["cron"]]
+    lines += [line for line in whole["cron"] if line not in lines]
+    if lines != crontab:
+        run("crontab", "-", input="".join(f"{line}\n" for line in lines))
+    record["cron"] = whole["cron"]
 
-    for path, text in written().items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    for path in (SETUPS / "ian-stack-codex", HOME / "ian-stack/bin/shared-memory"):
+
+def write(path, content, executable, written):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = path.read_bytes() if path.exists() else None
+    if before not in (None, content) and mark(before) != written.get(str(path)):  # somebody else wrote it
+        shutil.copy2(path, f"{path}.before-ian-stack-{int(time.time())}")
+    if before != content:
+        new = path.with_name(path.name + ".new")
+        new.write_bytes(content)
+        new.replace(path)
+    if executable:
         path.chmod(0o755)
-    for path, target in links().items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_symlink():
-            path.unlink()
-        if not path.exists():
-            path.symlink_to(target)
+    written[str(path)] = mark(content)
 
-    # Only a start: once they are there, they are Ian's to change.
-    for path, name in {BACKUPS: "backups.toml", FACTORY / "settings.json": "factory-settings.json"}.items():
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(HERE / "connect" / name, path)
 
-    settings, missing = setups()
-    if missing:
+def link(path, target, made):
+    """A link that leads nowhere, or that install made, is replaced. Anything else in its place is the person's."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink() and (not path.exists() or os.readlink(path) == made.get(str(path))):
+        path.unlink()
+    if not os.path.lexists(path):
+        path.symlink_to(target)
+    if path.is_symlink() and os.readlink(path) == target:
+        made[str(path)] = target
+
+
+def connect(setups, made):
+    """Put the setups in T3 Code's settings, and take out those that install made and that came off the list."""
+    settings = t3_settings()
+    there = settings.get("providerInstances", {})
+    now = {id: setup for id, setup in there.items() if made.get(id) != setup} | setups
+    if now != there:
         T3.mkdir(parents=True, exist_ok=True)
         if settings:
             shutil.copy2(T3 / "settings.json", T3 / f"settings.json.before-ian-stack-{int(time.time())}")
-        settings.setdefault("providerInstances", {}).update(missing)
         new = T3 / "settings.json.new"
-        new.write_text(json.dumps(settings, indent=2))
+        new.write_text(json.dumps({**settings, "providerInstances": now}, indent=2))
         new.replace(T3 / "settings.json")
-
-    (HOME / "ian-stack/data").mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not fills(cron()):
-        run("crontab", "-", input=cron() + CRON + "\n")
-    run("systemctl", "--user", "daemon-reload")
-    run("systemctl", "--user", "enable", "--now", "factory.service", CODE / "agent-data/agent-data.service", *PAGES)
-    run("systemctl", "--user", "restart", *PAGES)  # they hold no work, so new code goes in use now
-    run(CODE / "backups/backups.py", "install")
-    run(CODE / "intake/intake.py", "install")
+    made.clear()
+    made.update(setups)
 
 
-def check():
-    guard = HOME / "ian-stack/git-hooks/pre-push"
-    active = lambda unit: works("systemctl", "--user", "is-active", unit)
+def take_away(whole, record):
+    """Undo what install did for add-ons that came off the list. What can't be undone stays in the record."""
+    off = lambda kind: [thing for thing in record[kind] if thing not in whole[kind]]
+    for command in off("uninstall"):
+        if works(*command):
+            record["uninstall"].remove(command)
+    stopped = off("services")
+    for service in stopped:
+        if not works("systemctl", "--user", "cat", service) or works("systemctl", "--user", "disable", "--now", service):
+            record["services"].remove(service)
+    running = [str(UNITS / service) for service in off("services")]  # these couldn't be stopped, so their files stay
+    for place in off("links"):
+        if place not in running:
+            if os.path.islink(place) and os.readlink(place) == record["links"][place]:
+                os.unlink(place)
+            del record["links"][place]
+    for place in off("files"):
+        if place not in running:
+            path = Path(place)
+            if path.is_file() and not path.is_symlink() and mark(path.read_bytes()) == record["files"][place]:
+                path.unlink()
+            del record["files"][place]
+    if stopped:
+        run("systemctl", "--user", "daemon-reload")
+    for tool in off("tools"):
+        if not (HOME / ".local/bin" / tool).exists() or works("uv", "tool", "uninstall", tool):
+            record["tools"].remove(tool)
+
+
+# What is there now
+
+
+def recorded():
+    empty = {"config": "", "files": {}, "links": {}, "setups": {}, "services": [], "tools": [], "cron": [], "uninstall": []}
+    return empty | (json.loads(RECORD.read_text()) if RECORD.exists() else {})
+
+
+def cron():
+    done = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+    if done.returncode and "no crontab" not in done.stderr:
+        stop(f"The crontab can't be read: {done.stderr.strip()}")
+    return done.stdout.splitlines()
+
+
+def t3_settings():
+    return json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
+
+
+# Checking
+
+
+def check(add_ons):
+    whole, record = plan(add_ons), recorded()
+    chats = [f"{path} isn't up to date" for path, (text, _) in chat_files(whole).items() if not in_place(path, text)]
+    there = t3_settings().get("providerInstances", {})
+    chats += [f"{id} in T3 Code's settings isn't up to date" for id, setup in whole["setups"].items() if there.get(id) != setup]
     results = {
-        "The programs it needs are installed": all(shutil.which(c) for c in NEEDED),
-        "GitHub is signed in": works("gh", "auth", "status"),
-        "The tools are here": all((CODE / t).exists() for t in TOOLS),
-        "Chats start with your pages and the check-in": all(p.exists() and p.read_text() == t for p, t in written().items()),
-        "The check-in has its add-ons": all(p.resolve() == t for p, t in links().items() if ADD_ONS in p.parents),
-        "The Factory's agents get your two pages": all(p.resolve() == t.resolve() for p, t in links().items() if p.name.endswith(".md")),
-        "The push guard is on in chats": os.access(guard, os.X_OK) and guard.resolve().is_relative_to(FACTORY),
-        "T3 Code has the Ian Stack setups": not setups()[1],
-        "Chats are saved every minute": fills(cron()),
-        "The Factory is running": active("factory.service"),
-        "The Factory can reach T3 Code": works(HOME / ".local/bin/factory", "models"),
-        "The data page is running": active("agent-data.service"),
-        "The context page is running": active("shared-memory-page.service"),
-        "The Ian Stack hub is running": active("ian-stack-hub.service"),
-        "Intake looks every minute": active("intake.timer") and all(p.resolve() == t for p, t in links().items() if INTAKE in p.parents),
-        "Intake can reach your phone": (INTAKE / "telegram.toml").exists(),
-        "Backups run every night": active("backups.timer"),
-        "The last backup is good": works(CODE / "backups/backups.py", "status"),
+        "The programs it needs are installed": missing_programs(whole),
+        "Chats start with what is on the list, and nothing else": chats,
     }
-    for name, good in results.items():
-        print("ok     " if good else "NOT YET", name)
-    return all(results.values())
+    for name, a in add_ons.items():
+        results[f"{name}: {a.get('about', '')}"] = not_yet(a) + (["see what chats start with, above"] if chats and a.keys() & IN_CHATS else [])
+    results["What came off the list is gone"] = [
+        thing if isinstance(thing, str) else shlex.join(thing)
+        for kind in ("files", "links", "setups", "services", "tools", "cron", "uninstall")
+        for thing in record[kind] if thing not in whole[kind]
+    ]  # fmt: skip
+    for name, problems in results.items():
+        print("NOT YET" if problems else "ok     ", name)
+        for problem in problems:
+            print("          -", problem)
+    return not any(results.values())
+
+
+def in_place(place, text):
+    return Path(place).is_file() and Path(place).read_text() == text
+
+
+def not_yet(a):
+    """What of this add-on isn't in place."""
+    own = part(a)
+    return [
+        *(f"{CODE / repo} isn't there" for repo in repos({"": a}) if not (CODE / repo).exists()),
+        *(f"{tool} isn't installed" for tool in own["tools"] if not (HOME / ".local/bin" / tool).exists()),
+        *(f"{place} isn't up to date" for place, (text, _) in own["files"].items() if not in_place(place, text)),
+        *(f"{place} doesn't lead to {target}" for place, target in own["links"].items()
+          if not Path(place).exists() or Path(place).resolve() != Path(target).resolve()),
+        *(f"{place} isn't there" for place in own["starters"] if not Path(place).exists()),
+        *(f"{service} isn't running" for service in own["services"] if not works("systemctl", "--user", "is-active", service)),
+        *(f"the crontab doesn't have: {line}" for line in own["cron"] if line not in cron()),
+        *(name for name, command in a.get("checks", {}).items() if not works(*command)),
+    ]  # fmt: skip
+
+
+def main():
+    names = [arg for arg in sys.argv[1:] if arg != "--check"]
+    if len(names) > 1 or any(name.startswith("-") for name in names):
+        sys.exit(__doc__)
+    there = sorted(file.parent.name for file in HERE.glob("configs/*/add-ons.txt"))
+    config = Path(names[0]).name if names else recorded()["config"] or (there[0] if len(there) == 1 else "")
+    if not config:
+        sys.exit(f"Which config? ./install NAME, with one of: {', '.join(there)}")
+    add_ons = read(config)
+    if "--check" not in sys.argv:
+        install(config, add_ons)
+    sys.exit(0 if check(add_ons) else 1)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--check"]):
-        sys.exit(__doc__)
-    if not sys.argv[1:]:
-        install()
-    sys.exit(0 if check() else 1)
+    main()
