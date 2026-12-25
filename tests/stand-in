@@ -21,11 +21,7 @@ def systemctl(user, do, *args):
     units = [arg for arg in args if arg != "--now"]
     if do == "is-active":
         return not (ACTIVE / units[0]).exists()
-    if do == "enable":
-        for unit in units:
-            if unit.startswith("/") and not os.path.lexists(UNITS / Path(unit).name):
-                (UNITS / Path(unit).name).symlink_to(unit)
-        units = [Path(unit).name for unit in units]  # only enable takes a path
+    # The real one takes a path for some of these and not for others, so install only uses names.
     if not all("/" not in unit and (UNITS / unit).exists() for unit in units):
         return 1
     for unit in units:
