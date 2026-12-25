@@ -2,6 +2,8 @@
 
 Takes a request to a pull request that is ready to merge.
 
+Works with any model and in any repo. Our own checks run on our side, and anything a repo or GitHub adds is extra.
+
 ## How it works
 
 1. A chat hands over a request with `factory start`. It is saved in the person's words.
