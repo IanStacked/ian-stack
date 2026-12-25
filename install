@@ -5,6 +5,8 @@
   ./install [CONFIG] --check  only checks
 
 CONFIG is a folder in configs/. Without it, it is the last one used, or the only one there is.
+
+It works out everything first and writes nothing until that is done, so a config that is wrong changes nothing.
 """
 
 import hashlib
@@ -26,26 +28,10 @@ UNITS = HOME / ".config/systemd/user"
 T3 = HOME / ".t3/userdata"
 GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexdigest()  # how T3 Code names it
 RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
-EMPTY = {"config": "", "files": {}, "links": {}, "setups": {}, "services": [], "tools": [], "cron": [], "uninstall": []}
-
-TEXT = lambda value: isinstance(value, str) and value != ""
-TEXTS = lambda value: isinstance(value, list) and all(map(TEXT, value))
-COMMAND = lambda value: TEXTS(value) and value != []
-NAMED = lambda value: isinstance(value, dict) and all(isinstance(text, str) for text in value.values())
-TABLE = lambda value: isinstance(value, dict)
-# Everything an add-on.toml can say. The README tells what each one does.
-KEYS = {
-    **dict.fromkeys(("about", "repo", "tool", "page", "message"), TEXT),
-    **dict.fromkeys(("needs", "programs", "services"), TEXTS),
-    **dict.fromkeys(("install", "uninstall"), COMMAND),
-    **dict.fromkeys(("files", "links", "starters", "environment"), NAMED),
-    "cron": lambda value: TEXT(value) and "\n" not in value,
-    "claude": lambda value: TABLE(value) and fits_json(value),
-    "setups": lambda value: TABLE(value) and all(map(TABLE, value.values())) and fits_json(value),
-    "checks": lambda value: TABLE(value) and all(map(COMMAND, value.values())),
-    "restart": lambda value: isinstance(value, bool),
-}
-IN_CHATS = ("page", "message", "environment", "claude", "setups")  # the ones that change what a chat starts with
+# What an add-on.toml can say. The README tells what each one does.
+IN_CHATS = {"page", "message", "claude", "environment", "setups"}
+KEYS = IN_CHATS | {"about", "needs", "programs", "repo", "tool", "files", "links", "starters", "services", "restart",
+                   "cron", "install", "uninstall", "checks"}  # fmt: skip
 
 
 def run(*command, **options):
@@ -55,16 +41,12 @@ def run(*command, **options):
 def works(*command):
     try:
         return subprocess.run([str(c) for c in command], capture_output=True).returncode == 0
-    except OSError:
+    except (OSError, IndexError):
         return False
 
 
-def fits_json(value):
-    """TOML also has dates and endless numbers, which JSON can't hold."""
-    try:
-        return bool(json.dumps(value, allow_nan=False))
-    except (TypeError, ValueError):
-        return False
+def stop(why):
+    sys.exit(f"{why}\nNothing was put in place or taken away.")
 
 
 def filled(file, here=HERE):
@@ -81,83 +63,94 @@ def merged(one, two):
     return one + two if isinstance(one, list) and isinstance(two, list) else two
 
 
-def said(add_ons, key):
-    """What each add-on that has this key says under it."""
-    return [a[key] for a in add_ons.values() if key in a]
+def mark(content):
+    return hashlib.sha256(content).hexdigest()
 
 
-def pairs(add_ons, key):
-    return {name: value for table in said(add_ons, key) for name, value in table.items()}
-
-
-# Reading a config
+# Working out what belongs in place
 
 
 def read(config):
-    """{name: what its add-on.toml says}, in the order of the config's list. Stops if anything in it is wrong."""
+    """{name: what its add-on.toml says}, in the order of the config's list."""
     file = HERE / "configs" / config / "add-ons.txt"
     if not file.is_file():
-        sys.exit(f"There is no config {config}: {file} isn't there. Nothing was put in place or taken away.")
-    lines = [line.split("#")[0].strip() for line in file.read_text().splitlines()]
-    names = [line for line in lines if line]
-    add_ons, wrong = {}, []
+        stop(f"There is no config {config}: {file} isn't there.")
+    names = [name for line in file.read_text().splitlines() if (name := line.split("#")[0].strip())]
+    add_ons = {}
     for name in names:
         folder = HERE / "add-ons" / name
-        if name in add_ons:
-            wrong.append(f"{name} is on the list twice")
+        if not folder.is_dir():
+            stop(f"{file} names {name}, and there is no add-on {name}.")
         try:
-            add_ons[name] = {**tomllib.loads(filled(folder / "add-on.toml", folder)), "folder": folder}
-        except OSError:
-            wrong.append(f"there is no add-on {name}: {folder / 'add-on.toml'} isn't there")
-        except ValueError as error:
-            wrong.append(f"{name}: {error}")
-    wrong += [f"{name}: {mistake}" for name, a in add_ons.items() for mistake in mistakes(a, add_ons, names)]
-    if wrong := wrong or clashes(add_ons):
-        sys.exit(f"{file} can't be used. Nothing was put in place or taken away.\n" + "\n".join(f"- {what}" for what in wrong))
+            add_ons[name] = a = tomllib.loads(filled(folder / "add-on.toml", folder))
+        except (OSError, ValueError) as error:
+            stop(f"{name}: {error}")
+        if unknown := a.keys() - KEYS:
+            stop(f"{name}: an add-on.toml can't say {', '.join(unknown)}.")
+        if missing := [need for need in a.get("needs", []) if need not in names]:
+            stop(f"{name} needs {', '.join(missing)}, which isn't on the list.")
+        a["folder"] = folder
     return add_ons
 
 
-def misfits_in(a):
-    return [key for key in a if key != "folder" and not (key in KEYS and KEYS[key](a[key]))]
+def repos(add_ons):
+    return [a[key] for a in add_ons.values() for key in ("repo", "tool") if key in a]
 
 
-def mistakes(a, add_ons, names):
-    misfits = misfits_in(a)
-    if misfits:
-        return [f"{key} isn't something an add-on.toml can say, or not in this form" for key in misfits]
-    places = [place for key in ("files", "links", "starters") for place in a.get(key, {})]
-    sources = [*([a["page"]] if "page" in a else []), *a.get("services", [])]
-    sources += [source for key in ("files", "starters") for source in a.get(key, {}).values()]
-    # A link can lead to what a tool makes later, but not to nothing in this repo or in a tool's code.
-    targets = [source for source in a.get("links", {}).values() if not source.startswith("/") or Path(source).is_relative_to(CODE)]
-    commands = [a[key][0] for key in ("install", "uninstall") if key in a and a[key][0].startswith("/")]
-    # What comes with a tool can't be looked at until its code is here. Then install reads the config again.
-    coming = [CODE / repo for repo in fetched({n: other for n, other in add_ons.items() if not misfits_in(other)}) if not (CODE / repo).exists()]
-    known = lambda source: not any(Path(source).is_relative_to(repo) for repo in coming)
-    return [
-        *(f"it needs {need}, which isn't on the list" for need in a.get("needs", []) if need not in names),
-        *(f"{place} isn't a full path. Start it with {{home}}" for place in places if not place.startswith("/")),
-        *(f"there is no file {a['folder'] / source}" for source in sources if known(source) and not (a["folder"] / source).is_file()),
-        *(f"there is nothing at {a['folder'] / target}" for target in targets if known(target) and not (a["folder"] / target).exists()),
-        *(f"{command} isn't a program that can be run" for command in commands if known(command) and not shutil.which(command)),
-        *(["restart needs services"] if a.get("restart") and not a.get("services") else []),
-        *(f"{id} has to be like one of {', '.join(base_setups())}" for id, setup in a.get("setups", {}).items()
-          if setup.get("like") not in base_setups()),
-    ]  # fmt: skip
+def part(a):
+    """What one add-on brings, with every file read."""
+    folder = a["folder"]
+    place = lambda key: {str(HOME / Path(where).expanduser()): what for where, what in a.get(key, {}).items()}
+    content = lambda name: [filled(folder / name, folder), os.access(folder / name, os.X_OK)]
+    commands = {key: [a[key]] if key in a else [] for key in ("install", "uninstall")}
+    links = {where: str(folder / target) for where, target in place("links").items()}
+    for target in map(Path, links.values()):  # what a tool makes when it runs can come later
+        if not target.exists() and (target.is_relative_to(HERE) or target.is_relative_to(CODE)):
+            raise FileNotFoundError(f"it links to {target}, which isn't there")
+    setups = {id: merged(base_setups()[own["like"]], own) for id, own in a.get("setups", {}).items()}
+    for setup in setups.values():
+        del setup["like"]
+    return {
+        "pages": [content(a["page"])[0].strip()] if "page" in a else [],
+        "message": {"the command that runs with each message": a["message"].strip()} if "message" in a else {},
+        "claude": [a["claude"]] if "claude" in a else [],
+        "environment": {name: str(value) for name, value in a.get("environment", {}).items()},
+        "setups": setups,
+        "files": {where: content(name) for where, name in place("files").items()},
+        "links": links,
+        "starters": {where: content(name) for where, name in place("starters").items()},
+        "services": list(a.get("services", [])),
+        "restart": list(a.get("restart", [])),
+        "tools": [a["tool"]] if "tool" in a else [],
+        "cron": a.get("cron", "").splitlines(),
+        "programs": a.get("programs", []) + [command[0] for both in commands.values() for command in both],
+        **commands,
+    }
 
 
-def clashes(add_ons):
-    """Where two add-ons want to provide the same thing."""
-    by, wrong = dict.fromkeys(base_setups(), "the base"), []
+def plan(add_ons):
+    """Everything the config puts in place: the base, and what all add-ons bring."""
+    whole, by = part({"folder": HERE}), dict.fromkeys(base_setups(), "the base")
+    whole["setups"] = base_setups()
     for name, a in add_ons.items():
-        things = [thing for key in ("files", "links", "starters", "environment", "setups") for thing in a.get(key, {})]
-        things += [str(UNITS / Path(service).name) for service in a.get("services", [])]
-        things += ["the command that runs with each message"] if "message" in a else []
-        for thing in things:
+        try:
+            own = part(a)
+            json.dumps(own, allow_nan=False)  # most of it ends up in a JSON file
+        except Exception as error:
+            stop(f"{name} can't be used: {error!r}")
+        for thing in [thing for things in own.values() if isinstance(things, dict) for thing in things]:
             if thing in by:
-                wrong.append(f"{by[thing]} and {name} both provide {thing}")
+                stop(f"{by[thing]} and {name} both provide {thing}.")
             by[thing] = name
-    return wrong
+        whole = merged(whole, own)
+    for service in whole["services"] + whole["restart"]:
+        if str(UNITS / service) not in {**whole["files"], **whole["links"]}:
+            stop(f"The service {service} needs a file in {UNITS}, and no add-on on the list puts it there.")
+    environment = [{"name": name, "value": value, "sensitive": False} for name, value in whole["environment"].items()]
+    if environment:
+        whole["setups"] = {id: {**setup, "environment": environment} for id, setup in whole["setups"].items()}
+    whole["files"] |= chat_files(whole)
+    return whole
 
 
 # The base: how Claude, ChatGPT and Gemini are connected. Without add-ons, a chat gets what a Naked one gets.
@@ -167,144 +160,88 @@ def base_setups():
     return json.loads(filled(HERE / "connect/t3-setups.json"))
 
 
-def setups(add_ons):
-    """The setups in T3 Code: the base's, each followed by the add-ons' that are like it."""
-    environment = [{"name": name, "value": value, "sensitive": False} for name, value in pairs(add_ons, "environment").items()]
-    found = {}
-    for base, setup in base_setups().items():
-        if environment:
-            setup["environment"] = environment
-        found[base] = setup
-        for id, own in pairs(add_ons, "setups").items():
-            if own["like"] == base:
-                found[id] = merged(setup, {key: value for key, value in own.items() if key != "like"})
-    return found
-
-
-def base_files(add_ons):
-    pages = [(a["folder"] / a["page"]).read_text().strip() for a in add_ons.values() if "page" in a]
-    text = "\n\n".join(pages) + "\n" if pages else ""
+def chat_files(whole):
+    """The files that chats start with, from the pages, the command for each message and Claude's settings."""
+    text = "\n\n".join(whole["pages"]) + "\n" if whole["pages"] else ""
     claude = json.loads(filled(HERE / "connect/claude.json"))
-    for settings in said(add_ons, "claude"):
+    for settings in whole["claude"]:
         claude = merged(claude, settings)
-    codex = ""
-    files = {GEMINI / "AGENTS.md": text} if pages else {}
-    for command in said(add_ons, "message"):  # one at most
+    files, codex = {GEMINI / "AGENTS.md": text} if text else {}, ""
+    for command in whole["message"].values():  # one at most
         hook = {"type": "command", "command": command, "timeout": 15}
         claude = merged(claude, {"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}})
         files[GEMINI / "config/hooks.json"] = json.dumps({"check-in": {"PreInvocation": [hook]}}) + "\n"
         # Codex runs a hook only when it is given this fingerprint of it.
         known = {"event_name": "user_prompt_submit", "hooks": [{"async": False, **hook}]}
-        mark = hashlib.sha256(json.dumps(known, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        trusted = mark(json.dumps(known, sort_keys=True, separators=(",", ":")).encode())
         for option in (
             f'hooks.UserPromptSubmit=[{{hooks=[{{type="command",command={json.dumps(command)},timeout=15}}]}}]',
-            f'hooks.state={{"/<session-flags>/config.toml:user_prompt_submit:0:0"={{trusted_hash="sha256:{mark}"}}}}',
+            f'hooks.state={{"/<session-flags>/config.toml:user_prompt_submit:0:0"={{trusted_hash="sha256:{trusted}"}}}}',
         ):
             codex += f" -c {shlex.quote(option)}"
-    return files | {
-        SETUPS / "ian-stack.md": text,
-        SETUPS / "ian-stack.json": json.dumps(claude, indent=1) + "\n",
-        SETUPS / "ian-stack-codex": filled(HERE / "connect/codex").replace("{message_hook}", codex),
-    }
+    files[SETUPS / "ian-stack.md"] = text
+    files[SETUPS / "ian-stack.json"] = json.dumps(claude, indent=1) + "\n"
+    files[SETUPS / "ian-stack-codex"] = filled(HERE / "connect/codex").replace("{message_hook}", codex)
+    return {str(path): [content, path.name == "ian-stack-codex"] for path, content in files.items()}
 
 
 # Putting it in place
 
 
-def wanted(add_ons):
-    """Everything that belongs in place, under the same names as in the record."""
-    files = {str(path): (text, path.name == "ian-stack-codex") for path, text in base_files(add_ons).items()}
-    links = {}
-    for a in add_ons.values():
-        own = {str(UNITS / Path(service).name): service for service in a.get("services", []) if not service.startswith("/")}
-        for place, name in {**a.get("files", {}), **own}.items():
-            source = a["folder"] / name
-            files[place] = filled(source, a["folder"]), os.access(source, os.X_OK)
-        links |= {place: str(a["folder"] / target) for place, target in a.get("links", {}).items()}
-    return {
-        "files": files,
-        "links": links,
-        "setups": setups(add_ons),
-        "services": [Path(service).name for services in said(add_ons, "services") for service in services],
-        "tools": said(add_ons, "tool"),
-        "cron": said(add_ons, "cron"),
-        "uninstall": said(add_ons, "uninstall"),
-    }
-
-
-def fetched(add_ons):
-    """The repos whose code the add-ons use."""
-    return said(add_ons, "repo") + said(add_ons, "tool")
-
-
-def programs(add_ons):
-    """The programs that the base, this file and the add-ons run."""
-    has = lambda *keys: any(key in a for a in add_ons.values() for key in keys)
-    return [
-        "t3", "claude", "codex",
-        *(["git", "gh"] if has("repo", "tool") else []),
-        *(["uv"] if has("tool") else []),
-        *(["crontab"] if has("cron") else []),
-        *(["systemctl"] if has("services") else []),
-        *(program for own in said(add_ons, "programs") for program in own),
-        *(own[0] for key in ("install", "uninstall") for own in said(add_ons, key) if not own[0].startswith("/")),
-    ]  # fmt: skip
+def missing_programs(whole):
+    needed = ["t3", "claude", "codex", *whole["programs"]]
+    needed += [program for program, kind in {"uv": "tools", "crontab": "cron", "systemctl": "services"}.items() if whole[kind]]
+    return [program for program in dict.fromkeys(needed) if not shutil.which(program)]
 
 
 def install(config, add_ons):
-    if missing := [program for program in dict.fromkeys(programs(add_ons)) if not shutil.which(program)]:
-        sys.exit(f"Install these first: {', '.join(missing)}. The README says how.")
-    repos = fetched(add_ons)
-    if repos and not works("gh", "auth", "status"):
-        sys.exit("Sign in to GitHub first: gh auth login")
-
-    for repo in repos:
+    if repos(add_ons) and not works("gh", "auth", "status"):
+        stop("GitHub's command line has to be installed and signed in first: gh auth login")
+    for repo in repos(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
         if not (CODE / repo).exists():
             CODE.mkdir(parents=True, exist_ok=True)
             run("gh", "repo", "clone", f"IanStacked/{repo}", CODE / repo)
-    add_ons = read(config)  # again, because now the tools' code can be looked at too
-    want = wanted(add_ons)
+    whole, record = plan(add_ons), recorded()
+    if missing := missing_programs(whole):
+        stop(f"Install these first: {', '.join(missing)}. The README says how.")
+    t3_settings()  # if these or the crontab can't be read, that ends it here too
+    crontab = cron() if whole["cron"] or record["cron"] else []
 
-    record = recorded()
+    # From here on things change.
     record["config"] = config
+    for kind in ("tools", "services", "cron", "uninstall"):
+        record[kind] += [thing for thing in whole[kind] if thing not in record[kind]]
     try:
-        for tool in said(add_ons, "tool"):
-            run("uv", "tool", "install", "--reinstall", CODE / tool)
-            note(record["tools"], tool)
-        put(want, add_ons, record)
-        take_away(want, record)
+        put(whole, crontab, record)
+        take_away(whole, record)
     finally:
         RECORD.parent.mkdir(parents=True, exist_ok=True)
         RECORD.write_text(json.dumps(record, indent=1) + "\n")
 
 
-def put(want, add_ons, record):
-    for place, (text, executable) in want["files"].items():
+def put(whole, crontab, record):
+    for tool in whole["tools"]:
+        run("uv", "tool", "install", "--reinstall", CODE / tool)
+    for place, (text, executable) in whole["files"].items():
         write(Path(place), text.encode(), executable, record["files"])
-    for place, target in want["links"].items():
+    for place, target in whole["links"].items():
         link(Path(place), target, record["links"])
-    for a in add_ons.values():
-        for place, name in a.get("starters", {}).items():
-            if not Path(place).exists():
-                Path(place).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(a["folder"] / name, place)
-    connect(want["setups"], record["setups"])
-    if want["services"]:
+    for place, (text, executable) in whole["starters"].items():
+        if not os.path.lexists(place):
+            write(Path(place), text.encode(), executable, {})
+    connect(whole["setups"], record["setups"])
+    if whole["services"]:
         run("systemctl", "--user", "daemon-reload")
-        for service in want["services"]:
-            note(record["services"], service)
-        run("systemctl", "--user", "enable", "--now", *[service for own in said(add_ons, "services") for service in own])
-        if again := [Path(service).name for a in add_ons.values() if a.get("restart") for service in a["services"]]:
-            run("systemctl", "--user", "restart", *again)
-    for a in add_ons.values():
-        if "uninstall" in a:
-            note(record["uninstall"], a["uninstall"])
-        if "install" in a:
-            run(*a["install"])
-    for line in want["cron"]:
-        if line not in cron():
-            run("crontab", "-", input="".join(f"{line}\n" for line in [*cron(), line]))
-        note(record["cron"], line)
+        run("systemctl", "--user", "enable", "--now", *whole["services"])
+    if whole["restart"]:
+        run("systemctl", "--user", "restart", *whole["restart"])
+    for command in whole["install"]:
+        run(*command)
+    lines = [line for line in crontab if line in whole["cron"] or line not in record["cron"]]
+    lines += [line for line in whole["cron"] if line not in lines]
+    if lines != crontab:
+        run("crontab", "-", input="".join(f"{line}\n" for line in lines))
+    record["cron"] = whole["cron"]
 
 
 def write(path, content, executable, written):
@@ -312,7 +249,7 @@ def write(path, content, executable, written):
     before = path.read_bytes() if path.exists() else None
     if before not in (None, content) and mark(before) != written.get(str(path)):  # somebody else wrote it
         shutil.copy2(path, f"{path}.before-ian-stack-{int(time.time())}")
-    if before != content or path.is_symlink():
+    if before != content:
         new = path.with_name(path.name + ".new")
         new.write_bytes(content)
         new.replace(path)
@@ -332,47 +269,47 @@ def link(path, target, made):
         made[str(path)] = target
 
 
-def connect(wanted_setups, made):
+def connect(setups, made):
     """Put the setups in T3 Code's settings, and take out those that install made and that came off the list."""
-    settings, there = t3_settings()
-    kept = {id: setup for id, setup in there.items() if id in wanted_setups or made.get(id) != setup}
-    if kept | wanted_setups != there:
+    settings = t3_settings()
+    there = settings.get("providerInstances", {})
+    now = {id: setup for id, setup in there.items() if made.get(id) != setup} | setups
+    if now != there:
         T3.mkdir(parents=True, exist_ok=True)
         if settings:
             shutil.copy2(T3 / "settings.json", T3 / f"settings.json.before-ian-stack-{int(time.time())}")
         new = T3 / "settings.json.new"
-        new.write_text(json.dumps({**settings, "providerInstances": kept | wanted_setups}, indent=2))
+        new.write_text(json.dumps({**settings, "providerInstances": now}, indent=2))
         new.replace(T3 / "settings.json")
     made.clear()
-    made.update(wanted_setups)
+    made.update(setups)
 
 
-def take_away(want, record):
+def take_away(whole, record):
     """Undo what install did for add-ons that came off the list. What can't be undone stays in the record."""
-    off = {kind: [thing for thing in record[kind] if thing not in want[kind]] for kind in want}
-    if off["cron"]:
-        run("crontab", "-", input="".join(f"{line}\n" for line in cron() if line not in off["cron"]))
-        record["cron"] = [line for line in record["cron"] if line not in off["cron"]]
-    for command in off["uninstall"]:
+    off = lambda kind: [thing for thing in record[kind] if thing not in whole[kind]]
+    for command in off("uninstall"):
         if works(*command):
             record["uninstall"].remove(command)
-    for service in off["services"]:
+    stopped = off("services")
+    for service in stopped:
         if not works("systemctl", "--user", "cat", service) or works("systemctl", "--user", "disable", "--now", service):
             record["services"].remove(service)
-    for place in off["links"]:
-        if os.path.islink(place) and os.readlink(place) == record["links"][place]:
-            os.unlink(place)
-        del record["links"][place]
-    for place in off["files"]:
-        path = Path(place)
-        if path.parent == UNITS and path.name in record["services"]:
-            continue  # it couldn't be stopped
-        if path.is_file() and not path.is_symlink() and mark(path.read_bytes()) == record["files"][place]:
-            path.unlink()
-        del record["files"][place]
-    if off["services"]:
+    running = [str(UNITS / service) for service in off("services")]  # these couldn't be stopped, so their files stay
+    for place in off("links"):
+        if place not in running:
+            if os.path.islink(place) and os.readlink(place) == record["links"][place]:
+                os.unlink(place)
+            del record["links"][place]
+    for place in off("files"):
+        if place not in running:
+            path = Path(place)
+            if path.is_file() and not path.is_symlink() and mark(path.read_bytes()) == record["files"][place]:
+                path.unlink()
+            del record["files"][place]
+    if stopped:
         run("systemctl", "--user", "daemon-reload")
-    for tool in off["tools"]:
+    for tool in off("tools"):
         if not (HOME / ".local/bin" / tool).exists() or works("uv", "tool", "uninstall", tool):
             record["tools"].remove(tool)
 
@@ -381,55 +318,40 @@ def take_away(want, record):
 
 
 def recorded():
-    return {**json.loads(json.dumps(EMPTY)), **(json.loads(RECORD.read_text()) if RECORD.exists() else {})}
-
-
-def note(things, thing):
-    if thing not in things:
-        things.append(thing)
-
-
-def mark(content):
-    return hashlib.sha256(content).hexdigest()
+    empty = {"config": "", "files": {}, "links": {}, "setups": {}, "services": [], "tools": [], "cron": [], "uninstall": []}
+    return empty | (json.loads(RECORD.read_text()) if RECORD.exists() else {})
 
 
 def cron():
     done = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
     if done.returncode and "no crontab" not in done.stderr:
-        sys.exit(f"The crontab can't be read: {done.stderr.strip()}")  # or the next step would write over it
+        stop(f"The crontab can't be read: {done.stderr.strip()}")
     return done.stdout.splitlines()
 
 
 def t3_settings():
-    settings = json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
-    return settings, settings.get("providerInstances", {})
+    return json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
 
 
 # Checking
 
 
 def check(add_ons):
-    missing = [program for program in dict.fromkeys(programs(add_ons)) if not shutil.which(program)]
-    results = {"The programs it needs are installed": missing}
-    if fetched(add_ons):
-        results["GitHub is signed in"] = [] if works("gh", "auth", "status") else ["gh auth login"]
-    try:
-        want = wanted(add_ons)
-    except FileNotFoundError as error:
-        want, wrong = None, [f"{error.filename} isn't there"]
-    else:
-        there = t3_settings()[1]
-        wrong = [str(path) for path in base_files(add_ons) if not in_place(path, want["files"][str(path)][0])]
-        wrong += [f"{id} in T3 Code's settings" for id, setup in want["setups"].items() if there.get(id) != setup]
-    results["Chats start with what is on the list, and nothing else"] = wrong
+    whole, record = plan(add_ons), recorded()
+    chats = [f"{path} isn't up to date" for path, (text, _) in chat_files(whole).items() if not in_place(path, text)]
+    there = t3_settings().get("providerInstances", {})
+    chats += [f"{id} in T3 Code's settings isn't up to date" for id, setup in whole["setups"].items() if there.get(id) != setup]
+    results = {
+        "The programs it needs are installed": missing_programs(whole),
+        "Chats start with what is on the list, and nothing else": chats,
+    }
     for name, a in add_ons.items():
-        results[f"{name}: {a.get('about', '')}"] = not_yet(a, want) + (
-            ["chats don't have all of it"] if wrong and any(key in a for key in IN_CHATS) else []
-        )
-    if want:
-        record = recorded()
-        left = [thing if isinstance(thing, str) else shlex.join(thing) for kind in want for thing in record[kind] if thing not in want[kind]]
-        results["What came off the list is gone"] = left
+        results[f"{name}: {a.get('about', '')}"] = not_yet(a) + (["see what chats start with, above"] if chats and a.keys() & IN_CHATS else [])
+    results["What came off the list is gone"] = [
+        thing if isinstance(thing, str) else shlex.join(thing)
+        for kind in ("files", "links", "setups", "services", "tools", "cron", "uninstall")
+        for thing in record[kind] if thing not in whole[kind]
+    ]  # fmt: skip
     for name, problems in results.items():
         print("NOT YET" if problems else "ok     ", name)
         for problem in problems:
@@ -437,26 +359,24 @@ def check(add_ons):
     return not any(results.values())
 
 
-def in_place(path, text):
-    return Path(path).is_file() and Path(path).read_text() == text
+def in_place(place, text):
+    return Path(place).is_file() and Path(place).read_text() == text
 
 
-def not_yet(a, want):
+def not_yet(a):
     """What of this add-on isn't in place."""
-    problems = [f"{CODE / a[key]} isn't there" for key in ("repo", "tool") if key in a and not (CODE / a[key]).exists()]
-    if "tool" in a and not (HOME / ".local/bin" / a["tool"]).exists():
-        problems.append(f"{a['tool']} isn't installed")
-    if want:
-        own = [*a.get("files", {}), *(str(UNITS / Path(s).name) for s in a.get("services", []) if not s.startswith("/"))]
-        problems += [f"{place} isn't what it should be" for place in own if not in_place(place, want["files"][place][0])]
-    for place, target in a.get("links", {}).items():
-        if not Path(place).exists() or Path(place).resolve() != (a["folder"] / target).resolve():
-            problems.append(f"{place} doesn't lead to {a['folder'] / target}")
-    problems += [f"{place} isn't there" for place in a.get("starters", {}) if not Path(place).exists()]
-    problems += [f"{s} isn't running" for s in map(os.path.basename, a.get("services", [])) if not works("systemctl", "--user", "is-active", s)]
-    if "cron" in a and a["cron"] not in cron():
-        problems.append("its line isn't in the crontab")
-    return problems + [name for name, command in a.get("checks", {}).items() if not works(*command)]
+    own = part(a)
+    return [
+        *(f"{CODE / repo} isn't there" for repo in repos({"": a}) if not (CODE / repo).exists()),
+        *(f"{tool} isn't installed" for tool in own["tools"] if not (HOME / ".local/bin" / tool).exists()),
+        *(f"{place} isn't up to date" for place, (text, _) in own["files"].items() if not in_place(place, text)),
+        *(f"{place} doesn't lead to {target}" for place, target in own["links"].items()
+          if not Path(place).exists() or Path(place).resolve() != Path(target).resolve()),
+        *(f"{place} isn't there" for place in own["starters"] if not Path(place).exists()),
+        *(f"{service} isn't running" for service in own["services"] if not works("systemctl", "--user", "is-active", service)),
+        *(f"the crontab doesn't have: {line}" for line in own["cron"] if line not in cron()),
+        *(name for name, command in a.get("checks", {}).items() if not works(*command)),
+    ]  # fmt: skip
 
 
 def main():

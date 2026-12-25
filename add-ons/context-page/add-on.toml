@@ -2,4 +2,7 @@ about = "The context page: the saved chats, the check-in's status and Ian's page
 needs = ["context-layer"]
 
 services = ["shared-memory-page.service"]
-restart = true
+restart = ["shared-memory-page.service"]  # it holds no work, so new code goes in use now
+
+[files]
+"{home}/.config/systemd/user/shared-memory-page.service" = "shared-memory-page.service"

@@ -1,4 +1,4 @@
-"""Ian's config gives what the installer gave before there were add-ons, at 382fee0.
+"""Ian's config gives what the installer gave before there were add-ons, at a2d5275.
 
 That is only true until Ian's config changes on purpose. Then this file has done its job: delete it.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from computer import REPO, Computer
 
-BEFORE = "382fee0c996d60fbc4cfccce6e5367bd647b64d1"
+BEFORE = "a2d5275b66f4a314dc7e166ad29c8fba2c3c9d8c"
 REPO_THERE = "dev/github.com/IanStacked/ian-stack"
 MOVED = {  # a path in this repo that moved, in two services
     ".config/systemd/user/ian-stack-hub.service": (f"{REPO_THERE}/add-ons/hub/hub.py", f"{REPO_THERE}/hub.py"),
@@ -82,7 +82,9 @@ class SameAsBefore(unittest.TestCase):
         self.works(new.install())
         self.assertEqual(comparable(new.everything(), moved=True), comparable(before))
         self.assertIn("ian-stack-claude-2", new.setups())
-        changes = lambda calls: {c for c in calls if c.startswith(("systemctl", "uv", "gh repo", "crontab -")) and "is-active" not in c}
+        # The old one enabled the data page's service by its path, and now it is linked first and enabled by name.
+        named = lambda call: " ".join(Path(word).name if word.endswith(".service") else word for word in call.split(" "))
+        changes = lambda calls: {named(c) for c in calls if c.startswith(("systemctl", "uv", "gh repo", "crontab -")) and "is-active" not in c}
         self.assertEqual(changes(new.calls()), changes(old_calls))
 
     def test_on_a_computer_the_old_one_set_up(self):

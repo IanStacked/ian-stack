@@ -22,7 +22,6 @@ def systemctl(user, do, *args):
     if do == "is-active":
         return not (ACTIVE / units[0]).exists()
     if do == "enable":
-        UNITS.mkdir(parents=True, exist_ok=True)
         for unit in units:
             if unit.startswith("/") and not os.path.lexists(UNITS / Path(unit).name):
                 (UNITS / Path(unit).name).symlink_to(unit)

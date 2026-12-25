@@ -135,19 +135,19 @@ Everything an `add-on.toml` can say, all of it optional:
 | `[environment]` | Environment variables for chats |
 | `[setups.ID]` | Another setup in T3 Code, `like` one of the base's, with what is different |
 | `repo`, `tool` | One of Ian's repos to fetch. A `tool` is also installed as a command, again on every install |
-| `services` | systemd services to keep running. `restart = true` restarts them on every install |
-| `cron` | A line for the crontab |
+| `services`, `restart` | Names of systemd services to keep running, and of ones to restart on every install. Their files go in `{home}/.config/systemd/user/`, by `[files]` or `[links]` |
+| `cron` | Lines for the crontab |
 | `install`, `uninstall` | A command for each time it is put in place, and one for when it comes off the list |
 | `[links]` | Links to make: `"where" = "what it leads to"` |
 | `[files]` | Files to write. They are written again on every install |
 | `[starters]` | Files to put there once. After that they are yours |
 | `[checks]` | What `./install --check` runs: `"What is good" = ["command", "argument"]` |
 
-`{home}` is your home folder, `{code}` is `~/dev/github.com/IanStacked`, where the tools are, and `{here}` is the add-on's own folder. They work in `add-on.toml`, in files and in services. Any other path is inside the add-on's folder.
+`{home}` is your home folder, `{code}` is `~/dev/github.com/IanStacked`, where the tools are, and `{here}` is the add-on's own folder. They work in `add-on.toml` and in the files it writes. Any other path is inside the add-on's folder.
 
 ## How install works
 
-[`install`](install) reads the list and first checks all of it. If an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it says so and changes nothing. What comes with a tool is checked once its code is fetched, still before anything is put in place. Then it puts everything in place, takes away what came off the list, and shows whether each add-on works. `./install --check` only does that last part.
+[`install`](install) fetches the code of tools that aren't here yet, and works out everything that belongs in place: every file is read and every text is made. Only then does it write anything. So if an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it stops there and nothing in place has changed. After that it puts everything in place, takes away what came off the list, and shows whether each add-on works. `./install --check` only does that last part.
 
 - It remembers what it put in place in `~/ian-stack/installed.json`. Only that is ever taken away.
 - If something of yours is where a link should go, yours stays, and the check says NOT YET. A link that leads nowhere is replaced.
