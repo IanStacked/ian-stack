@@ -92,6 +92,14 @@ def folder(thread):
     return _json(_t3("thread", "show", thread, "--json"))["thread"]["worktreePath"]
 
 
+def settle(thread):
+    """Move a finished chat out of the open ones. Its next message brings it back.
+
+    If T3 Code can't, the chat stays open and the task goes on.
+    """
+    _t3("thread", "settle", thread)
+
+
 def tell(chat, message):
     """Put a message in an existing chat. A busy chat gets it as its next turn."""
     done = _t3("thread", "send", chat, "-", text=message)

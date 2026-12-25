@@ -207,6 +207,7 @@ def review(task, tests):
             model=task["reviewer"], title=title, base=commit, branch=branch,
         )  # fmt: skip
     github.drop_copy(task["repo"], t3.folder(thread), branch)
+    t3.settle(thread)
     if result["verdict"] == "problems" and not result["problems"]:
         result["problems"] = [result["summary"]]
     listed = "".join(f"\n- {p}" for p in result["problems"])
@@ -281,6 +282,7 @@ def deliver(task):
     if github.head(task["worktree"]) != last_passed(task):
         return check(task, built["data"])
     github.push(task["worktree"], branch_of(task))
+    t3.settle(task["thread"])
     if task["pr"]:
         github.comment(task["pr"], built["data"]["text"])
         store.step(task["id"], "reply", built["data"]["text"])

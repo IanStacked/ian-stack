@@ -34,6 +34,7 @@ def world(tmp_path, monkeypatch):
     class World:
         def __init__(self):
             self.results, self.told, self.sent, self.replies, self.comments, self.bases = [], [], [], [], [], []
+            self.settled = []
             self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b"}
 
         def commit(self, name):
@@ -65,6 +66,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(t3, "folder", lambda thread: str(copy))
     monkeypatch.setattr(t3, "find", lambda repo, title: "thread" if w.sent else "")
     monkeypatch.setattr(t3, "wait_until_idle", lambda thread: None)
+    monkeypatch.setattr(t3, "settle", w.settled.append)
     monkeypatch.setattr(t3, "tell", lambda chat, message: w.told.append(message))
     monkeypatch.setattr(github, "drop_copy", lambda *args: None)
     monkeypatch.setattr(github, "open_pull_request", lambda *args: "https://github.com/o/r/pull/1")
@@ -87,6 +89,7 @@ def test_problems_go_back_to_the_builder_until_it_passes(world):
     task = world.move(4)
     assert "it is upside down" in world.sent[2]
     assert task["pr"] and task["state"] == "following"
+    assert len(world.settled) == 3  # both reviewers, then the builder
 
 
 def test_a_new_reviewer_gets_the_earlier_reviews_whole(world):
@@ -146,6 +149,7 @@ def test_a_question_waits_for_the_chats_answer(world):
     world.results = [{**BUILT, "status": "question", "text": "How big?"}, build(world), PASS]
     task = world.move(3)
     assert task["state"] == "waiting" and "How big?" in world.told[0]
+    assert not world.settled
     world.move(3)
     assert len(world.told) == 1
     store.update(world.task, answer="Ten")

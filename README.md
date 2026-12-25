@@ -68,7 +68,7 @@ factory show <task>
 factory answer <task> "the answer"
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Both are ordinary T3 Code threads, so they can be opened there too.
+The builder and the reviewer can each be any model T3 Code offers. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
 
 Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
 
