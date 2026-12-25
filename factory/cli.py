@@ -26,7 +26,12 @@ def start(args):
     if not request.strip():
         sys.exit("The request is empty.")
     offered = [name for name, _ in t3.models()]
-    for model in (args.builder, args.reviewer):
+    saved = store.settings()
+    builder = args.builder or saved.get("builder")
+    reviewer = args.reviewer or saved.get("reviewer")
+    for role, model in (("builder", builder), ("reviewer", reviewer)):
+        if not model:
+            sys.exit(f"There is no default {role}. Pass --{role} PROVIDER:MODEL, or set a default on the Factory page, under Settings.")
         if model not in offered:
             sys.exit(f"{model} is not a model T3 Code offers here. `factory models` prints them.")
     try:
@@ -35,8 +40,8 @@ def start(args):
     except RuntimeError as error:
         sys.exit(str(error))
     task = store.add(
-        repo=repo, request=request, chat=args.chat, builder=args.builder,
-        reviewer=args.reviewer, base=base, tests=args.tests,
+        repo=repo, request=request, chat=args.chat, builder=builder,
+        reviewer=reviewer, base=base, tests=args.tests,
     )  # fmt: skip
     print(f"Task {task}. `factory show {task}` prints its steps.")
     if lock := store.hold_lock():
@@ -84,8 +89,8 @@ def main():
 
     p = commands.add_parser("start", description="Saves a request and prints its task id.")
     p.add_argument("request", help="the request in the person's words, or - to read it from stdin")
-    p.add_argument("--builder", required=True, metavar="PROVIDER:MODEL", help="the model that builds it")
-    p.add_argument("--reviewer", required=True, metavar="PROVIDER:MODEL", help="the model that compares the result with the request")
+    p.add_argument("--builder", metavar="PROVIDER:MODEL", help="the model that builds it (default: the one saved on the Factory page)")
+    p.add_argument("--reviewer", metavar="PROVIDER:MODEL", help="the model that compares the result with the request (default: the same)")
     p.add_argument("--repo", default=".", help="a folder in the project (default: this one)")
     p.add_argument("--base", default="", help="the branch the pull request goes into (default: the project's default branch)")
     p.add_argument("--tests", default="", help="the test command (default: the builder finds the project's own)")

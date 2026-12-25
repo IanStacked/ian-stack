@@ -60,7 +60,7 @@ The project's own tests, run by the Factory on this commit:
 Your result has three parts:
 - verdict: `problems` if any of these is true, otherwise `pass`:
   - It breaks or gives a wrong result in normal use.
-  - It can lose data, leak a secret, or be attacked through what strangers send it.
+  - It can lose data, leak a secret, or be attacked by someone who can actually reach it, such as through what strangers send it. Someone who already has access to the person's own computer doesn't count.
   - It misses part of the request, or does something else.
   - It is bigger or more complicated than the request needs.
 

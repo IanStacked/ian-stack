@@ -1,4 +1,4 @@
-"""The push guard: git runs guard.sh in every copy of a project that the Factory's agents work in."""
+"""The guard: git runs guard.sh in every copy of a project that the Factory's agents work in."""
 
 from importlib.resources import files
 

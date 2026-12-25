@@ -7,8 +7,9 @@ import time
 from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
-from . import github, guard, pipeline, room, store
+from . import github, guard, pipeline, room, store, t3
 
 STYLE = """
 :root { color-scheme: light dark; --line: #8884; --dim: #777; --accent: #b4530a; }
@@ -20,6 +21,7 @@ a { color: inherit; } .dim { color: var(--dim); font-size: 14px; }
 details { border-top: 1px solid var(--line); padding: 10px 0; } summary { cursor: pointer; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 15px; margin: 10px 0 4px; }
 .output { font: 13px/1.5 ui-monospace, monospace; }
+label { display: block; margin: 16px 0; } select { display: block; max-width: 100%; } select, button { font: inherit; }
 """
 
 SAYS = {
@@ -70,7 +72,7 @@ def home():
             f"{escape(p['repository']['nameWithOwner'])}, {p['state'].lower()}, {p['createdAt'][:10]}</span></a>"
             for p in skipped.found if p["url"] not in made
         )  # fmt: skip
-    return shell("Agent Trace", f"""<meta http-equiv="refresh" content="30"><h1>Agent Trace</h1>{rows or '<p class="dim">No tasks yet.</p>'}
+    return shell("Agent Trace", f"""<meta http-equiv="refresh" content="30"><h1>Agent Trace</h1><p class="dim"><a href="/settings">Settings</a></p>{rows or '<p class="dim">No tasks yet.</p>'}
 <h2>Pull requests that skipped the Factory</h2>
 <p class="dim">From the newest 50 this GitHub account opened, in any project.</p>{others}""")
 
@@ -103,6 +105,38 @@ def trace(task):
 <p class="dim">{escape(task["repo"])}<br>Builder {escape(task["builder"])}, reviewer {escape(task["reviewer"])}{held(task)}</p>{rows}""")
 
 
+def settings(saved=False):
+    offered, now = t3.models(), store.settings()
+
+    def choice(role):
+        chosen = now.get(role, "")
+        options = "".join(
+            f'<option value="{escape(name)}"{" selected" if name == chosen else ""}>{escape(name)} ({escape(label)})</option>'
+            for name, label in offered
+        )
+        if chosen and chosen not in dict(offered):
+            options += f"<option selected disabled>{escape(chosen)} (not offered now)</option>"
+        return f'<label>Default {role}<select name="{role}"><option value="">None</option>{options}</select></label>'
+
+    return shell("Settings", f"""<p class="dim"><a href="/">Agent Trace</a></p><h1>Settings</h1>
+<p class="dim">A new task uses these models unless it names others.</p>{"<p>Saved.</p>" if saved else ""}
+<form method="post" action="/settings">{choice("builder")}{choice("reviewer")}<button>Save</button></form>""")
+
+
+def save_settings(form):
+    """Save the posted models. Returns what is wrong with them, if anything.
+
+    An empty one clears the default. One that isn't posted stays: browsers leave out a choice that is not offered now.
+    """
+    chosen = {role: form[role][0] for role in ("builder", "reviewer") if role in form}
+    offered = dict(t3.models())
+    for model in chosen.values():
+        if model and model not in offered:
+            return f"{model} is not a model T3 Code offers here."
+    store.save_settings({role: model for role, model in {**store.settings(), **chosen}.items() if model})
+    return ""
+
+
 class skipped:
     """The account's pull requests, read every five minutes so the page never waits on GitHub."""
 
@@ -120,12 +154,30 @@ class skipped:
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path in ("/settings", "/settings?saved"):
+            return self.reply(200, settings(saved=self.path.endswith("saved")))
         task = store.get(self.path.removeprefix("/task/"))
         body = home() if self.path == "/" else trace(task) if task else None
-        self.send_response(200 if body else 404)
+        self.reply(200 if body else 404, body or "Not found")
+
+    def do_POST(self):
+        if self.path != "/settings":
+            return self.reply(404, "Not found")
+        # A browser says which site a form was on. Another site's form could otherwise post here.
+        if self.headers.get("Origin", "").partition("://")[2] not in ("", self.headers.get("Host")):
+            return self.reply(403, "This came from another site.")
+        wrong = save_settings(parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode(), keep_blank_values=True))
+        if wrong:
+            return self.reply(400, shell("Settings", f'<p class="bad">{escape(wrong)}</p><p><a href="/settings">Settings</a></p>'))
+        self.send_response(303)
+        self.send_header("Location", "/settings?saved")
+        self.end_headers()
+
+    def reply(self, status, body):
+        self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write((body or "Not found").encode())
+        self.wfile.write(body.encode())
 
     def log_message(self, *args):
         pass

@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 
@@ -46,6 +47,19 @@ create index if not exists steps_task on steps (task, id);
 def pages():
     """The person's own pages, whole, to go before an agent's first message. Empty if there are none."""
     return "".join(f"{page.read_text()}\n\n" for page in sorted((HOME / "pages").glob("[!.]*.md")))
+
+
+def settings():
+    """The default models, as {"builder": provider:model, "reviewer": provider:model}. One that isn't set is left out."""
+    file = HOME / "settings.json"
+    return json.loads(file.read_text()) if file.exists() else {}
+
+
+def save_settings(new):
+    HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile("w", dir=HOME, prefix="settings.", delete=False) as file:
+        file.write(json.dumps(new, indent=2) + "\n")
+    os.replace(file.name, HOME / "settings.json")  # in one go, because another save or `factory start` may be reading it
 
 
 def connect():

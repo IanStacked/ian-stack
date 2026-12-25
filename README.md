@@ -25,15 +25,20 @@ Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every buil
 
 The Factory comes with no pages. Without any, agents get only the Factory's own messages.
 
-## The push guard
+## The guard
 
-A push from a builder's or a reviewer's copy of a project is refused if it would overwrite commits on any branch or delete the main branch. Git itself does the refusing, so it is the same for every model and every project.
+A push from a builder's or a reviewer's copy of a project is refused if it would overwrite commits on any branch or delete the main branch. A commit or a push is refused if it adds a secret:
 
-1. Before a push, git runs a small script called a hook. `factory run` puts the guard, `guard.sh`, in `~/.local/share/factory/hooks` under the name of every hook.
+- a file named like one, such as `.env`, `*.pem`, `*.key` or `id_rsa`. `.env.example`, `.env.sample` and `.env.template` are fine.
+- a line with a private key, or with what looks like a whole GitHub, Anthropic, OpenAI, AWS or live Stripe key.
+
+A push is checked commit by commit, for the commits its remote doesn't have yet, so a secret that a later commit removes is still refused. The full lists are in `guard.sh`. Git itself does the refusing, so it is the same for every model and every project.
+
+1. Before a commit or a push, git runs a small script called a hook. `factory run` puts the guard, `guard.sh`, in `~/.local/share/factory/hooks` under the name of every hook.
 2. Before an agent starts, the Factory adds one entry to the project's `.git/config`. It tells git to use that folder in copies named the way T3 Code names the Factory's, such as `factory-54f14a-…`. It is there before the copy is, so the guard is on when the agent starts. The person's own checkout has another name, so git ignores the entry there.
 3. After its own check, the guard runs the project's own hook, wherever the project keeps it. If that one refuses, git stops as usual.
 
-The guard is for mistakes. `git push --no-verify` skips it, a main branch with a name other than `main` or `master` can be deleted, and a project that keeps separate git settings per checkout may not be covered. A checkout somebody names exactly like a Factory copy gets the guard too.
+The guard is for mistakes. `--no-verify` skips it, a main branch with a name other than `main` or `master` can be deleted, and a project that keeps separate git settings per checkout may not be covered. A checkout somebody names exactly like a Factory copy gets the guard too.
 
 Tools that install hooks, such as `pre-commit install`, can't do so from inside a guarded copy; hooks installed in the person's own checkout run in the copies too.
 
@@ -64,13 +69,14 @@ factory run
 
 ```
 factory models
+factory start "the request"
 factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.2-sol "the request"
 factory show
 factory show <task>
 factory answer <task> "the answer"
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
+The builder and the reviewer can each be any model T3 Code offers. Without the flags, a task uses the defaults set under Settings on Agent Trace, saved in `settings.json`. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
 
 Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
 
@@ -89,7 +95,7 @@ Each gets the task as JSON on its input.
 - `room.py` is when a step may run, and `computer.py` is everything that knows about Linux. A Mac would need its own version of that file.
 - `store.py` is the record: a row per task and a row per step.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
-- `guard.py` puts the push guard in place, and `guard.sh` is the guard.
+- `guard.py` puts the guard in place, and `guard.sh` is the guard.
 - `t3.py` is everything that knows about T3 Code. Another front end is another file like it.
 - `github.py` is git and GitHub, `addons.py` the two spots, `page.py` Agent Trace.
 

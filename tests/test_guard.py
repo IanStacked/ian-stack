@@ -1,4 +1,4 @@
-"""The push guard with real git: a project, one of the Factory's copies of it, and the person's own checkout."""
+"""The guard with real git: a project, one of the Factory's copies of it, and the person's own checkout."""
 
 import subprocess
 from types import SimpleNamespace
@@ -113,3 +113,149 @@ def test_a_tool_cannot_change_the_hooks_and_a_restart_can(world):
     guard.install()
     guard.attach(world.repo)
     assert git(world.repo, "config", "--get-regexp", "^includeif").count("\n") == 0
+
+
+# In two parts, so that the guard lets this file through.
+KEYS = [a + b for a, b in (
+    ("-----BEGIN ", "PRIVATE KEY-----"), ("-----BEGIN ", "OPENSSH PRIVATE KEY-----"), ("ghp_", "a1" * 18), ("gho_", "a1" * 18),
+    ("ghs_", "a1" * 18), ("github_pat_", "a1" * 41), ("sk-ant-", "api03-" + "a1" * 40), ("sk-proj-", "a1" * 40),
+    ("AKIA", "A1" * 8), ("sk_live_", "a1" * 12), ("rk_live_", "a1" * 12),
+)]  # fmt: skip
+SECRET_FILES = """.env .env.local .env.production sub/.env cert.pem server.key id_rsa id_ed25519 serviceAccountKey.json
+telegram.toml .secrets.sh""".split() + ["sp ace/é.pem"]
+FINE_FILES = ".env.example .env.sample .env.template .env.local.example .envrc id_rsa.pub keys.py".split()
+
+
+def put(folder, name, text="x\n"):
+    (folder / name).parent.mkdir(exist_ok=True)
+    (folder / name).write_text(text)
+    git(folder, "add", "-Af")
+
+
+def commit(folder, *flags):
+    git(folder, "commit", "-q", "-m", "more", *flags)
+
+
+@pytest.mark.parametrize("name", SECRET_FILES)
+def test_a_secret_file_is_not_committed_or_pushed(world, name):
+    put(world.copy, name)
+    with pytest.raises(RuntimeError, match="Commit refused: .*holds secrets") as refused:
+        commit(world.copy)
+    assert name in str(refused.value)
+    commit(world.copy, "--no-verify")
+    (world.copy / name).unlink()
+    git(world.copy, "add", "-A")
+    commit(world.copy)  # taking it out is fine, and the push is still refused, because an earlier commit has it
+    for branch in ("side", "new"):
+        with pytest.raises(RuntimeError, match="Push refused: .*holds secrets"):
+            git(world.copy, "push", "origin", f"HEAD:{branch}")
+
+
+@pytest.mark.parametrize("line", ['key = "{}"', "{}"], ids=["inside", "alone"])
+@pytest.mark.parametrize("key", KEYS, ids=lambda key: key[:16])
+def test_a_line_with_a_key_is_not_committed_or_pushed(world, key, line):
+    put(world.copy, "a.py", "fine\n")
+    put(world.copy, "b.py", f"fine\n{line.format(key)}\n")
+    with pytest.raises(RuntimeError, match="Commit refused: a line added to b.py") as refused:
+        commit(world.copy)
+    assert key not in str(refused.value)
+    commit(world.copy, "--no-verify")
+    put(world.copy, "b.py", "fine\n")
+    commit(world.copy)
+    for branch in ("side", "new"):
+        with pytest.raises(RuntimeError, match="Push refused: a line added to b.py"):
+            git(world.copy, "push", "origin", f"HEAD:{branch}")
+
+
+def test_what_only_looks_a_little_like_a_secret_goes_through(world):
+    for name in FINE_FILES:
+        put(world.copy, name)
+    put(world.copy, "docs.md", "Keys start with sk-ant-, ghp_... or AKIA. See disk-proj-with-a-long-name-in-the-code.\n")
+    put(world.copy, "guard.sh", (world.hooks / "pre-commit").read_text())
+    commit(world.copy)
+    git(world.copy, "push", "origin", "HEAD:side")
+
+
+def test_a_secret_that_is_already_on_the_remote_does_not_stop_later_work(world):
+    put(world.repo, "old.txt", f"{KEYS[2]}\none\n")
+    put(world.repo, ".env")
+    commit(world.repo)  # the person's own checkout has no guard
+    git(world.repo, "push", "origin", "main")
+    put(world.copy, "old.txt", "two\n")
+    commit(world.copy)
+    with pytest.raises(RuntimeError):
+        git(world.copy, "merge", "origin/main")
+    put(world.copy, "old.txt", f"{KEYS[2]}\none and two\n")
+    commit(world.copy)
+    git(world.copy, "push", "origin", "HEAD:new", "HEAD:side")
+    git(world.copy, "push", "origin", ":new")
+
+
+def test_a_line_in_a_file_git_does_not_show_changes_of_is_still_seen(world):
+    put(world.copy, ".gitattributes", "data.txt -diff\n")
+    put(world.copy, "data.txt", f"{KEYS[8]}\n")
+    with pytest.raises(RuntimeError, match="Commit refused: a line added to data.txt"):
+        commit(world.copy)
+    commit(world.copy, "--no-verify")
+    with pytest.raises(RuntimeError, match="Push refused: a line added to data.txt"):
+        git(world.copy, "push", "origin", "HEAD:side")
+
+
+@pytest.mark.parametrize("has_it", ["ours", "theirs"])
+def test_a_secret_one_side_already_had_does_not_stop_a_merge(world, has_it):
+    old = world.copy if has_it == "ours" else world.repo
+    put(old, ".env")
+    put(old, "old.txt", f"{KEYS[2]}\n")
+    commit(old, "--no-verify")
+    for folder, text in ((world.repo, "one\n"), (world.copy, "two\n")):
+        put(folder, "a.txt", text)
+        commit(folder)
+    git(world.repo, "push", "origin", "main")
+    with pytest.raises(RuntimeError):
+        git(world.copy, "merge", "origin/main")
+    put(world.copy, "a.txt", "one and two\n")
+    commit(world.copy)
+
+
+@pytest.mark.parametrize("shown", [True, False])
+def test_a_secret_that_comes_in_while_merging_is_refused(world, shown):
+    if not shown:
+        put(world.copy, ".gitattributes", "a.txt -diff\n")
+    for folder, text in ((world.repo, "one\n"), (world.copy, "two\n")):
+        put(folder, "a.txt", text)
+        commit(folder)
+    git(world.repo, "push", "origin", "main")
+    with pytest.raises(RuntimeError):
+        git(world.copy, "merge", "origin/main")
+    (world.copy / "a.txt").write_text(f"{KEYS[2]}\n")
+    with pytest.raises(RuntimeError, match="Commit refused: a line added to a.txt"):
+        commit(world.copy, "-a")
+    git(world.copy, "add", "a.txt")
+    commit(world.copy, "--no-verify")
+    with pytest.raises(RuntimeError, match="Push refused: a line added to a.txt"):
+        git(world.copy, "push", "origin", "HEAD:side")
+
+
+def test_a_secret_file_that_comes_in_while_merging_is_refused(world):
+    for folder, text in ((world.repo, "one\n"), (world.copy, "two\n")):
+        put(folder, "a.txt", text)
+        commit(folder)
+    git(world.repo, "push", "origin", "main")
+    with pytest.raises(RuntimeError):
+        git(world.copy, "merge", "origin/main")
+    put(world.copy, "a.txt", "one and two\n")
+    put(world.copy, ".env")
+    with pytest.raises(RuntimeError, match="Commit refused: .env"):
+        commit(world.copy)
+    commit(world.copy, "--no-verify")
+    with pytest.raises(RuntimeError, match="Push refused: .env"):
+        git(world.copy, "push", "origin", "HEAD:side")
+
+
+def test_the_projects_own_pre_commit_still_runs(world):
+    add_hook(world.repo / ".git/hooks", "pre-commit", "#!/bin/sh\n! grep -q wrong a.txt\n")
+    put(world.copy, "a.txt", "good\n")
+    commit(world.copy)
+    put(world.copy, "a.txt", "wrong\n")
+    with pytest.raises(RuntimeError):
+        commit(world.copy)
