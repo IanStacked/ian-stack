@@ -12,12 +12,18 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .projects import project
 from .readers import Message, Unreadable
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (source TEXT PRIMARY KEY, chat TEXT, state TEXT);
 CREATE INDEX IF NOT EXISTS sources_chat ON sources (chat);
 CREATE TABLE IF NOT EXISTS chats (chat TEXT PRIMARY KEY, file TEXT, name TEXT);
+CREATE TABLE IF NOT EXISTS said (id INTEGER PRIMARY KEY, chat TEXT, who TEXT, project TEXT, time REAL,
+                                 start INTEGER, stop INTEGER);
+CREATE INDEX IF NOT EXISTS said_chat ON said (chat, id);
+CREATE INDEX IF NOT EXISTS said_time ON said (time);
+CREATE TABLE IF NOT EXISTS seen (chat TEXT PRIMARY KEY, upto INTEGER, time REAL);
 CREATE TABLE IF NOT EXISTS openings (opening TEXT, chat TEXT, PRIMARY KEY (opening, chat)) WITHOUT ROWID;
 """
 # Programs also type into chats, and a harness marks that as a person's typing. A person seldom
@@ -27,13 +33,14 @@ PROBLEMS = "0-NOT-UP-TO-DATE.txt"
 
 
 class Chats:
-    def __init__(self, data, readers):
+    def __init__(self, data, readers, wait=None):
+        """`wait` is for how many seconds another filling may hold this one up; after that, `ours` is False."""
         data = Path(data).expanduser()
         self.folder, self.readers, self.problems = data / "chats", readers, []
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.folder.chmod(0o700)
         self.lock = os.open(data / "read-so-far.lock", os.O_CREAT | os.O_RDWR, 0o600)
-        fcntl.flock(self.lock, fcntl.LOCK_EX)       # one filling at a time; the next waits its turn
+        self.ours = self._take_turn(wait)
         place = data / "read-so-far.db"
         os.close(os.open(place, os.O_CREAT, 0o600))
         self.db = sqlite3.connect(place)
@@ -41,9 +48,25 @@ class Chats:
         self.db.execute("PRAGMA synchronous = NORMAL")
         self.db.executescript(SCHEMA)
 
+    def _take_turn(self, wait):
+        """One filling at a time; the next waits its turn."""
+        end = None if wait is None else time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if end else 0))
+                return True
+            except BlockingIOError:
+                if time.monotonic() > end:
+                    return False
+                time.sleep(0.05)
+
     def close(self):
         self.db.close()
         os.close(self.lock)
+
+    def begun(self):
+        """Whether a filling has been through everything once."""
+        return bool(self.db.execute("PRAGMA user_version").fetchone()[0])
 
     def fill(self):
         """Add what was said since last time. Returns how many chats gained something."""
@@ -58,6 +81,7 @@ class Chats:
                 self.problems.append(str(e))
             gained += self._take_in(reader, grown, states)
         self._say_problems()
+        self.db.execute("PRAGMA user_version = 1")
         return gained
 
     def _take_in(self, reader, grown, states):
@@ -123,26 +147,29 @@ class Chats:
         file = f"{time.strftime('%Y-%m-%d_%H%M', time.localtime(first.time))}_{chat.split(':')[-1][:8]}.txt"
         if (self.folder / file).exists() and not (self.folder / file).read_bytes().startswith(head.encode()):
             file = f"{file[:15]}_{id}.txt"
-        text, name = self._text(records, None)
+        text, said, name = self._text(records, None)
         with open(os.open(self.folder / file, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "wb") as f:
-            f.write(_bytes(head + text))
+            f.write(_bytes(head))
+            self._said(chat, said, f.tell())
+            f.write(text)
         self.db.execute("INSERT INTO chats VALUES (?, ?, ?)", (chat, file, name))
 
     def _add(self, chat, records, file, name):
-        text, name = self._text(records, name)
+        text, said, name = self._text(records, name)
         if not text:
             return 0
         try:
             with open(os.open(self.folder / file, os.O_WRONLY | os.O_APPEND), "wb") as f:
-                f.write(_bytes(text))
+                self._said(chat, said, f.seek(0, os.SEEK_END))
+                f.write(text)
         except FileNotFoundError:
             return 0                                # deleted just now, and it stays so
         self.db.execute("UPDATE chats SET name = ? WHERE chat = ?", (name, chat))
         return 1
 
     def _text(self, records, name):
-        """The records as they read in the file, and the chat's latest name."""
-        out = []
+        """The records as they read in the file, where in it each message is, and the chat's latest name."""
+        out, said = bytearray(), []
         for r in records:
             if isinstance(r, Message):
                 what = "program" if r.who == "person" and self._programs(_opening(r.text)) else r.who
@@ -154,8 +181,29 @@ class Chats:
                         continue                    # the harness repeats the name all through a transcript
                     name = r.text
             when = f", {time.strftime('%Y-%m-%d %H:%M', time.localtime(r.time))}" if r.time else ""
-            out.append(f"\n=== {what}{when}\n{r.text.strip()}\n")
-        return "".join(out), name
+            start = len(out)
+            out += _bytes(f"\n=== {what}{when}\n{r.text.strip()}\n")
+            if isinstance(r, Message) and not what.startswith("program"):
+                said.append((r, start, len(out)))
+        return bytes(out), said, name
+
+    def _said(self, chat, said, base):
+        """Note where the file has each message, for the check-in to copy it from."""
+        self.db.executemany("INSERT INTO said (chat, who, project, time, start, stop) VALUES (?, ?, ?, ?, ?, ?)",
+                            [(chat, r.who, project(r.folder) if r.who == "person" else None, r.time,
+                              base + start, base + stop) for r, start, stop in said])
+
+    def words(self, file, who, start, stop):
+        """A message, from the file; None when the file is gone or no longer has it there."""
+        try:
+            with open(self.folder / file, "rb") as f:
+                f.seek(start)
+                block = f.read(stop - start)
+        except FileNotFoundError:
+            return None
+        if not block.startswith(b"\n=== %b" % who.encode()):
+            return None
+        return block.split(b"\n", 2)[2].decode(errors="replace").strip()
 
     def _say_problems(self):
         """Keep a file in the folder for as long as something cannot be read."""

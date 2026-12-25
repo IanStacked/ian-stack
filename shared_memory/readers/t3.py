@@ -74,6 +74,19 @@ class T3:
         return {thread for thread, name in db.execute(f"SELECT thread_id, provider_instance_id FROM {P}runs")
                 if name not in read}
 
+    def thread(self, session):
+        """The thread a model's own session belongs to, and whether a person wrote the last message in it.
+
+        A thread has one session for each model it has run on. (None, False) for a session T3 did not start."""
+        if not self.places:
+            return None, False
+        with self._open() as db:
+            thread = db.execute(f"SELECT thread_id FROM {P}provider_threads WHERE "
+                                "json_extract(payload_json, '$.nativeThreadRef.nativeId') = ?", (session,)).fetchone()
+            last = thread and db.execute(f"SELECT payload_json FROM {P}turn_items WHERE thread_id = ? AND "
+                                         "type = 'user_message' ORDER BY updated_at DESC", thread).fetchone()
+            return (thread[0], bool(last) and _writer(json.loads(last[0])) == "person") if thread else (None, False)
+
     def read(self, source, state):
         thread, since = source.removeprefix("t3:"), state.get("since", "")
         taken, records = set(state.get("taken", ())), []
@@ -117,5 +130,9 @@ def _item(kind, status, item, folder, model):
     if kind == "assistant_message":
         yield Message(time, "agent", text, folder, model)
     else:
-        by_itself = item.get("scheduledTaskId") or item.get("senderThreadId")
-        yield Message(time, "program" if by_itself else WRITERS[item["createdBy"]], text, folder)
+        yield Message(time, _writer(item), text, folder)
+
+
+def _writer(item):
+    by_itself = item.get("scheduledTaskId") or item.get("senderThreadId")
+    return "program" if by_itself else WRITERS[item["createdBy"]]

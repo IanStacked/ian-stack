@@ -1,0 +1,4 @@
+#!/bin/sh
+# The commits made in the project since the chat's last check-in, on every branch. Prints nothing when there are none.
+exec git -C "$SHARED_MEMORY_FOLDER" log --all --since="@$SHARED_MEMORY_SINCE" --date=format:'%Y-%m-%d %H:%M' \
+    --format="%h, %ad, %an: %s"
