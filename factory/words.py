@@ -161,13 +161,13 @@ def closed(url):
     return f"The pull request was closed without merging: {url}"
 
 
-def after_merge(url, checks, failed, running):
+def after_merge(url, checks, failed, running, limit):
     def listed(some):
         return "\n".join(f"- {c['name']} ({c['result']}): {c['link']}" for c in some)
 
     if not checks:
         return f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {url}"
-    still = f"After two hours this was still running:\n\n{listed(running)}"
+    still = f"This was still running when the {limit}-minute wait ended:\n\n{listed(running)}"
     if failed:
         text = f"The pull request was merged, and this failed afterwards:\n\n{listed(failed)}"
         return f"{text}\n\n{still}" if running else text

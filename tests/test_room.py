@@ -31,7 +31,7 @@ def world(tmp_path, monkeypatch):
             room.steps.append(step)
             return step
 
-        def look(self, seconds=room.GAP):
+        def look(self, seconds=store.DEFAULTS["step_gap_seconds"]):
             self.now += seconds
             room.look()
 
@@ -55,7 +55,7 @@ def test_steps_start_one_at_a_time_with_work_underway_first(world):
     new, underway = world.step(created=1), world.step(created=2, thread="thread")
     world.look()
     assert underway.go.is_set() and not new.started
-    world.look(room.GAP - 1)
+    world.look(9)
     assert not new.started
     world.look(1)
     assert new.go.is_set() and world.said(new) == ["waiting for room", "running"]
@@ -88,6 +88,27 @@ def test_a_step_waits_for_room_and_the_page_says_why(world, short, why):
     world.look()
     assert step.started and store.held(step.task["id"]) is None
     assert why not in page.home()
+
+
+def test_the_numbers_in_the_settings_count_from_the_next_look(world):
+    oldest, tests, new = world.step(started=1), world.step(started=2), world.step()
+    world.free, world.busy = 0.3, 0.7
+    store.save_settings({"start_free_memory_pct": 40})
+    world.look()
+    assert not new.started and "it takes 40%" in page.held(new.task)
+    store.save_settings({"max_cpu_busy_pct": 60})
+    world.look()
+    assert not new.started and "less than 60%" in page.held(new.task)
+    store.save_settings({"start_free_memory_pct": 50, "pause_free_memory_pct": 35})
+    world.look()
+    assert world.frozen == {tests.scope}
+    store.save_settings({"step_gap_seconds": 30})
+    world.look()
+    assert not tests.paused and not new.started
+    world.look(29)
+    assert not new.started
+    world.look(1)
+    assert new.started
 
 
 def test_starts_follow_the_processors_as_they_fill_and_empty(world, tmp_path, monkeypatch):
@@ -250,7 +271,7 @@ def real(tmp_path, monkeypatch):
     if not scopes_work():
         pytest.skip("needs Linux with a systemd user session")
     monkeypatch.setattr(store, "HOME", tmp_path / "store")
-    monkeypatch.setattr(room, "GAP", 0)
+    store.save_settings({"step_gap_seconds": 0})
     monkeypatch.setattr(computer, "processors_busy", lambda: 0)
     fields = {"repo": "", "request": "x", "chat": "", "builder": "a:b", "reviewer": "c:d", "base": "main", "tests": ""}
     older = room.Step(store.get(store.add(**fields)))
@@ -268,7 +289,7 @@ def look_while(thread, free, monkeypatch, seconds):
 
 
 def test_a_real_test_run_is_paused_and_carries_on(real, tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline, "TEST_LIMIT", 5)
+    monkeypatch.setattr(store, "config", lambda: {**store.DEFAULTS, "step_gap_seconds": 0, "test_timeout_minutes": 5 / 60})
     command = f"{sys.executable} -c 'import time; [(print(n, file=open(\"out\", \"a\")), time.sleep(.1)) for n in range(20)]'"
     thread = threading.Thread(target=pipeline.run_tests, args=(real, command))
     thread.start()
@@ -284,13 +305,13 @@ def test_a_real_test_run_is_paused_and_carries_on(real, tmp_path, monkeypatch):
 
 
 def test_a_real_test_run_over_its_limit_is_stopped_whole(real, tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline, "TEST_LIMIT", 1)
+    monkeypatch.setattr(store, "config", lambda: {**store.DEFAULTS, "step_gap_seconds": 0, "test_timeout_minutes": 1 / 60})
     command = "echo begun; setsid bash -c 'sleep 4; touch late' & sleep 60"
     thread = threading.Thread(target=pipeline.run_tests, args=(real, command))
     thread.start()
     look_while(thread, 0.5, monkeypatch, 20)
     step = store.steps(real["id"])[-1]
-    assert "stopped after" in step["data"]["ending"] and "begun" in step["text"]
+    assert "stopped at" in step["data"]["ending"] and "begun" in step["text"]
     time.sleep(3)
     assert not (tmp_path / "late").exists()
 

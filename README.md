@@ -50,7 +50,7 @@ A builder's turn, a review and a test run are the steps that take real memory an
 2. An agent that has started finishes its turn. The Factory never reaches inside one, so every model is treated the same.
 3. When memory gets low, nothing new starts, and the Factory's own test runs are paused, newest first. They resume when there is room. The oldest step always keeps running, so something always finishes.
 
-Room means more than 25% of memory free and processors less than 90% busy over the last second, whoever is using them. Low means less than 10% of memory free. The numbers are at the top of `room.py`, and are guesses to tune on real runs. Agent Trace shows what is waiting or paused, and what for.
+Room means more than 25% of memory free and processors less than 90% busy over the last second, whoever is using them. Low means less than 10% of memory free. The numbers are in the settings, and are guesses to tune on real runs. Agent Trace shows what is waiting or paused, and what for.
 
 The limit: agents already running can still use more memory than expected, and the Factory then only holds back new work and pauses its test runs. A paused test run keeps its memory until Linux moves it to swap, so pausing needs swap.
 
@@ -76,9 +76,15 @@ factory show <task>
 factory answer <task> "the answer"
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Without the flags, a task uses the defaults set under Settings on Agent Trace, saved in `settings.json`. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
+The builder and the reviewer can each be any model T3 Code offers. Without the flags, a task uses the defaults in the settings. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
 
 Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
+
+## Settings
+
+Every default is in one file, `~/.local/share/factory/settings.json`: the default builder and reviewer, the limits for a task, and what counts as room on the computer. The numbers above are the built-in ones. Change them under Settings on Agent Trace, or in the file. A change counts from the next step or look, without a restart. A number that is missing or can't be used is its built-in default, listed in `store.py`. So are two that can't go together, such as pausing at more free memory than starting needs. `FACTORY_POLL`, if it is set, is used instead of `poll_seconds`.
+
+Agent Trace works under a path such as `/factory/` too. The proxy has to remove that path and pass on the `Host` the browser sent, or saving is refused as coming from another site.
 
 ## Add-ons
 
@@ -93,7 +99,7 @@ Each gets the task as JSON on its input.
 
 - `pipeline.py` is what happens to a task, one move at a time.
 - `room.py` is when a step may run, and `computer.py` is everything that knows about Linux. A Mac would need its own version of that file.
-- `store.py` is the record: a row per task and a row per step.
+- `store.py` is the record, a row per task and a row per step, and the settings.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
 - `guard.py` puts the guard in place, and `guard.sh` is the guard.
 - `t3.py` is everything that knows about T3 Code. Another front end is another file like it.

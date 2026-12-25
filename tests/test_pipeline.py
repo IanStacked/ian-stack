@@ -26,7 +26,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "HOME", tmp_path / "store")
     monkeypatch.setattr(pipeline.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(room.threading.Event, "wait", lambda event: event.is_set() or room.look())
-    monkeypatch.setattr(room, "GAP", 0)
+    monkeypatch.setattr(pipeline, "POLL", None)
+    store.save_settings({"step_gap_seconds": 0})
     monkeypatch.setattr(computer, "free_memory", lambda: 0.5)
     monkeypatch.setattr(computer, "processors_busy", lambda: 0.5)
     monkeypatch.setattr(computer, "in_scope", lambda name, command: command)
@@ -118,6 +119,29 @@ def test_the_chat_is_told_after_three_reviews_in_a_row_with_problems(world):
     assert world.move(3)["state"] == "building"
     assert world.move(2)["state"] == "waiting"
     assert "3 reviews in a row found problems" in world.told[0]
+
+
+def test_the_limits_in_the_settings_count_from_the_next_move(world, monkeypatch):
+    slept = []
+    monkeypatch.setattr(pipeline.time, "sleep", slept.append)
+    found = {"verdict": "problems", "problems": ["no"], "summary": "No."}
+    world.results = [build(world), found, build(world, "two"), found]
+    assert world.move(2)["state"] == "building"
+    store.save_settings({"step_gap_seconds": 0, "review_rounds": 2, "poll_seconds": 7})
+    assert world.move()["state"] == "waiting"
+    store.update(world.task, state="checking", question="", pr=PR)
+    merged = datetime.now(timezone.utc) - timedelta(minutes=5)
+    world.pr["mergedAt"], world.checks = merged.isoformat(), []
+    slept.clear()
+    assert world.move()["state"] == "checking" and slept == [7]
+    monkeypatch.setattr(pipeline, "POLL", 3)  # FACTORY_POLL
+    assert world.move()["state"] == "checking" and slept == [7, 3]
+    world.checks = [check("deploy", "queued", running=True)]
+    store.save_settings({"after_merge_start_minutes": 4, "after_merge_max_minutes": 4})
+    assert world.move()["state"] == "merged"
+    store.update(world.task, state="checking")
+    world.checks = []
+    assert world.move()["state"] == "merged"
 
 
 def test_every_new_agent_gets_the_persons_pages_as_they_are_then(world):
@@ -501,10 +525,10 @@ def test_an_addon_that_fails_does_not_repeat_the_ready_message(world, monkeypatc
      "The pull request was merged, and this failed afterwards:\n\n- deploy (failure): https://ci/deploy"),
     ([], 11, f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {PR}"),
     ([check("test"), check("deploy", "queued", running=True)], 121,
-     "The pull request was merged. After two hours this was still running:\n\n- deploy (queued): https://ci/deploy"),
+     "The pull request was merged. This was still running when the 120-minute wait ended:\n\n- deploy (queued): https://ci/deploy"),
     ([check("test", "failure", failed=True), check("deploy", "queued", running=True)], 121,
      "The pull request was merged, and this failed afterwards:\n\n- test (failure): https://ci/test"
-     "\n\nAfter two hours this was still running:\n\n- deploy (queued): https://ci/deploy"),
+     "\n\nThis was still running when the 120-minute wait ended:\n\n- deploy (queued): https://ci/deploy"),
 ])  # fmt: skip
 def test_the_chat_is_told_what_github_ran_after_the_merge(world, monkeypatch, checks, minutes, news):
     fails_to_tell(world, monkeypatch, 2)
@@ -563,5 +587,5 @@ def test_checks_and_statuses_are_read_as_one_list(monkeypatch):
     found = github.checks_on(PR, "m")
     assert [c["name"] for c in found if c["running"]] == ["c", "pending"]
     assert [c["name"] for c in found if c["failed"]] == ["b", "error"]
-    news = words.after_merge(PR, found, [c for c in found if c["failed"]], [])
+    news = words.after_merge(PR, found, [c for c in found if c["failed"]], [], 120)
     assert news.endswith("- b (cancelled): b\n- error (error): https://github.com/o/r/commit/m")

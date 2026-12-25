@@ -11,11 +11,7 @@ from datetime import datetime
 
 from . import addons, computer, github, guard, room, store, t3, words
 
-POLL = int(os.environ.get("FACTORY_POLL", "60"))  # seconds between looks at a pull request
-TEST_LIMIT = 30 * 60  # seconds, not counting time spent paused
-ROUNDS = 3  # reviews in a row that find problems before the chat is told
-NOTHING_RAN = 10 * 60  # seconds after a merge with nothing started
-STILL_RUNNING = 2 * 60 * 60  # seconds after a merge before the task ends anyway
+POLL = int(os.environ["FACTORY_POLL"]) if "FACTORY_POLL" in os.environ else None  # instead of poll_seconds in the settings
 OVER = ("merged", "closed")
 
 
@@ -39,7 +35,11 @@ def run(task_id):
                 failures = 0
                 ask_chat(task, str(error), stopped=True)
             else:
-                time.sleep(POLL)
+                wait_to_look()
+
+
+def wait_to_look():
+    time.sleep(store.config()["poll_seconds"] if POLL is None else POLL)
 
 
 def finish_old(task):
@@ -159,7 +159,7 @@ def check(task, result):
     else:
         give_builder(task, words.problems(verdict["problems"]))
         rounds = rounds_since_question(task)
-        if rounds >= ROUNDS:
+        if rounds >= store.config()["review_rounds"]:
             ask_chat(task, words.still_problems(rounds, verdict["problems"]), stopped=True)
 
 
@@ -174,6 +174,7 @@ def run_tests(task, command):
         return text
     scope = tests_scope(task)
     with room.step(task) as step:
+        limit = store.config()["test_timeout_minutes"]
         process = subprocess.Popen(
             computer.in_scope(scope, ["bash", "-lc", command]), cwd=task["worktree"], text=True, errors="replace",
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -184,8 +185,8 @@ def run_tests(task, command):
             try:
                 output, _ = process.communicate(timeout=1)
             except subprocess.TimeoutExpired:
-                if step.ran() > TEST_LIMIT:
-                    ending = f"FAILED, stopped after {TEST_LIMIT // 60} minutes"
+                if step.ran() > limit * 60:
+                    ending = f"FAILED, stopped at the {limit}-minute limit"
                     computer.end_scope(scope)
         computer.end_scope(scope)  # what the tests left running
     ending = ending or ("passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}")
@@ -368,7 +369,7 @@ def follow(task):
         store.step(task["id"], "ready", "The pull request is ready to merge." + (f"\n\n{said}" if said else ""))
     state = "ready" if ready and key in seen else "following"
     store.update(task["id"], seen=json.dumps(seen), state=state)
-    time.sleep(POLL)
+    wait_to_look()
 
 
 def after_merge(task):
@@ -377,15 +378,16 @@ def after_merge(task):
     commit = pr["mergeCommit"]["oid"]
     checks = github.checks_on(task["pr"], commit)
     running = [c for c in checks if c["running"]]
-    age = time.time() - datetime.fromisoformat(pr["mergedAt"]).timestamp()
-    if (running and age < STILL_RUNNING) or (not checks and age < NOTHING_RAN):
-        return time.sleep(POLL)
+    minutes = (time.time() - datetime.fromisoformat(pr["mergedAt"]).timestamp()) / 60
+    config = store.config()
+    if (running and minutes < config["after_merge_max_minutes"]) or (not checks and minutes < config["after_merge_start_minutes"]):
+        return wait_to_look()
     if checks and not running:
-        time.sleep(POLL)  # one that starts when another ends takes a moment to appear
+        wait_to_look()  # one that starts when another ends takes a moment to appear
         if github.checks_on(task["pr"], commit) != checks:
             return
     failed = [c for c in checks if c["failed"]]
-    outcome = words.after_merge(task["pr"], checks, failed, running)
+    outcome = words.after_merge(task["pr"], checks, failed, running, config["after_merge_max_minutes"])
     tell_chat(task, outcome)
     store.step(task["id"], "after merge", outcome, passed=False if failed else None)
     store.update(task["id"], state="merged")

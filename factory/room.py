@@ -15,11 +15,6 @@ from contextlib import contextmanager
 
 from . import computer, store
 
-START = 0.25  # start or resume above this share of free memory
-PAUSE = 0.10  # pause below this one
-BUSY = 0.90  # start or resume below this share of processor time in use
-GAP = 10  # seconds after a start or resume before the next one, so that its use has begun to show
-
 lock = threading.RLock()
 steps = []
 last = 0.0  # when a step last started or resumed
@@ -56,25 +51,28 @@ def step(task):
 
 
 def look():
+    config = store.config()
+    start, pause_below, too_busy = (config[name] / 100 for name in ("start_free_memory_pct", "pause_free_memory_pct", "max_cpu_busy_pct"))
+    gap = config["step_gap_seconds"]
     with lock:
         free, busy = computer.free_memory(), computer.processors_busy()
-        short = f"{free:.0%} of memory is free, and it takes {START:.0%}" if free < START else ""
-        if busy >= BUSY:
-            short = f"the processors are {busy:.0%} busy, and it takes less than {BUSY:.0%}"
+        short = f"{free:.0%} of memory is free, and it takes {start:.0%}" if free < start else ""
+        if busy >= too_busy:
+            short = f"the processors are {busy:.0%} busy, and it takes less than {too_busy:.0%}"
 
         running, line = in_order()
         if running and running[0].paused:
             carry_on(running[0])
-        elif free < PAUSE:
+        elif free < pause_below:
             newest = (s for s in reversed(running[1:]) if s.scope and not s.paused)
             any(pause(s) for s in newest)  # stops at the first that pauses
-        elif line and not short and time.time() - last >= GAP:
+        elif line and not short and time.time() - last >= gap:
             carry_on(line[0])
 
         try:
             running, line = in_order()
             for ahead, s in enumerate(line):
-                tell(s, short or (f"there is room, and {ahead} ahead of it in line" if ahead else f"there is room, and steps start {GAP} seconds apart"))
+                tell(s, short or (f"there is room, and {ahead} ahead of it in line" if ahead else f"there is room, and steps start {gap} seconds apart"))
             for s in running:
                 if not s.paused:
                     tell(s, f"{free:.0%} of memory is free")

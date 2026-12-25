@@ -7,9 +7,33 @@ import secrets
 import sqlite3
 import tempfile
 import time
+from math import inf
 from pathlib import Path
 
 HOME = Path(os.environ.get("FACTORY_HOME") or Path.home() / ".local/share/factory")
+
+DEFAULTS = {  # the numbers in settings.json, for when it leaves one out
+    "review_rounds": 3,  # reviews in a row that find problems before the chat is told
+    "test_timeout_minutes": 30,  # not counting time spent paused
+    "poll_seconds": 60,  # between looks at a pull request
+    "after_merge_start_minutes": 10,  # after a merge with nothing started
+    "after_merge_max_minutes": 120,  # after a merge before the task ends anyway
+    "start_free_memory_pct": 25,  # start or resume a step with at least this much memory free
+    "pause_free_memory_pct": 10,  # pause test runs below this
+    "max_cpu_busy_pct": 90,  # start or resume a step below this
+    "step_gap_seconds": 10,  # after a start or resume before the next one, so that its use has begun to show
+}
+RANGES = {  # the lowest and highest each can be
+    "review_rounds": (1, inf),
+    "test_timeout_minutes": (1, inf),
+    "poll_seconds": (1, inf),
+    "after_merge_start_minutes": (0, inf),
+    "after_merge_max_minutes": (1, inf),
+    "start_free_memory_pct": (1, 99),
+    "pause_free_memory_pct": (0, 98),
+    "max_cpu_busy_pct": (1, 100),
+    "step_gap_seconds": (0, inf),
+}
 
 SCHEMA = """
 create table if not exists tasks (
@@ -50,9 +74,34 @@ def pages():
 
 
 def settings():
-    """The default models, as {"builder": provider:model, "reviewer": provider:model}. One that isn't set is left out."""
+    """What settings.json says: the default models, as provider:model under "builder" and "reviewer", and the numbers in DEFAULTS.
+
+    What isn't set is left out.
+    """
     file = HOME / "settings.json"
     return json.loads(file.read_text()) if file.exists() else {}
+
+
+def fits(name, value):
+    low, high = RANGES[name]
+    return type(value) is int and low <= value <= high
+
+
+def config():
+    """Every number in DEFAULTS, as settings.json has it now.
+
+    One that is missing or can't be used is its default. So are two that can't go together.
+    """
+    try:
+        saved = settings()
+    except ValueError:  # a slip while editing the file by hand must not stop the tasks
+        saved = {}
+    now = {name: saved[name] if name in saved and fits(name, saved[name]) else default for name, default in DEFAULTS.items()}
+    if now["pause_free_memory_pct"] >= now["start_free_memory_pct"]:
+        now.update({name: DEFAULTS[name] for name in ("pause_free_memory_pct", "start_free_memory_pct")})
+    if now["after_merge_max_minutes"] < now["after_merge_start_minutes"]:
+        now.update({name: DEFAULTS[name] for name in ("after_merge_max_minutes", "after_merge_start_minutes")})
+    return now
 
 
 def save_settings(new):
