@@ -1,0 +1,25 @@
+# What is saved every night, where, and for how many nights.
+
+keep = 14
+
+[[place]]
+folder = "~/backups/nights"
+
+# Add a second drive, or a lost computer takes the backups with it.
+# [[place]]
+# folder = "/mnt/second-drive/nights"
+# drive = "/mnt/second-drive"
+
+[[save]]
+name = "saved-chats"
+path = "~/fresh/data"
+
+[[save]]
+name = "factory"
+path = "~/.local/share/factory/factory.db"
+
+# Only these two: the rest of this folder holds sign-ins.
+[[save]]
+name = "t3-code"
+path = "~/.t3/userdata"
+only = ["statev2.sqlite", "attachments"]

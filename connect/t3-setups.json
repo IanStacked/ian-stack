@@ -1,0 +1,104 @@
+{
+  "fresh-claude-1": {
+    "driver": "claudeAgent",
+    "displayName": "Fresh - Claude 1",
+    "environment": [
+      {
+        "name": "GIT_CONFIG_COUNT",
+        "value": "1",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_KEY_0",
+        "value": "core.hooksPath",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_VALUE_0",
+        "value": "{home}/fresh/git-hooks",
+        "sensitive": false
+      }
+    ],
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/fresh.json --append-system-prompt-file {home}/.config/t3-setups/fresh.md"
+    }
+  },
+  "fresh-claude-2": {
+    "driver": "claudeAgent",
+    "displayName": "Fresh - Claude 2",
+    "environment": [
+      {
+        "name": "GIT_CONFIG_COUNT",
+        "value": "1",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_KEY_0",
+        "value": "core.hooksPath",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_VALUE_0",
+        "value": "{home}/fresh/git-hooks",
+        "sensitive": false
+      }
+    ],
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/fresh.json --append-system-prompt-file {home}/.config/t3-setups/fresh.md",
+      "homePath": "{home}/.claude-b"
+    }
+  },
+  "fresh-chatgpt": {
+    "driver": "codex",
+    "displayName": "Fresh - ChatGPT",
+    "environment": [
+      {
+        "name": "GIT_CONFIG_COUNT",
+        "value": "1",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_KEY_0",
+        "value": "core.hooksPath",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_VALUE_0",
+        "value": "{home}/fresh/git-hooks",
+        "sensitive": false
+      }
+    ],
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+      "binaryPath": "{home}/.config/t3-setups/fresh-codex"
+    }
+  },
+  "fresh-antigravity": {
+    "driver": "antigravity",
+    "displayName": "Fresh - Gemini",
+    "environment": [
+      {
+        "name": "GIT_CONFIG_COUNT",
+        "value": "1",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_KEY_0",
+        "value": "core.hooksPath",
+        "sensitive": false
+      },
+      {
+        "name": "GIT_CONFIG_VALUE_0",
+        "value": "{home}/fresh/git-hooks",
+        "sensitive": false
+      }
+    ],
+    "enabled": true,
+    "usageAccess": "allowed"
+  }
+}

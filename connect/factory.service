@@ -1,0 +1,12 @@
+[Unit]
+Description=The Factory (works on saved requests; Agent Trace on this computer only)
+
+[Service]
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/factory run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

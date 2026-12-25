@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Sets up Ian Stack on this computer. Running it again is safe, and after an edit here it puts the edit in use.
+
+  ./install          does every step, then checks
+  ./install --check  only checks
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+CODE = HOME / "dev/github.com/IanStacked"
+SETUPS = HOME / ".config/t3-setups"
+UNITS = HOME / ".config/systemd/user"
+FACTORY = HOME / ".local/share/factory"
+T3 = HOME / ".t3/userdata"
+GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"fresh-antigravity").hexdigest()  # how T3 Code names it
+BACKUPS = HOME / ".config/backups/list.toml"
+TOOLS = ["shared-memory", "factory", "backups", "agent-data"]
+NEEDED = ["git", "gh", "uv", "rsync", "crontab", "systemctl", "t3", "claude", "codex"]
+CHECK_IN = f"{HOME}/fresh/bin/shared-memory check-in || exit 1"
+CRON = f"* * * * * {HOME}/.local/bin/shared-memory --data {HOME}/fresh/data fill >/dev/null"
+
+
+def run(*command, **options):
+    return subprocess.run([str(c) for c in command], check=True, text=True, **options)
+
+
+def works(*command):
+    return subprocess.run([str(c) for c in command], capture_output=True).returncode == 0
+
+
+def check_in_hash():
+    """Codex runs a hook only when it is given this fingerprint of it."""
+    hook = {"async": False, "command": CHECK_IN, "timeout": 15, "type": "command"}
+    text = json.dumps({"event_name": "user_prompt_submit", "hooks": [hook]}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def filled(name):
+    text = (HERE / "connect" / name).read_text()
+    for key, value in {"home": HOME, "check_in": CHECK_IN, "check_in_hash": check_in_hash()}.items():
+        text = text.replace("{" + key + "}", str(value))
+    return text
+
+
+def pages():
+    own = [p.read_text().strip() for p in sorted((HERE / "pages").glob("*.md"))]
+    return "\n\n".join([*own, (CODE / "factory/factory/page.md").read_text().strip()]) + "\n"
+
+
+def written():
+    """Every file this makes, with what belongs in it."""
+    gemini_hook = {"check-in": {"PreInvocation": [{"type": "command", "command": CHECK_IN, "timeout": 15}]}}
+    return {
+        SETUPS / "fresh.md": pages(),
+        SETUPS / "fresh.json": filled("claude.json"),
+        SETUPS / "fresh-codex": filled("codex"),
+        GEMINI / "AGENTS.md": pages(),
+        GEMINI / "config/hooks.json": json.dumps(gemini_hook) + "\n",
+        HOME / "fresh/bin/shared-memory":
+            f'#!/bin/sh\nexport SHARED_MEMORY_DATA={HOME}/fresh/data\nexec {HOME}/.local/bin/shared-memory "$@"\n',
+        UNITS / "factory.service": filled("factory.service"),
+    }
+
+
+def links():
+    return {
+        # The Factory's push guard, for the chats too.
+        HOME / "fresh/git-hooks": FACTORY / "hooks",
+        # What the Factory gives its builders and reviewers.
+        **{FACTORY / "pages" / p.name: p for p in sorted((HERE / "pages").glob("[12]-*.md"))},
+    }
+
+
+def cron():
+    return subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+
+
+def fills(text):
+    return any("shared-memory" in line and " fill" in line for line in text.splitlines() if not line.startswith("#"))
+
+
+def setups():
+    """T3 Code's settings, and the Fresh setups that are missing from them or differ."""
+    settings = json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
+    there = settings.get("providerInstances", {})
+    return settings, {k: v for k, v in json.loads(filled("t3-setups.json")).items() if there.get(k) != v}
+
+
+def install():
+    if missing := [c for c in NEEDED if not shutil.which(c)]:
+        sys.exit(f"Install these first: {', '.join(missing)}. The README says how.")
+    if not works("gh", "auth", "status"):
+        sys.exit("Sign in to GitHub first: gh auth login")
+
+    CODE.mkdir(parents=True, exist_ok=True)
+    for tool in TOOLS:
+        if not (CODE / tool).exists():
+            run("gh", "repo", "clone", f"IanStacked/{tool}", CODE / tool)
+    for tool in ("shared-memory", "factory"):
+        if not (HOME / ".local/bin" / tool).exists():
+            run("uv", "tool", "install", CODE / tool)
+
+    for path, text in written().items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    for path in (SETUPS / "fresh-codex", HOME / "fresh/bin/shared-memory"):
+        path.chmod(0o755)
+    for path, target in links().items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink():
+            path.unlink()
+        if not path.exists():
+            path.symlink_to(target)
+
+    settings, missing = setups()
+    if missing:
+        T3.mkdir(parents=True, exist_ok=True)
+        if settings:
+            shutil.copy2(T3 / "settings.json", T3 / f"settings.json.before-ian-stack-{int(time.time())}")
+        settings.setdefault("providerInstances", {}).update(missing)
+        new = T3 / "settings.json.new"
+        new.write_text(json.dumps(settings, indent=2))
+        new.replace(T3 / "settings.json")
+
+    (HOME / "fresh/data").mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not fills(cron()):
+        run("crontab", "-", input=cron() + CRON + "\n")
+    run("systemctl", "--user", "daemon-reload")
+    run("systemctl", "--user", "enable", "--now", "factory.service", CODE / "agent-data/agent-data.service")
+    if not BACKUPS.exists():
+        BACKUPS.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(HERE / "connect/backups.toml", BACKUPS)
+    run(CODE / "backups/backups.py", "install")
+
+
+def check():
+    guard = HOME / "fresh/git-hooks/pre-push"
+    active = lambda unit: works("systemctl", "--user", "is-active", unit)
+    results = {
+        "The programs it needs are installed": all(shutil.which(c) for c in NEEDED),
+        "GitHub is signed in": works("gh", "auth", "status"),
+        "The four tools are here": all((CODE / t).exists() for t in TOOLS),
+        "Chats start with your pages and the check-in": all(p.exists() and p.read_text() == t for p, t in written().items()),
+        "The Factory's agents get your two pages": all(p.resolve() == t.resolve() for p, t in links().items() if p.name.endswith(".md")),
+        "The push guard is on in chats": os.access(guard, os.X_OK) and guard.resolve().is_relative_to(FACTORY),
+        "T3 Code has the Fresh setups": not setups()[1],
+        "Chats are saved every minute": fills(cron()),
+        "The Factory is running": active("factory.service"),
+        "The Factory can reach T3 Code": works(HOME / ".local/bin/factory", "models"),
+        "The data page is running": active("agent-data.service"),
+        "Backups run every night": active("backups.timer"),
+        "The last backup is good": works(CODE / "backups/backups.py", "status"),
+    }
+    for name, good in results.items():
+        print("ok     " if good else "NOT YET", name)
+    return all(results.values())
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit(__doc__)
+    if not sys.argv[1:]:
+        install()
+    sys.exit(0 if check() else 1)
