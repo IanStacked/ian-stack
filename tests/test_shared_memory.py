@@ -197,6 +197,22 @@ def test_a_left_out_profile_is_not_read(world):
     assert len(world.files()) == 1
 
 
+def test_a_t3_setup_is_left_out_by_its_id_and_one_that_shares_its_folder_is_not(world):
+    (world.tmp / "config/shared-memory").mkdir(parents=True)
+    (world.tmp / "config/shared-memory/leave-out").write_text("t3:bare\n")
+    for thread, setup, text in (("t-1", "bare", "test one"), ("t-2", "usual", "add rye"),
+                                ("t-3", "since removed", "add oats"), ("t-4", "usual", "add spelt")):
+        world.thread(thread)
+        world.item(thread, NOW, "user_message", profile=setup, text=text)
+    out = world.fill()
+    assert "add rye" in out and "add oats" in out and "test one" not in out and len(world.files()) == 3
+    world.item("t-4", NOW + 60, "user_message", profile="bare", text="test two")
+    world.item("t-4", NOW + 61, "user_message", profile="usual", text="test three")
+    assert world.fill() == out                      # once it has run on that setup, nothing more is added
+    told = check(world, "--chat", "me", "--folder", "/code/bakery")
+    assert "test" not in told
+
+
 def test_files_and_folder_are_readable_only_by_their_owner(world):
     world.folder.mkdir(parents=True, mode=0o755)
     world.person("aaaa1111", NOW, "hello")

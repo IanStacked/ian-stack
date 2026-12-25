@@ -61,6 +61,8 @@ Deleting a chat's file, or all of them, is enough: a chat whose file is gone is 
 
 `~/.config/shared-memory/leave-out` lists profiles that are never read, one folder a line, such as `~/.claude-work`. The check-in tells chats on them nothing. A T3 Code chat that ran on such a profile is left out too, and so, while anything is listed, is one that ran on a profile since removed from T3 Code. What was kept before a profile was listed stays until it is deleted.
 
+A line can also name one T3 Code setup by its id, such as `t3:codex`, which leaves out that setup and not others that share its sign-in. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. Once a chat has run on such a setup, nothing more is added from it.
+
 Files and folder are readable only by their owner. A chat holds whatever was typed in it, passwords included.
 
 ## A file

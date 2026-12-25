@@ -27,7 +27,9 @@ P = "orchestration_v2_projection_"
 
 class T3:
     def __init__(self, store, left_out=()):
-        self.store, self.left_out, self.places = Path(store), {str(f) for f in left_out}, [store]
+        self.store, self.places, named = Path(store), [store], {str(f) for f in left_out}
+        self.setups = {name.removeprefix("t3:") for name in named if name.startswith("t3:")}
+        self.left_out = {name for name in named if not name.startswith("t3:")}
         if self.left_out & {str(p) for p in [self.store.resolve(), *self.store.resolve().parents]}:
             self.places = []
 
@@ -58,8 +60,10 @@ class T3:
 
     def _left_out_threads(self, db):
         """The threads that ran, even once, on a profile the person leaves out."""
+        ran = db.execute(f"SELECT DISTINCT thread_id, provider_instance_id FROM {P}runs").fetchall()
+        left = {thread for thread, name in ran if name in self.setups}
         if not self.left_out:
-            return set()
+            return left
         try:
             profiles = json.loads((self.store.parent / "settings.json").read_text())["providerInstances"]
         except (OSError, ValueError, KeyError) as e:
@@ -71,8 +75,7 @@ class T3:
             if not home or not self.left_out & {str(p) for p in (home / "projects", home, *home.parents)}:
                 read.add(name)
         # A profile since removed from T3 Code may have been a left-out one, so it counts as one.
-        return {thread for thread, name in db.execute(f"SELECT thread_id, provider_instance_id FROM {P}runs")
-                if name not in read}
+        return left | {thread for thread, name in ran if name not in read}
 
     def thread(self, session):
         """The thread a model's own session belongs to, and whether a person wrote the last message in it.

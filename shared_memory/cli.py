@@ -20,12 +20,13 @@ def settings():
 
 
 def left_out():
-    """The folders this person's own list names, one a line."""
+    """What this person's own list names, one a line: folders, and T3 Code setups as `t3:<id>`."""
     try:
         lines = (settings() / "leave-out").read_text().splitlines()
     except FileNotFoundError:
         return []
-    return [Path(line.strip()).expanduser().resolve() for line in lines if line.strip() and line[0] != "#"]
+    named = [line.strip() for line in lines if line.strip() and line[0] != "#"]
+    return [name if name.startswith("t3:") else Path(name).expanduser().resolve() for name in named]
 
 
 def main(argv=None):
