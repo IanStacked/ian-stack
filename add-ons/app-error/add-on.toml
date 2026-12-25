@@ -1,0 +1,5 @@
+about = "Intake looks for errors that Ian's apps reported"
+needs = ["intake"]
+
+[links]
+"{home}/.config/intake/wakes/app-error" = "app-error"

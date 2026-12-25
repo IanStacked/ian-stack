@@ -1,0 +1,4 @@
+about = "The data page: what a merged change costs and how long it takes, on port 3791"
+
+repo = "agent-data"
+services = ["{code}/agent-data/agent-data.service"]

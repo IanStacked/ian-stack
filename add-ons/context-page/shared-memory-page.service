@@ -2,7 +2,7 @@
 Description=Context layer page (saved chats and the check-in's status, on this computer only)
 
 [Service]
-ExecStart={home}/.local/bin/shared-memory --data {home}/ian-stack/data page --port 3792 --pages {home}/dev/github.com/IanStacked/ian-stack/pages
+ExecStart={home}/.local/bin/shared-memory --data {home}/ian-stack/data page --port 3792 --pages {home}/ian-stack/pages
 Restart=on-failure
 RestartSec=5
 

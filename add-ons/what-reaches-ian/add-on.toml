@@ -1,0 +1,6 @@
+about = "What a message to Ian looks like. Only for chats: the Factory's agents don't write to him"
+
+page = "page.md"
+
+[links]
+"{home}/ian-stack/pages/3-what-reaches-ian.md" = "page.md"  # the context page shows it

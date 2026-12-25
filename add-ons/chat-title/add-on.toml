@@ -1,0 +1,5 @@
+about = "Shows a chat its own title with every message, so it keeps the tag at the start right"
+needs = ["context-layer"]
+
+[links]
+"{home}/.config/shared-memory/add-ons/chat-title" = "chat-title"

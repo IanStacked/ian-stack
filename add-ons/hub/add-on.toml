@@ -1,0 +1,4 @@
+about = "One private website with the Factory, Data and Context pages as tabs, on port 3793"
+
+services = ["ian-stack-hub.service"]
+restart = true

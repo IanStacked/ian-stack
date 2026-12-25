@@ -2,77 +2,15 @@
   "ian-stack-claude-1": {
     "driver": "claudeAgent",
     "displayName": "IS",
-    "environment": [
-      {
-        "name": "GIT_CONFIG_COUNT",
-        "value": "1",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_KEY_0",
-        "value": "core.hooksPath",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/ian-stack/git-hooks",
-        "sensitive": false
-      }
-    ],
     "enabled": true,
     "usageAccess": "allowed",
     "config": {
       "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md"
     }
   },
-  "ian-stack-claude-2": {
-    "driver": "claudeAgent",
-    "displayName": "IS",
-    "accentColor": "#2563eb",
-    "environment": [
-      {
-        "name": "GIT_CONFIG_COUNT",
-        "value": "1",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_KEY_0",
-        "value": "core.hooksPath",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/ian-stack/git-hooks",
-        "sensitive": false
-      }
-    ],
-    "enabled": true,
-    "usageAccess": "allowed",
-    "config": {
-      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md",
-      "homePath": "{home}/.claude-b"
-    }
-  },
   "ian-stack-chatgpt": {
     "driver": "codex",
     "displayName": "IS",
-    "environment": [
-      {
-        "name": "GIT_CONFIG_COUNT",
-        "value": "1",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_KEY_0",
-        "value": "core.hooksPath",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/ian-stack/git-hooks",
-        "sensitive": false
-      }
-    ],
     "enabled": true,
     "usageAccess": "allowed",
     "config": {
@@ -82,23 +20,6 @@
   "ian-stack-gemini": {
     "driver": "antigravity",
     "displayName": "IS",
-    "environment": [
-      {
-        "name": "GIT_CONFIG_COUNT",
-        "value": "1",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_KEY_0",
-        "value": "core.hooksPath",
-        "sensitive": false
-      },
-      {
-        "name": "GIT_CONFIG_VALUE_0",
-        "value": "{home}/ian-stack/git-hooks",
-        "sensitive": false
-      }
-    ],
     "enabled": true,
     "usageAccess": "allowed"
   }

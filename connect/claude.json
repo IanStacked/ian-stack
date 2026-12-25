@@ -1,30 +1,6 @@
 {
- "crossSessionInbound": "refuse",
- "cleanupPeriodDays": 3650,
  "claudeMdExcludes": [
-  "{home}/.claude/**",
-  "{home}/.claude-b/**"
+  "{home}/.claude/**"
  ],
- "permissions": {
-  "deny": [
-   "Bash(git push --force *)",
-   "Bash(git push -f *)",
-   "Bash(git push * --force*)",
-   "Bash(git push * -f)"
-  ]
- },
- "autoMemoryEnabled": false,
- "hooks": {
-  "UserPromptSubmit": [
-   {
-    "hooks": [
-     {
-      "type": "command",
-      "command": "{home}/ian-stack/bin/shared-memory check-in || exit 1",
-      "timeout": 15
-     }
-    ]
-   }
-  ]
- }
+ "autoMemoryEnabled": false
 }

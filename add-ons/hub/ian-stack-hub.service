@@ -2,7 +2,7 @@
 Description=Ian Stack hub (the Factory, Data and Context pages as tabs, on this computer only)
 
 [Service]
-ExecStart=/usr/bin/env python3 {home}/dev/github.com/IanStacked/ian-stack/hub.py --port 3793
+ExecStart=/usr/bin/env python3 {here}/hub.py --port 3793
 Restart=on-failure
 RestartSec=5
 

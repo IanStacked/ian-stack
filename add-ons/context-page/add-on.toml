@@ -1,0 +1,5 @@
+about = "The context page: the saved chats, the check-in's status and Ian's pages, on port 3792"
+needs = ["context-layer"]
+
+services = ["shared-memory-page.service"]
+restart = true
