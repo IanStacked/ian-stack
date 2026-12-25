@@ -1,7 +1,7 @@
 {
   "ian-stack-claude-1": {
     "driver": "claudeAgent",
-    "displayName": "Ian Stack - Claude 1",
+    "displayName": "IS",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
@@ -27,7 +27,8 @@
   },
   "ian-stack-claude-2": {
     "driver": "claudeAgent",
-    "displayName": "Ian Stack - Claude 2",
+    "displayName": "IS",
+    "accentColor": "#2563eb",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
@@ -54,7 +55,7 @@
   },
   "ian-stack-chatgpt": {
     "driver": "codex",
-    "displayName": "Ian Stack - ChatGPT",
+    "displayName": "IS",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",
@@ -80,7 +81,7 @@
   },
   "ian-stack-gemini": {
     "driver": "antigravity",
-    "displayName": "Ian Stack - Gemini",
+    "displayName": "IS",
     "environment": [
       {
         "name": "GIT_CONFIG_COUNT",

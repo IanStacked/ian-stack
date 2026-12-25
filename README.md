@@ -88,7 +88,7 @@ It needs Linux with systemd. An agent can do all of this except the sign-ins and
    ~/dev/github.com/IanStacked/ian-stack/install
    ```
 5. Run `loginctl enable-linger`, so everything keeps running when nobody is signed in.
-6. Open T3 Code, start a chat with **Ian Stack - Claude 1**, and ask it how Ian works. It should know.
+6. Open T3 Code, start a chat with Claude under **IS** (Ian Stack; the blue badge is the second account), and ask it how Ian works. It should know.
 
 `./install` ends with a list of checks, and `./install --check` shows it again. "The last backup is good" says NOT YET until the first night, or until `~/dev/github.com/IanStacked/backups/backups.py run`.
 
