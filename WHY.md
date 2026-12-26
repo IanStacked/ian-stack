@@ -51,10 +51,20 @@ With each message, the check-in tells a chat what you said in your other chats o
 
 ## Naked setups stay separate
 
-They are the plain models, with nothing from here. They let you see what a model does by itself, so you can tell whether an add-on helps. That only works if nothing leaks in either direction, so they get no pages and no check-in, and their chats aren't saved with the others.
+Naked is our name for the setups T3 Code already had: the plain models, with nothing from here. They let you see what a model does by itself, so you can tell whether an add-on helps. That only works if nothing leaks in either direction, so they get no pages and no check-in, and their chats aren't saved with the others.
 
 ## Four light tools and add-ons, not one big one
 
 The context layer, the Factory, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
 
 It stays small on purpose. A new tool has to be for something people keep running into, and that T3 Code or an add-on can't already do. What only you need goes in your own config.
+
+## Principles
+
+What makes something fit in this stack. How to work with agents is a page of its own: [working together](add-ons/working-together/page.md).
+
+1. **One job each.** Every piece is its own repo and works without the others.
+2. **Easy to make yours.** Each piece has one obvious place to add your own: a page, a number, a wake-up. In this repo that is an add-on.
+3. **Any model, any repo.** Nothing gets special handling for one of them.
+4. **One chat is home for a task.** It sees the work through to the end, together with the Factory.
+5. **An open chat means something.** What's finished gets out of the way.
