@@ -14,6 +14,8 @@ git = github.git
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "HOME", tmp_path / "the store")
+    for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):  # a chat's own guard, which would run too; git reads KEY_* and VALUE_* only with a count
+        monkeypatch.delenv(name, raising=False)
     for who in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{who}_NAME", "t")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.com")

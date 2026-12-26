@@ -3,17 +3,39 @@
 Each move reads the task's row, does one thing and saves the result, so a restart carries on from the row.
 """
 
+import contextlib
 import json
 import os
+import signal
 import subprocess
+import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
-from . import computer, github, guard, room, store, t3, words
+from . import github, guard, store, t3, words
 
-POLL = int(os.environ["FACTORY_POLL"]) if "FACTORY_POLL" in os.environ else None  # instead of poll_seconds in the settings
+POLL_SECONDS = int(os.environ.get("FACTORY_POLL") or 60)  # between looks at a pull request
+TEST_TIMEOUT_MINUTES = 30
+AFTER_MERGE_START_MINUTES = 10  # after a merge with nothing started
+AFTER_MERGE_MAX_MINUTES = 120  # after a merge before the task ends anyway
 OVER = ("merged", "closed")
+
+test_runs = set()
+test_runs_lock = threading.Lock()
+
+
+def work():
+    """Keep a thread going for every task that isn't over."""
+    running = {}
+    while True:
+        for task in store.tasks():
+            alive = task["id"] in running and running[task["id"]].is_alive()
+            if task["state"] not in OVER and not alive:
+                running[task["id"]] = threading.Thread(target=run, args=(task["id"],), daemon=True)
+                running[task["id"]].start()
+        time.sleep(2)
 
 
 def run(task_id):
@@ -43,20 +65,12 @@ def run(task_id):
         t3.settle(task["thread"])
 
 
-def poll_seconds():
-    return store.config()["poll_seconds"] if POLL is None else POLL
-
-
 def wait_to_look():
-    time.sleep(poll_seconds())
+    time.sleep(POLL_SECONDS)
 
 
 def finish_old(task):
-    """Nothing new starts on a task while a step from before a restart or an error is still at work.
-
-    Its tests are stopped, because their result can't be read any more. An agent finishes its turn.
-    """
-    computer.end_scope(tests_scope(task))
+    """Nothing new starts on a task while an agent from before a restart or an error is still at work on it."""
     turns = [s for s in store.steps(task["id"]) if s["kind"] in ("to builder", "from builder", "to reviewer", "from reviewer")]
     if not turns or turns[-1]["kind"].startswith("from"):
         return
@@ -97,10 +111,6 @@ def review_title(task):
     return f"Factory {task['id']}: review"
 
 
-def tests_scope(task):
-    return f"factory-tests-{task['id']}"
-
-
 def start(task):
     github.git(task["repo"], "fetch", "origin", task["base"])
     todo = words.build(task["request"], task["conversation"], branch_of(task), f"origin/{task['base']}")
@@ -132,16 +142,16 @@ def ask_builder(task):
         github.git(task["worktree"], "merge", "--ff-only", f"origin/{branch_of(task)}")
     if task["sent"] and thread:
         message = words.no_result(message)  # whole, because it may never have arrived
-    with room.step(task):
-        if not thread:
-            message = store.pages() + message
-        store.step(task["id"], "to builder", message, model=task["builder"], effort=task["builder_effort"])
-        store.update(task["id"], sent=1)
-        new = {"thread": thread} if thread else {
-            "model": task["builder"], "effort": task["builder_effort"], "title": title,
-            "base": f"origin/{task['base']}", "branch": branch_of(task),
-        }  # fmt: skip
-        thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
+    store.check_open(task["id"])
+    if not thread:
+        message = store.pages() + message
+    store.step(task["id"], "to builder", message, model=task["builder"], effort=task["builder_effort"])
+    store.update(task["id"], sent=1)
+    new = {"thread": thread} if thread else {
+        "model": task["builder"], "effort": task["builder_effort"], "title": title,
+        "base": f"origin/{task['base']}", "branch": branch_of(task),
+    }  # fmt: skip
+    thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
     if not task["worktree"]:
         store.update(task["id"], thread=thread, worktree=t3.folder(thread))
     store.step(task["id"], "from builder", result["text"], model=task["builder"], effort=task["builder_effort"], thread=thread, **result)
@@ -183,27 +193,46 @@ def run_tests(task, command):
         text = "The project has no tests."
         store.step(task["id"], "tests", text, command="", passed=None)
         return text
-    scope = tests_scope(task)
-    with room.step(task) as step:
-        limit = store.config()["test_timeout_minutes"]
-        process = subprocess.Popen(
-            computer.in_scope(scope, ["bash", "-lc", command]), cwd=task["worktree"], text=True, errors="replace",
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )  # fmt: skip
-        step.scope = scope
-        ending = ""
-        while process.returncode is None:
-            try:
-                output, _ = process.communicate(timeout=1)
-            except subprocess.TimeoutExpired:
-                if step.ran() > limit * 60:
-                    ending = f"FAILED, stopped at the {limit}-minute limit"
-                    computer.end_scope(scope)
-        computer.end_scope(scope)  # what the tests left running
+    store.check_open(task["id"])
+    ending = ""
+    with tempfile.TemporaryFile("w+", errors="replace") as file:
+        with test_runs_lock:
+            process = subprocess.Popen(
+                ["bash", "-lc", command], cwd=task["worktree"], start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT,
+            )  # fmt: skip
+            test_runs.add(process)
+        try:
+            until = time.monotonic() + TEST_TIMEOUT_MINUTES * 60
+            while process.returncode is None and not ending:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=1)
+                store.check_open(task["id"])
+                if process.returncode is None and time.monotonic() > until:
+                    ending = f"FAILED, stopped at the {TEST_TIMEOUT_MINUTES}-minute limit"
+        finally:
+            with test_runs_lock:
+                stop_group(process)  # also what the tests left running
+                test_runs.remove(process)
+        file.seek(0)
+        output = file.read()
     ending = ending or ("passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}")
     text = f"`{command}` {ending}\n\n{output[-20000:].strip()}"
     store.step(task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending)
     return text
+
+
+def stop_group(process):
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing left in it; a Mac says it the second way
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def stop_tests():
+    """For when the Factory stops, because nothing would read their result."""
+    test_runs_lock.acquire()  # and never released, so none starts and none cut short here is saved as failed
+    for process in test_runs:
+        stop_group(process)
 
 
 def tests_summary(task):
@@ -249,9 +278,9 @@ def review(task, tests):
             "model": task["reviewer"], "effort": task["reviewer_effort"], "title": review_title(task),
             "base": commit, "branch": branch,
         }  # fmt: skip
-    with room.step(task):
-        store.step(task["id"], "to reviewer", message, model=task["reviewer"], effort=task["reviewer_effort"], recheck=recheck)
-        thread, result = ask_agent(task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL, **new)
+    store.check_open(task["id"])
+    store.step(task["id"], "to reviewer", message, model=task["reviewer"], effort=task["reviewer_effort"], recheck=recheck)
+    thread, result = ask_agent(task, "reviewer", message, words.REVIEWER_RESULT, words.REVIEWER_NO_TOOL, **new)
     review_worktree = review_worktree if has_copy else t3.folder(thread)
     store.update(task["id"], review_thread=thread, review_worktree=review_worktree, reviewed_commit=commit)
     t3.settle(thread)
@@ -307,7 +336,7 @@ def wait_for_chat(task):
         return time.sleep(2)
     if github.look(task["pr"])["state"] != "OPEN":  # follow() records the ending
         return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="following")
-    for _ in range(max(1, poll_seconds() // 2)):  # until the next look, unless the chat decides first
+    for _ in range(max(1, POLL_SECONDS // 2)):  # until the next look, unless the chat decides first
         time.sleep(2)
         now = store.get(task["id"])
         if now["decision"] or now["state"] in OVER:
@@ -453,15 +482,14 @@ def after_merge(task):
     checks = github.checks_on(task["pr"], commit)
     running = [c for c in checks if c["running"]]
     minutes = (time.time() - datetime.fromisoformat(pr["mergedAt"]).timestamp()) / 60
-    config = store.config()
-    if (running and minutes < config["after_merge_max_minutes"]) or (not checks and minutes < config["after_merge_start_minutes"]):
+    if (running and minutes < AFTER_MERGE_MAX_MINUTES) or (not checks and minutes < AFTER_MERGE_START_MINUTES):
         return wait_to_look()
     if checks and not running:
         wait_to_look()  # one that starts when another ends takes a moment to appear
         if github.checks_on(task["pr"], commit) != checks:
             return
     failed = [c for c in checks if c["failed"]]
-    outcome = words.after_merge(task["pr"], checks, failed, running, config["after_merge_max_minutes"]) + left_behind(task, pr)
+    outcome = words.after_merge(task["pr"], checks, failed, running, AFTER_MERGE_MAX_MINUTES) + left_behind(task, pr)
     tell_chat(task, outcome)
     store.step(task["id"], "after merge", outcome, passed=False if failed else None)
     store.update(task["id"], state="merged")

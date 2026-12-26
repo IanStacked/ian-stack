@@ -23,13 +23,13 @@ A question from the builder goes to the chat that asked, and that task waits for
 
 `factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. An agent already at work finishes its turn, because the T3 Code command line can't interrupt one, and nothing is done with its result. The branch and an open pull request stay as they are.
 
-A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
+A test run is stopped after 30 minutes and counts as failed. When a test run ends for any reason, everything still in its process group is stopped too. A process that detached itself into its own session is not. A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
 
 Comments from people without access to the repo are saved but not sent to the chat, because on a public repo anybody can write one.
 
 ## Your own pages
 
-Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every builder and every reviewer, whichever model it is. They come whole, in order of file name, at the start of the agent's first message, with nothing added around them. The folder is read each time an agent starts, so an edited page counts from the next agent on, and Agent Trace shows what each one got.
+Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every builder and every reviewer, whichever model it is. They come whole, in order of file name, at the start of the agent's first message, with nothing added around them. The folder is read each time an agent starts, so an edited page counts from the next agent on, and `factory show <task>` prints what each one got.
 
 The Factory comes with no pages. Without any, agents get only the Factory's own messages.
 
@@ -50,30 +50,16 @@ The guard is for mistakes. `--no-verify` skips it, a main branch with a name oth
 
 Tools that install hooks, such as `pre-commit install`, can't do so from inside a guarded copy; hooks installed in the person's own checkout run in the copies too.
 
-## Room on the computer
-
-A builder's turn, a review and a test run are the steps that take real memory and processors.
-
-1. Before each step, the Factory checks for room. If there is none, the step waits. Steps start one at a time, ten seconds apart, with work underway going first.
-2. An agent that has started finishes its turn. The Factory never reaches inside one, so every model is treated the same.
-3. When memory gets low, nothing new starts, and the Factory's own test runs are paused, newest first. They resume when there is room. The oldest step always keeps running, so something always finishes.
-
-Room means more than 25% of memory free and processors less than 90% busy over the last second, whoever is using them. Low means less than 10% of memory free. The numbers are in the settings, and are guesses to tune on real runs. Agent Trace shows what is waiting or paused, and what for.
-
-The limit: agents already running can still use more memory than expected, and the Factory then only holds back new work and pauses its test runs. A paused test run keeps its memory until Linux moves it to swap, so pausing needs swap.
-
-After a restart, a task first stops its old test run and lets an agent that is still at work finish its turn. Only then does anything new start on it.
-
 ## Run it
 
-It needs Linux with systemd, Python 3.11, git, the GitHub command line signed in, and T3 Code running. It uses no other packages.
+It needs Linux or macOS, Python 3.11, git, the GitHub command line signed in, and T3 Code running. It uses no other packages. On Windows, run it inside WSL (Windows Subsystem for Linux).
 
 ```
 uv tool install .
 factory run
 ```
 
-`factory run` works on the tasks and shows Agent Trace at http://127.0.0.1:3790: every task, every step of it, and the pull requests that skipped the Factory. If it stops, running it again carries on from the last saved step.
+`factory run` works on the tasks until it is stopped. Stopping it also stops its test runs, while agents finish their turns. Running it again carries on from the last saved step, once an agent still at work on the task is done.
 
 ```
 factory models
@@ -87,25 +73,31 @@ factory show
 factory show <task>
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. Without the flags, a task uses the defaults in the settings. A default effort belongs to the default model: a task that names another model gets that one's built-in level, unless it names an effort too. Both are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
+The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. Without the flags, a task uses the defaults in `~/.local/share/factory/settings.json`:
 
-Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
+```json
+{
+  "builder": "claudeAgent:claude-opus-5-6",
+  "builder_effort": "high",
+  "reviewer": "codex:gpt-6.3-astra",
+  "reviewer_effort": "medium"
+}
+```
 
-## Settings
+A default effort belongs to the default model: a task that names another model gets that one's built-in level, unless it names an effort too.
 
-Every default is in one file, `~/.local/share/factory/settings.json`: the default builder and reviewer with their efforts, the limits for a task, and what counts as room on the computer. The numbers above are the built-in ones. Change them under Settings on Agent Trace, or in the file. A change counts from the next step or look, without a restart. A number that is missing or can't be used is its built-in default, listed in `store.py`. So are two that can't go together, such as pausing at more free memory than starting needs. `FACTORY_POLL`, if it is set, is used instead of `poll_seconds`.
+The builder and the reviewer are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
 
-Agent Trace works under a path such as `/factory/` too. The proxy has to remove that path and pass on the `Host` the browser sent, or saving is refused as coming from another site.
+`factory show` lists every task, and `factory show <task>` prints every step of one: the brief, what each agent was told and answered, the tests, the review, the decisions and the pull request. Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
 
 ## The code
 
 - `pipeline.py` is what happens to a task, one move at a time.
-- `room.py` is when a step may run, and `computer.py` is everything that knows about Linux. A Mac would need its own version of that file.
-- `store.py` is the record, a row per task and a row per step, and the settings.
+- `store.py` is the record, a row per task and a row per step, and reads the default models.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
 - `guard.py` puts the guard in place, and `guard.sh` is the guard.
 - `t3.py` is everything that knows about T3 Code. Another front end is another file like it.
-- `github.py` is git and GitHub, `page.py` Agent Trace.
+- `github.py` is git and GitHub.
 
 ## Test
 

@@ -207,9 +207,3 @@ def comments(url):
                 "trusted": c["author_association"] in TRUSTED or c["user"]["type"] == "Bot",
             })  # fmt: skip
     return sorted(found, key=lambda c: c["at"])
-
-
-def my_pull_requests():
-    """The newest pull requests this GitHub account opened, in any repo."""
-    fields = "url,title,state,createdAt,repository"
-    return json.loads(run("gh", "search", "prs", "--author", "@me", "--sort", "created", "--limit", "50", "--json", fields))
