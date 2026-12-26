@@ -698,6 +698,29 @@ def test_a_test_run_ends_with_everything_it_started(running, monkeypatch, last, 
     assert gone() and not pipeline.test_runs
 
 
+@pytest.mark.parametrize("last, limit", [("true", 1), ("exit 3", 1), ("sleep 60", 0.005)])
+def test_a_test_run_records_when_its_process_ran(running, monkeypatch, last, limit):
+    task, _ = running
+    monkeypatch.setattr(pipeline, "TEST_TIMEOUT_MINUTES", limit)
+    check_open = store.check_open
+
+    def slow_check(task_id):
+        time.sleep(0.5)
+        check_open(task_id)
+    monkeypatch.setattr(store, "check_open", slow_check)
+    before = time.time()
+    pipeline.run_tests(task, f"sleep 0.2; {last}")
+    step = store.steps(task["id"])[-1]
+    started, finished = step["data"]["started_at"], step["data"]["finished_at"]
+    assert started >= before + 0.5 and finished >= started + 0.2 and step["at"] >= finished + 0.5
+
+
+def test_no_test_run_has_no_times(running):
+    task, _ = running
+    pipeline.run_tests(task, "")
+    assert store.steps(task["id"])[-1]["data"] == {"command": "", "passed": None}
+
+
 def test_a_stop_ends_the_test_runs_and_does_not_call_them_failed(running, tmp_path):
     task, gone = running
     thread = threading.Thread(target=pipeline.run_tests, args=(task, "echo $$ > new; mv new group; sleep 60 & sleep 60"))
