@@ -21,8 +21,8 @@ The tools' repos are put next to it. If you were given a copy of the folders ins
 Before you install anything, tell them this in a few plain lines, and go on when they say yes:
 
 - **Chats are saved.** From now on, IS chats and Claude Code chats in a terminal are saved as text in `~/ian-stack/data`, on this computer, with whatever is typed in them, passwords too. Old chats are not copied in. What they say in one chat is shown to their IS chats on the same project, which can be with another company's model.
-- **Some things run by themselves.** Saving chats and Intake every minute, the Factory all the time, and backups every night.
-- **Their own setups stay as they are.** T3 Code keeps the plain Claude, ChatGPT and Gemini setups. The docs here call those Naked, and T3 Code chats on them aren't saved. The three new ones are called IS.
+- **Some things run by themselves.** Every minute, chats are saved, and Intake looks for trouble and opens a chat when it finds some. The Factory waits for changes they approve, and builds and reviews them. Backups run every night.
+- **Their own setups stay as they are.** T3 Code keeps the plain Claude, ChatGPT and Gemini setups. The docs here call those Naked, and T3 Code chats on them aren't saved. The three new ones are called IS. All three show up whichever they use, and they can ignore the others.
 - **Claude under IS doesn't use their personal Claude setup.** It leaves out what they set for all projects: their settings, with permission rules, hooks and plugins, their `CLAUDE.md` and rules, their skills, commands and subagents, their MCP servers, and Claude's own memory. What is in a project's own folder still counts, and so do connectors from their claude.ai account and settings their company manages.
 - **Chats are told how to work with them.** Show them [the page](add-ons/working-together/page.md), because every IS chat follows it. They can change it at any time.
 - **It can all be taken out again** with `~/code/ian-stack/install --remove`, run in a terminal or a Naked chat. That leaves their chats and other data, and lists where those are.
@@ -40,13 +40,13 @@ Then ask: **which do you use, Claude, ChatGPT or Gemini?** One is enough.
   export PATH="$HOME/.local/bin:$PATH"
   t3 up
   ```
-  **The person chooses** how other devices may reach it, which `t3 up` asks. Keep `~/.local/bin` on the PATH for good, in `~/.profile`, or `~/.zprofile` on a Mac.
+  **The person chooses** how other devices may reach it. `t3 up` offers T3 Connect (their signed-in devices, from anywhere) and Local network (any device on it, with a code). If they don't know, suggest neither, so only this computer can reach it. Then run `t3 service install` in place of `t3 up`, which wouldn't keep T3 Code running. They can still run `t3 up` later. Keep `~/.local/bin` on the PATH for good, in `~/.profile`, or `~/.zprofile` on a Mac.
 
 ## 4. Sign in
 
-**The person does this:** `gh auth login`, then `claude` or `codex login` for the ones they use. Gemini signs in inside T3 Code, under Settings → Providers, where it is called Antigravity.
+**The person does this:** `gh auth login`, then `claude auth login` for Claude and `codex login` for ChatGPT, whichever they use. Gemini signs in inside T3 Code, under Settings → Providers, where it is called Antigravity.
 
-Then set `git config --global user.name` and `user.email`, if they aren't set yet.
+If `git config --global user.name` or `user.email` isn't set yet, ask them which name and email to use, and set those. Never make one up.
 
 ## 5. Put it in place
 

@@ -12,7 +12,7 @@ What a chat knows from the start and what it hears along the way come from two p
 To add a page, put a folder in your own config:
 
 1. Write the page in `~/my-config/add-ons/how-i-work/page.md`.
-2. Beside it, make `add-on.toml`. The last two lines also give the page to the Factory's builder and reviewer. Leave them out if only chats should read it.
+2. Beside it, make `add-on.toml`. The last two lines also give the page to the Factory's builder and reviewer. Leave them out if only chats should read it. Those agents read their pages in the order of the file names, so the `2-` puts yours after `1-working-together.md`.
    ```toml
    about = "How I work"
    page = "page.md"
@@ -21,7 +21,7 @@ To add a page, put a folder in your own config:
    "{home}/.local/share/factory/pages/2-how-i-work.md" = "page.md"
    ```
 3. Add `how-i-work` to `~/my-config/add-ons.txt`, where you want it read, and take `working-together` off if yours replaces it.
-4. Run `./install`. New chats have it.
+4. Run `~/code/ian-stack/install`. New chats have it.
 
 To edit `working-together` instead, copy its folder from `add-ons/` here to `~/my-config/add-ons/` and change the copy.
 
@@ -38,11 +38,11 @@ Keep the config in a folder of its own, outside this repo. Then it can be a priv
 
 ```
 mkdir ~/my-config
-cp configs/starter/add-ons.txt ~/my-config/   # or start with an empty add-ons.txt
-./install ~/my-config
+cp ~/code/ian-stack/configs/starter/add-ons.txt ~/my-config/   # or start with an empty add-ons.txt
+~/code/ian-stack/install ~/my-config
 ```
 
-After that, `./install` on its own uses the same config again. If you move the folder, give `install` its new path once. Chats read their pages in the order of the list. `#` starts a comment.
+After that, `~/code/ian-stack/install` on its own uses the same config again. Run it after every change in your config. If you move the folder, give `install` its new path once. Chats read their pages in the order of the list. `#` starts a comment.
 
 ```
 my-config/
@@ -60,11 +60,13 @@ Give it a short `README.md` that says it is built on [Ian Stack](https://github.
 
 ## Turn something off, or take it all out
 
-To turn something off, delete its line and run `./install`. That takes away what the add-on put in place and nothing else. What belongs to you stays: files install didn't make, everything a tool saved (chats, the Factory's record, backups, sign-ins), the backup list, the list of setups to leave out, the Factory's settings, and each tool's folder of code. If another add-on on the list needs the one you deleted, install says which and changes nothing.
+To turn something off, delete its line and run `~/code/ian-stack/install`. That takes away what the add-on put in place and nothing else. What belongs to you stays: files install didn't make, everything a tool saved (chats, the Factory's record, backups, sign-ins), the backup list, the list of setups to leave out, the Factory's settings, and each tool's folder of code. If another add-on on the list needs the one you deleted, install says which and changes nothing.
 
 If you turn off the Factory or the context layer and keep Backups, also remove the matching `[[save]]` block (`factory` or `saved-chats`) from `~/.config/backups/list.toml`, or every night fails on what isn't there.
 
-`./install --remove` takes out everything, the base and the three IS setups too. Run it from a terminal or a Naked chat, because IS chats stop working. It needs no config, and ends with a list of what is still there and where. That is yours, and it never deletes it.
+`~/code/ian-stack/install --remove` takes out everything, the base and the three IS setups too. Run it from a terminal or a Naked chat, because IS chats stop working. It needs no config, and ends with a list of what is still there and where. That is yours, and it never deletes it.
+
+Setup also did two things outside of `install`. If nothing else needs them, undo them with `loginctl disable-linger` on Linux, and by deleting the `~/.local/bin` line from `~/.profile`, or `~/.zprofile` on a Mac. T3 Code needs both to keep running in the background and to be found as `t3`.
 
 ## Update
 
@@ -81,7 +83,7 @@ A running Factory keeps running with its old code. Restart it with `systemctl --
 
 ## Make an add-on
 
-A folder in your config's `add-ons/` with an `add-on.toml`. Add its name to your list and run `./install`. The smallest is [a page](#your-own-pages).
+A folder in your config's `add-ons/` with an `add-on.toml`. Add its name to your list and run `~/code/ian-stack/install`. The smallest is [a page](#your-own-pages).
 
 A script that runs with each message is one link, to where the context layer looks for them. Make the script executable:
 
@@ -138,7 +140,7 @@ Everything an `add-on.toml` can say, all of it optional:
 - **One job per add-on.** Then you can turn any behavior off by deleting one line.
 - **Look before you build.** Check what [T3 Code](https://t3.codes) and the tools here already do before you make a new service. Often a T3 Code feature, a small Intake check or a short page is enough.
 - **Keep pages short and general.** Every chat reads them, on every project. What is only about one project goes in that project's repo.
-- **Delete what you stop using.** Take it off the list, run `./install`, and then delete its folder if it is in your config.
+- **Delete what you stop using.** Take it off the list, run `~/code/ian-stack/install`, and then delete its folder if it is in your config.
 
 ## How install works
 

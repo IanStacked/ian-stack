@@ -30,7 +30,7 @@ It tells you what gets saved and what changes before it installs anything. One c
 
 **Naked** is our name for the plain setups T3 Code already had, the ones you use today. They stay as they are, for seeing how a model behaves on its own. Their T3 Code chats get none of the above, and aren't saved or passed on to other chats. They are still in T3 Code's own history and its backup. The Factory runs its agents on them and adds what each one needs.
 
-Everything can be read without a website: saved chats are text files in `~/ian-stack/data/chats`, and `factory show`, `intake.py show` and `backups.py status` print the rest.
+Everything can be read without a website: saved chats are text files in `~/ian-stack/data/chats`, and `factory show`, `~/code/intake/intake.py show` and `~/code/backups/backups.py status` print the rest.
 
 ## The pieces
 
