@@ -628,7 +628,7 @@ class Install(BackupTest):
 
         def status():
             wrong, text = self.command("status", "linux")
-            self.assertEqual("tonight at 03:00" in text, not wrong)
+            self.assertEqual("first backup runs at 03:00" in text, not wrong)
             return "PROBLEM" if wrong else "good"
 
         self.assertEqual(status(), "PROBLEM")  # not installed, so no night is coming

@@ -360,7 +360,7 @@ def place_state(place, last_run, now, waiting):
             facts.append(f"last good night: {night_time(nights[-1]):%Y-%m-%d %H:%M}")
             facts.append(f"nights kept: {len(nights)}, taking {int(size) / 1024:.1f} MB together")
         if not nights and not last_run and waiting:
-            facts.append("nothing is saved yet; the first backup comes tonight at 03:00")
+            facts.append("nothing is saved yet; the first backup runs at 03:00")
         elif not nights:
             problems.append("no good night yet")
         elif now - night_time(nights[-1]) > LATE:
