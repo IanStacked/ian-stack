@@ -144,24 +144,25 @@ def missing_code(add_ons):
     return [name for name, folder in code_needed(add_ons).items() if not folder.exists()]
 
 
-def service_file(name, command, description="", env={}, restart=False):
+def service_file(name, command, description="", env=None, restart=False):
     """(file name, text) of a service that starts by itself, and again when it fails, for this computer's system."""
     if MAC:
         label, log = f"com.ianstacked.{name}", str(HOME / f"Library/Logs/com.ianstacked.{name}.log")
-        says = {"Label": label, "ProgramArguments": command, "EnvironmentVariables": env, "WorkingDirectory": str(HOME),
+        says = {"Label": label, "ProgramArguments": command, "EnvironmentVariables": env or {}, "WorkingDirectory": str(HOME),
                 "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "StandardOutPath": log, "StandardErrorPath": log}  # fmt: skip
         return f"{label}.plist", plistlib.dumps(says).decode()
     quoted = lambda text: '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
     return f"{name}.service", "\n".join([
         "[Unit]", f"Description={(description or name).replace('%', '%%')}", "",
-        "[Service]", *(f"Environment={quoted(f'{key}={value}')}" for key, value in env.items()), "WorkingDirectory=%h",
+        "[Service]", *(f"Environment={quoted(f'{key}={value}')}" for key, value in (env or {}).items()), "WorkingDirectory=%h",
         f"ExecStart={' '.join(quoted(word).replace('$', '$$') for word in command)}", "Restart=on-failure", "RestartSec=5", "",
         "[Install]", "WantedBy=default.target", "",
     ])  # fmt: skip
 
 
-def t3_part(folder, version="", theme="", settings={}):
+def t3_part(folder, version="", theme="", settings=None):
     """(version, settings, files) of an add-on's [t3]."""
+    settings = settings or {}
     if version and version not in CHANNELS and not re.fullmatch(r"\d+\.\d+\.\d+(-[\w.-]+)?", version):
         raise ValueError(f"T3 Code's version is a number such as 0.1.18, or one of {', '.join(CHANNELS)}, and not {version}")
     if own := {"providerInstances", THEME, f"{THEME}SetAt"} & settings.keys():
@@ -604,8 +605,9 @@ def check(add_ons):
     return not any(results.values())
 
 
-def in_record(record, whole={}):
+def in_record(record, whole=None):
     """What install put in place and that isn't part of `whole`."""
+    whole = whole or {}
     return [
         thing if isinstance(thing, str) else shlex.join(thing)
         for kind in ("files", "links", "setups", "settings", "services", "tools", "cron", "uninstall")

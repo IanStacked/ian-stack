@@ -65,9 +65,9 @@ def read_list(file):
     try:
         data = tomllib.loads(file.read_text())
     except FileNotFoundError:
-        raise Problem(f"There is no list at {file}. Copy list.example.toml there and edit it.")
+        raise Problem(f"There is no list at {file}. Copy list.example.toml there and edit it.") from None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
-        raise Problem(f"{file}: {error}")
+        raise Problem(f"{file}: {error}") from None
 
     def check_keys(table, needed, optional, where):
         check(isinstance(table, dict), f"{where} must be written as [[{where}]]")
@@ -255,7 +255,7 @@ def only_one_run(folder):
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Problem("another run is working here now")
+            raise Problem("another run is working here now") from None
         yield
     finally:
         os.close(handle)
@@ -430,7 +430,7 @@ def restore(data, target, wanted_night, name):
     try:
         rsync(night / name if name else f"{night}/", f"{partial}/")
     except Problem as problem:
-        raise Problem(f"The restore did not finish. What it copied is in {partial}: {problem}")
+        raise Problem(f"The restore did not finish. What it copied is in {partial}: {problem}") from None
     os.sync()  # the files must be on the disk before the name says they are
     partial.rename(target)
     print(f"Restored {night}{'/' + name if name else ''} to {target}")

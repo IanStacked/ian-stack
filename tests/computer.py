@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 STAND_INS = ("crontab", "uv", "gh", "git", "rsync", "t3")  # no claude or codex: nobody has to have both
-REAL = ("cat", "sh", "bash", "env", "basename", "mkdir", "rm", "test", "cp", "mv", "chmod", "id", "uname", "dirname", "ln")  # nothing else is on the PATH
+REAL = ("cat", "sh", "bash", "env", "basename", "mkdir", "rm", "test", "cp", "mv", "chmod", "id", "uname", "dirname", "ln", "du")  # nothing else is on the PATH
 
 
 class Computer:
@@ -63,11 +63,11 @@ class Computer:
         who = {f"GIT_{role}_{what}": "made@up" for role in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
         self.env |= who | {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{there}/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/IanStacked/"}
 
-        def commit(repo, files={}, tree=None):
+        def commit(repo, files=None, tree=None):
             folder = there / f"{repo}.git"
             if tree:
                 shutil.copytree(tree, folder)
-            for place, text in files.items():
+            for place, text in (files or {}).items():
                 (folder / place).parent.mkdir(parents=True, exist_ok=True)
                 (folder / place).write_text(text)
             for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "one"]):

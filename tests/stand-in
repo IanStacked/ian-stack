@@ -2,7 +2,7 @@
 """Stands in for the programs install runs, so a test never reaches the real computer. Its name says which one it is.
 
 What they do is kept in $STATE: `calls` has every command, `active` a file for each running service, `crontab` the crontab,
-`t3-version` the version of T3 Code.
+`t3-version` the version of T3 Code, `t3-heard` what its chats were told.
 """
 
 import json
@@ -102,6 +102,9 @@ def t3(do, *args):
                 sys.exit(f"No theme named {args[1]}")
             says |= {"defaultTheme": args[1], "defaultThemeSetAt": "now"}
         settings.write_text(json.dumps(says))
+    elif do == "thread":
+        with open(STATE / "t3-heard", "a") as heard:
+            heard.write(sys.stdin.read())
 
 
 programs = {"systemctl": systemctl, "launchctl": launchctl, "crontab": crontab, "uv": uv, "git": git, "gh": gh, "t3": t3}
