@@ -215,6 +215,8 @@ def run_tests(task, command):
         finally:
             with test_runs_lock:
                 stop_group(process)  # also what the tests left running
+                if ending:  # it ran until stopped here
+                    finished_at = time.time()
                 test_runs.remove(process)
         file.seek(0)
         output = file.read()
