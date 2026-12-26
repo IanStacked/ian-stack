@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""A wake: the nightly backups (github.com/IanStacked/backups) are late or failed."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+# Where your copy is: what BACKUPS_BIN says, else next to the intake folder this file is in, else in ~/code.
+BESIDE = Path(__file__).resolve().parents[3] / "backups/backups.py"
+BACKUPS = Path(os.environ.get("BACKUPS_BIN") or (BESIDE if BESIDE.exists() else "~/code/backups/backups.py"))
+BACKUPS = BACKUPS.expanduser().resolve()
+
+status = subprocess.run([BACKUPS, "status"], capture_output=True, text=True)
+if status.returncode not in (0, 1):  # 1 is how it says that something is wrong
+    sys.exit(status.stderr)
+problem = {
+    "id": "backups",
+    "project": str(BACKUPS.parent),
+    "title": "The backups need a look",
+    "text": status.stdout + status.stderr,
+}
+print(json.dumps([problem] if status.returncode else []))
