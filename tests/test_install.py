@@ -3,6 +3,7 @@
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -520,6 +521,254 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(there.is_symlink())
         self.assertTrue((folder / "skill").is_dir())
 
+    # T3 Code itself
+
+    def t3(self, says):
+        """An add-on `mine` that says this in its [t3], as the only one on the list."""
+        folder = self.computer.repo / "add-ons/mine"
+        folder.mkdir(exist_ok=True)
+        (folder / "add-on.toml").write_text(f"[t3]\n{says}")
+        (folder / "night.json").write_text('{"name": "Night"}')
+        self.computer.config("mine", "mine")
+
+    def t3_says(self):
+        says = json.loads(self.computer.settings.read_text())
+        return {name: value for name, value in says.items() if name not in ("providerInstances", "defaultThemeSetAt")}
+
+    def t3_calls(self, do):
+        return [call for call in self.computer.calls() if call.startswith(f"t3 {do}")]
+
+    def test_t3_settings_and_the_theme_are_set_and_what_was_there_comes_back(self):
+        own = self.computer.put(".t3/userdata/themes/night.json", "their own")
+        before = {"mine": None, "idle": {"minutes": 5}, "defaultTheme": "ember"}
+        self.computer.put(".t3/userdata/settings.json", json.dumps(before))
+        self.t3('theme = "night.json"\n[t3.settings]\nautoSettle = true\nidle = {minutes = 30, on = true}')
+        self.works(self.computer.install("mine"))
+        after = {**before, "idle": {"minutes": 30, "on": True}, "autoSettle": True, "defaultTheme": "ian-stack-night"}
+        self.assertEqual(self.t3_says(), after)
+        self.assertEqual(json.loads(self.computer.text(".t3/userdata/themes/ian-stack-night.json")), {"name": "Night"})
+        self.works(self.computer.install())
+        self.assertEqual(self.t3_calls("theme"), ["t3 theme set ian-stack-night"])  # setting it again would switch every open window
+        self.computer.config("mine")
+        self.works(self.computer.install())
+        self.assertEqual(self.t3_says(), before)
+        self.assertEqual([(file, file.read_text()) for file in own.parent.iterdir()], [(own, "their own")])
+
+    def test_when_t3_refuses_a_theme_or_a_version_the_rest_is_put_in_place(self):
+        """An unknown theme, and a preview without a terminal, which the real one refuses too."""
+        self.t3('version = "preview"\ntheme = "nope"\n[t3.settings]\nsame = 1')
+        self.computer.config("mine", "mine", "factory", "context-layer")
+        done = self.computer.install("mine")
+        self.assertEqual(done.returncode, 1)
+        for line in ("defaultTheme in T3 Code's settings isn't up to date", "T3 Code is 0.1.0, and not preview", "ok      factory", "ok      context-layer"):
+            self.assertIn(line, done.stdout)
+        self.assertIn("No theme named nope", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual(self.t3_says(), {"same": 1})
+        self.t3('version = "stable"\ntheme = "ember"\n[t3.settings]\nsame = 1')
+        self.works(self.computer.install())
+        self.computer.config("mine")
+        self.works(self.computer.install())
+        self.assertEqual(self.t3_says(), {})
+
+    def test_removing_clears_a_theme_and_keeps_a_setting_the_person_changed(self):
+        self.t3('theme = "ember"\n[t3.settings]\nchanged = 1\nsame = 1')
+        self.works(self.computer.install("mine"))
+        settings = json.loads(self.computer.settings.read_text())
+        self.computer.settings.write_text(json.dumps({**settings, "changed": 2}))
+        done = self.computer.install("--check")
+        self.assertIn("- changed in T3 Code's settings isn't up to date", done.stdout)
+        self.assertNotIn("- same in", done.stdout)
+        self.works(self.computer.install("--remove"))
+        self.assertEqual(self.t3_says(), {"changed": 2})
+        self.assertEqual(self.t3_calls("theme")[-1], "t3 theme clear")
+
+    def test_a_setting_that_t3_leaves_out_because_it_is_the_default_is_fine(self):
+        self.t3("[t3.settings]\nidle = {minutes = 30, on = true}\nautoSettle = true")
+        self.assertIn("NOT YET mine", self.computer.install("mine", "--check").stdout)  # it was never set
+        self.works(self.computer.install("mine"))
+        settings = json.loads(self.computer.settings.read_text())
+        del settings["autoSettle"], settings["idle"]["on"]
+        self.computer.settings.write_text(json.dumps(settings))
+        self.works(self.computer.install("--check"))
+
+    def test_t3_gets_the_version_that_is_asked_for_and_only_then(self):
+        nightly = "0.2.1-nightly.20261226.1"
+        for wanted, have, call in (
+            ("0.1.0", "0.1.0", None),
+            ("0.0.9", "0.1.0", "t3 update 0.0.9 --allow-downgrade"),
+            ("stable", "0.1.0", None),
+            ("nightly", "0.1.0", "t3 update --channel nightly --allow-downgrade"),
+            ("stable", nightly, "t3 update --channel stable --allow-downgrade"),
+        ):
+            with self.subTest(wanted=wanted, have=have):
+                self.computer = self.new()
+                (self.computer.state / "t3-version").write_text(have)
+                self.t3(f'version = "{wanted}"')
+                checked = self.computer.install("mine", "--check").stdout
+                self.assertEqual(f"T3 Code is {have}, and not {wanted}" in checked, bool(call), checked)
+                self.works(self.computer.install("mine"))
+                self.assertEqual(self.t3_calls("update"), [call] if call else [])
+
+    def test_a_t3_that_still_runs_its_old_version_is_said(self):
+        self.t3('version = "0.2.0"')
+        self.computer.put(".t3/userdata/server-runtime.json", json.dumps({"pid": os.getpid(), "serverVersion": "0.1.0"}))
+        self.assertIn("T3 Code still runs 0.1.0. Restart it", self.computer.install("mine").stdout)
+        self.computer.put(".t3/userdata/server-runtime.json", json.dumps({"pid": os.getpid(), "serverVersion": "0.2.0"}))
+        self.works(self.computer.install("--check"))
+
+    def test_t3_cannot_ask_to_restart_from_inside_a_chat(self):
+        t3 = self.computer.programs / "t3"
+        stand_in = os.readlink(t3)
+        t3.unlink()
+        (self.computer.programs / "real").mkdir()
+        (self.computer.programs / "real/t3").symlink_to(stand_in)
+        t3.write_text(f'#!/bin/sh\n[ "$1" = update ] && cat > "$STATE/heard"\nexec {self.computer.programs}/real/t3 "$@"\n')
+        t3.chmod(0o755)
+        for chat, heard in ({"T3CODE_THREAD_ID": "one"}, ""), ({}, "yes"):
+            (self.computer.state / "t3-version").write_text("0.1.0")
+            self.t3('version = "0.2.0"')
+            done = subprocess.run([self.computer.repo / "install", "mine"], env={**self.computer.env, **chat}, cwd=self.computer.home,
+                                  capture_output=True, text=True, input="yes")  # fmt: skip
+            self.works(done)
+            self.assertEqual((self.computer.state / "heard").read_text(), heard)
+
+    # Updating
+
+    def with_repos(self):
+        """Ian Stack, a private config and a tool of its own, each cloned from what stands in for GitHub."""
+        commit = self.computer.github()
+        self.computer.config("empty")
+        commit("ian-stack", tree=self.computer.repo)
+        commit("another", {"code": "1"})
+        commit("my-config", {"add-ons.txt": "factory\nanother\n", "add-ons/another/add-on.toml": 'tool = "another"'})
+        shutil.rmtree(self.computer.repo)
+        for repo in ("ian-stack", "my-config"):
+            subprocess.run(["git", "clone", "-q", f"https://github.com/IanStacked/{repo}.git", self.computer.repo.parent / repo],
+                           env=self.computer.env, check=True)  # fmt: skip
+        self.works(self.computer.install("code/my-config"))
+        return commit
+
+    def test_update_gets_the_newest_of_every_repo_and_restarts_what_runs(self):
+        commit = self.with_repos()
+        program = self.computer.repo / "install"
+        commit("ian-stack", {"install": program.read_text().replace('"""Puts', 'print("the new one")\n"""Puts', 1)})
+        commit("another", {"code": "2"})
+        commit("my-config", {"add-ons/hello/add-on.toml": 'page = "page.md"', "add-ons/hello/page.md": "Hello.",
+                             "add-ons.txt": "factory\nanother\nhello\n"})  # fmt: skip
+        before = len(self.computer.calls())
+        done = self.computer.install("--update")
+        self.works(done)
+        self.assertIn("the new one", done.stdout)
+        self.assertRegex(done.stdout, "code/another: 1 new commit\n")
+        self.assertEqual(self.computer.text("code/another/code"), "2")
+        self.assertIn("Hello.", self.computer.text(".config/t3-setups/ian-stack.md"))
+        calls = self.computer.calls()[before:]
+        self.assertIn("systemctl --user restart factory.service", calls)
+        self.assertIn(f"uv tool install --reinstall {self.computer.repo.parent}/another", calls)
+
+    def test_an_update_that_cannot_be_done_changes_nothing(self):
+        commit = self.with_repos()
+        commit("ian-stack", {"new": "1"})
+        commit("another", {"code": "2", "extra": "theirs"})
+        another = self.computer.repo.parent / "another"
+        git = lambda *args: subprocess.run(["git", "-C", another, *args], env=self.computer.env, check=True)
+        before, calls = self.computer.everything(), self.changing()
+        for change, why in (
+            (lambda: (another / "extra").write_text("mine"), "'extra' would be overwritten"),
+            (lambda: (another / "extra").unlink() or (another / "code").write_text("mine"), f"{another} has changes that aren't committed."),
+            (lambda: git("commit", "-qam", "mine"), f"{another} and its remote each have commits"),
+            (lambda: git("checkout", "-q", "--detach"), f"{another} can't be updated"),
+        ):
+            change()
+            done = self.computer.install("--update")
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(why, done.stderr)
+            self.assertFalse((self.computer.repo / "new").exists())
+            self.assertEqual((self.computer.everything(), self.changing()), (before, calls))
+
+    def test_an_update_moves_t3_to_the_newest_of_its_channel(self):
+        commit = self.with_repos()
+        commit("my-config", {"add-ons.txt": "t3\n", "add-ons/t3/add-on.toml": '[t3]\nversion = "stable"'})
+        self.works(self.computer.install("--update"))
+        self.assertEqual((self.computer.state / "t3-version").read_text(), "0.2.0")
+
+    def test_an_update_pulls_a_config_in_a_folder_of_its_repo(self):
+        commit = self.with_repos()
+        commit("dots", {"stack/add-ons.txt": "chat-title\ncontext-layer\n"})
+        dots = self.computer.home / "dots"
+        subprocess.run(["git", "clone", "-q", "https://github.com/IanStacked/dots.git", dots], env=self.computer.env, check=True)
+        self.works(self.computer.install("dots/stack"))
+        commit("dots", {"stack/add-ons.txt": "working-together\n"})
+        self.assertIn(f"{dots}: 1 new commit\n", self.computer.install("--update").stdout)
+        self.assertIn("working-together:", self.computer.install("--check").stdout)
+
+    # A computer with nothing on it
+
+    def bootstrap(self, *args):
+        return subprocess.run(["sh", "-s", "--", *args], env=self.computer.env, cwd=self.computer.home, capture_output=True,
+                              text=True, input=(REPO / "bootstrap.sh").read_text())  # fmt: skip
+
+    def nothing_yet(self):
+        """No t3, no uv and no repos, but what gives them."""
+        commit = self.computer.github()
+        commit("ian-stack", tree=self.computer.repo)
+        shutil.rmtree(self.computer.repo)
+        for program in ("t3", "uv"):
+            (self.computer.programs / program).unlink()
+        curl = self.computer.programs / "curl"
+        stand_in = self.computer.programs.parent / "stand-in"
+        stand_in.symlink_to(REPO / "tests/stand-in")
+        curl.write_text(f"""#!/bin/sh
+echo "curl $*" >> "$STATE/calls"
+case "$2" in *t3.codes*) name=t3 ;; *) name=uv ;; esac
+echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
+""")
+        curl.chmod(0o755)
+        gh = self.computer.programs / "gh"
+        gh.unlink()
+        gh.write_text('#!/bin/sh\n[ "$1" = auth ] && [ ! -e "$STATE/signed-out" ] || [ "$1" = repo ] && '
+                      '{ [ "$1" = auth ] || exec git clone "https://github.com/$3.git" "$4"; }\n')  # fmt: skip
+        gh.chmod(0o755)
+        return commit
+
+    def test_one_command_on_a_new_computer(self):
+        self.nothing_yet()
+        done = self.bootstrap()
+        self.works(done)
+        self.assertEqual(self.computer.text("my-config/add-ons.txt"), (REPO / "configs/starter/add-ons.txt").read_text())
+        self.assertIn("ian-stack-claude-1", self.computer.setups())
+        self.assertIn("gh auth login", done.stdout)
+        self.computer.put("my-config/add-ons.txt", "working-together\n")
+        self.works(self.bootstrap())  # again: what is the person's stays, and nothing is installed twice
+        self.assertEqual(self.computer.text("my-config/add-ons.txt"), "working-together\n")
+        self.assertEqual(len([call for call in self.computer.calls() if call.startswith("curl")]), 2)
+
+    def test_one_command_with_a_config_of_your_own(self):
+        commit = self.nothing_yet()
+        commit("my-config", {"add-ons.txt": "another\n", "add-ons/another/add-on.toml": 'tool = "another"\n[t3]\nversion = "nightly"'})
+        commit("another", {"code": "1"})
+        (self.computer.state / "signed-out").touch()
+        self.assertIn("gh auth login", self.bootstrap("IanStacked/my-config").stderr)
+        self.assertEqual(self.computer.calls(), [])
+        (self.computer.state / "signed-out").unlink()
+        self.works(self.bootstrap("IanStacked/my-config"))
+        self.assertEqual({folder.name for folder in self.computer.repo.parent.iterdir()}, {"ian-stack", "my-config", "another"})
+        self.assertIn("nightly", (self.computer.state / "t3-version").read_text())
+
+    def test_one_command_says_what_is_missing_before_it_changes_anything(self):
+        self.nothing_yet()
+        for program in ("git", "rsync", "gh"):
+            (self.computer.programs / program).rename(self.computer.state / program)
+        self.assertIn("then run this again: git rsync gh\n", self.bootstrap("IanStacked/my-config").stderr)
+        self.assertIn("then run this again: git rsync\n", self.bootstrap().stderr)
+        self.assertEqual(self.computer.calls(), [])
+        for program in ("git", "rsync"):
+            (self.computer.state / program).rename(self.computer.programs / program)
+        self.computer.put("ian-stack/installed.json", "{}")  # installed from a repo in another folder
+        self.assertIn("already on this computer", self.bootstrap().stderr)
+        self.assertFalse(self.computer.repo.exists())
+
     # A config that is wrong
 
     def test_a_wrong_config_changes_nothing(self):
@@ -534,6 +783,7 @@ class InstallTest(unittest.TestCase):
             ("no-link",): "no-link can't be used",
             ("no-link-in-a-tool", "intake"): "no-link-in-a-tool can't be used",
             ("no-service",): "The service nope.service needs a file",
+            ("two-versions", "same-version"): "both provide T3 Code's version",
             ("no-restart",): "The service nope.service needs a file",
         }
         add("misspelled", 'pagee = "page.md"')
@@ -542,6 +792,8 @@ class InstallTest(unittest.TestCase):
         add("no-link", '[links]\n"{home}/x" = "nope"')
         add("no-link-in-a-tool", '[links]\n"{home}/x" = "{tools}/intake/nope"')
         add("no-service", 'services = ["nope.service"]')
+        add("two-versions", '[t3]\nversion = "stable"')
+        add("same-version", '[t3]\nversion = "nightly"')
         add("no-restart", 'restart = ["nope.service"]')
         for name, says in {  # these only have to end before anything is in place, and name the add-on
             "broken": "page = ",
@@ -553,6 +805,10 @@ class InstallTest(unittest.TestCase):
             "misspelled-service": '[services.x]\ncommand = ["x"]\nrestrat = true',
             "a-date": "[claude]\nsince = 2026-12-24",
             "endless": "[setups.x]\nlike = 'ian-stack-gemini'\nconfig.size = inf",
+            "t3-misspelled": '[t3]\nverzion = "stable"',
+            "t3-no-version": '[t3]\nversion = "newest"',
+            "t3-no-theme": '[t3]\ntheme = "nope.json"',
+            "t3-setups": "[t3.settings]\nproviderInstances = {}",
             "unlike": '[setups.x]\nlike = "nothing"',
         }.items():
             add(name, says)
