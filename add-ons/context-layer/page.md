@@ -1,0 +1,1 @@
+Past chats are saved as plain text in `~/ian-stack/data/chats`, one file per chat, named by the date it started. Each message shows who wrote it and when. Commits and pull requests a chat made are noted where they happened.

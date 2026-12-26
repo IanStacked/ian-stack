@@ -1,6 +1,0 @@
-about = "Patterns Ian has seen agents fall into, in his words"
-
-page = "page.md"
-
-[links]
-"{home}/.local/share/factory/pages/2-patterns-agents-fall-into.md" = "page.md"  # the Factory's agents read it too

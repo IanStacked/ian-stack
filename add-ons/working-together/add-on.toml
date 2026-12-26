@@ -1,0 +1,6 @@
+about = "How to work with the person you work for, and patterns agents fall into"
+
+page = "page.md"
+
+[links]
+"{home}/.local/share/factory/pages/1-working-together.md" = "page.md"  # the Factory's agents read it too

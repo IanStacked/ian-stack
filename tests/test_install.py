@@ -79,12 +79,12 @@ class InstallTest(unittest.TestCase):
     def test_who_reads_which_page(self):
         self.works(self.computer.install("all"))
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
-        ians = [page("how-ian-works"), page("patterns-agents-fall-into"), page("what-reaches-ian")]
-        factory = self.computer.text("code/factory/factory/page.md")
-        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "\n".join([*ians, factory]))
-        self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], ["\n".join([*ians, factory])])
+        together, saved_chats = page("working-together"), page("context-layer")
+        chats = "\n".join([together, self.computer.text("code/factory/factory/page.md"), saved_chats])
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
+        self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
-        self.assertEqual(read(".local/share/factory/pages"), ians[:2])  # the Factory's agents
+        self.assertEqual(read(".local/share/factory/pages"), [together])  # the Factory's agents
 
     def test_the_context_layer_keeps_the_naked_setups_out(self):
         self.computer.config("mine", "context-layer")
@@ -164,7 +164,7 @@ class InstallTest(unittest.TestCase):
             place: self.computer.put(place, "saved")
             for place in (
                 "ian-stack/data/chats/one.txt", ".local/share/factory/factory.db", ".local/share/intake/record.json",
-                "backups/nights/2026-01-01_030000/a", ".config/intake/telegram.toml", ".claude-b/credentials",
+                "backups/nights/2026-01-01_030000/a", ".config/intake/telegram.toml",
                 ".config/backups/list.toml", ".local/share/factory/settings.json", ".config/shared-memory/leave-out", "code/factory/mine.py",
             )
         }  # fmt: skip
@@ -213,32 +213,36 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(json.loads(self.computer.settings.read_text())["theme"], "dark")
 
     def test_a_setup_the_person_changed_stays_when_it_comes_off_the_list(self):
-        self.works(self.computer.install("all"))
+        same = 'like = "ian-stack-claude-1"\naccentColor = "#2563eb"\n'
+        self.computer.add_on("two-more", f"[setups.changed]\n{same}[setups.unchanged]\n{same}")
+        self.computer.config("mine", "two-more")
+        self.works(self.computer.install("mine"))
         settings = json.loads(self.computer.settings.read_text())
-        settings["providerInstances"]["ian-stack-claude-2"]["displayName"] = "Work"
+        self.assertEqual(settings["providerInstances"]["unchanged"]["accentColor"], "#2563eb")
+        settings["providerInstances"]["changed"]["displayName"] = "Work"
         self.computer.settings.write_text(json.dumps(settings))
-        self.computer.config("all", *(name for name in ALL if name != "second-claude-account"))
+        self.computer.config("mine")
         self.works(self.computer.install())
-        self.assertEqual(self.computer.setups()["ian-stack-claude-2"]["displayName"], "Work")
+        self.assertEqual(self.computer.setups()["changed"]["displayName"], "Work")
+        self.assertNotIn("unchanged", self.computer.setups())
 
     # Where things come from
 
     def test_the_starter_config_works_and_names_every_add_on(self):
         self.assertEqual(set(ALL), {folder.name for folder in (REPO / "add-ons").iterdir()})
         self.works(self.computer.install("starter"))
-        self.assertNotIn("ian-stack-claude-2", self.computer.setups())
 
     def test_a_config_of_your_own_in_another_folder(self):
         for place, text in {
-            "add-ons.txt": "how-ian-works\nplain-words\nfactory\n",
+            "add-ons.txt": "working-together\nplain-words\nfactory\n",
             "add-ons/plain-words/add-on.toml": 'page = "page.md"\n[links]\n"{home}/words" = "page.md"',
             "add-ons/plain-words/page.md": "Use plain words.",
-            "add-ons/how-ian-works/add-on.toml": 'page = "page.md"',  # in place of the one here
-            "add-ons/how-ian-works/page.md": "How I work.",
+            "add-ons/working-together/add-on.toml": 'page = "page.md"',  # in place of the one here
+            "add-ons/working-together/page.md": "How we work.",
         }.items():
             self.computer.put(f"my-config/{place}", text)
         self.works(self.computer.install("my-config"))  # from the home folder, so this is a path
-        self.assertTrue(self.computer.text(".config/t3-setups/ian-stack.md").startswith("How I work.\n\nUse plain words.\n\n"))
+        self.assertTrue(self.computer.text(".config/t3-setups/ian-stack.md").startswith("How we work.\n\nUse plain words.\n\n"))
         mine = self.computer.home / "my-config"
         self.assertEqual((self.computer.home / "words").resolve(), (mine / "add-ons/plain-words/page.md").resolve())
         (mine / "add-ons.txt").write_text("factory\n")
@@ -484,7 +488,7 @@ class InstallTest(unittest.TestCase):
             wrong[name,] = name
         for add_ons, why in wrong.items():
             with self.subTest(add_ons):
-                self.computer.config("wrong", "how-ian-works", *add_ons)
+                self.computer.config("wrong", "working-together", *add_ons)
                 before, record, calls = self.computer.everything(), self.computer.record.read_text(), self.computer.calls()
                 done = self.computer.install("wrong")
                 self.assertEqual(done.returncode, 1)
@@ -550,7 +554,7 @@ class InstallTest(unittest.TestCase):
         done = self.computer.install("--check")
         self.assertEqual(done.returncode, 1)
         for line in (
-            "NOT YET Chats start with what is on the list", "NOT YET how-ian-works", "NOT YET chat-title", "NOT YET factory",
+            "NOT YET Chats start with what is on the list", "NOT YET working-together", "NOT YET chat-title", "NOT YET factory",
             "NOT YET What came off the list is gone", "ok      backups-late", "ok      intake",
         ):  # fmt: skip
             self.assertIn(line, done.stdout)
