@@ -347,7 +347,7 @@ def night_time(night):
     return datetime.strptime(night.name, NIGHT)
 
 
-def place_state(place, last_run, now):
+def place_state(place, last_run, now, waiting):
     """What is saved in one place, and what is wrong there."""
     folder, facts, problems = place["folder"], [], []
     if last_run and last_run["problem"]:
@@ -359,7 +359,9 @@ def place_state(place, last_run, now):
             size = subprocess.run(["du", "-sk", folder], capture_output=True, text=True).stdout.split()[0]
             facts.append(f"last good night: {night_time(nights[-1]):%Y-%m-%d %H:%M}")
             facts.append(f"nights kept: {len(nights)}, taking {int(size) / 1024:.1f} MB together")
-        if not nights:
+        if not nights and not last_run and waiting:
+            facts.append("nothing is saved yet; the first backup comes tonight at 03:00")
+        elif not nights:
             problems.append("no good night yet")
         elif now - night_time(nights[-1]) > LATE:
             problems.append("late: the last good night is more than a day old")
@@ -377,9 +379,12 @@ def place_state(place, last_run, now):
 
 def status(data, record_file, now):
     record = json.loads(record_file.read_text()) if record_file.exists() else {}
+    # Every run writes the record, and so does the first install. A place missing from it has waited since then.
+    installed = any(os.path.lexists(path) for path in timer_files(""))
+    waiting = installed and record_file.exists() and now - datetime.fromtimestamp(record_file.stat().st_mtime) <= LATE
     wrong = False
     for place in data["place"]:
-        facts, problems = place_state(place, record.get(str(place["folder"])), now)
+        facts, problems = place_state(place, record.get(str(place["folder"])), now, waiting)
         print(f"{place['folder']}: {'PROBLEM' if problems else 'good'}")
         for line in facts + problems:
             print(indent(line))
@@ -517,12 +522,17 @@ def installed_files():
     return found
 
 
-def install(list_file):
-    installed_files()
+def install(list_file, record_file):
+    installed_before = installed_files()
     for path, text in timer_files(list_file).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     start_timer()
+    # `status` counts from the time of this file, so installing again must not change it.
+    if not record_file.exists():
+        record_file.write_text("{}\n")
+    elif not installed_before:
+        record_file.touch()
     print("Installed. It runs every night at 03:00. To save now: ./backups.py run")
 
 
@@ -563,7 +573,7 @@ def main():
             return status(data, record_file, datetime.now())
         if args.command == "restore":
             return restore(data, args.folder, args.night, args.name)
-        return install(list_file)
+        return install(list_file, record_file)
     except (Problem, OSError) as error:
         print(error, file=sys.stderr)
         return 1

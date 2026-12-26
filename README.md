@@ -48,6 +48,8 @@ Unchanged files are not read again, so a saved file that goes bad on the drive i
 
 Restore uses whichever place has the newest good night, and stops if the folder you name already exists. The copy is made in `~/restored.partial` and gets its real name only once it is complete. If a restore stops halfway, move or delete that folder before trying again. Nothing is ever put back over the originals; you move it yourself. `run` and `status` exit with an error when something is wrong. What went wrong in the last run is kept beside the list, in `list.last-run.json`. A place is late when its last good night is more than 26 hours old.
 
+After `install`, a place with nothing saved yet is not a problem: `status` says that its first backup comes tonight. It becomes one if no run has reached it after 26 hours. Installing again doesn't restart that count. A place you add to the list later gets 26 hours from the last run.
+
 **Putting a SQLite database back:** before copying it over the live one, stop the program that uses it and move aside any `-wal`, `-shm` and `-journal` files beside the live one.
 
 If this computer is lost, the second drive is enough: open the newest dated folder and copy out what you need.

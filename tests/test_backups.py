@@ -618,6 +618,37 @@ class Install(BackupTest):
         self.assertFalse(self.loaded.exists())
         self.assertEqual(self.nights(), ["2026-01-20"])
 
+    def test_nothing_saved_is_no_problem_until_the_first_night_is_missed(self):
+        shutil.rmtree(self.place)
+        record = self.top / "list.last-run.json"
+
+        def waited(hours):
+            then = time.time() - hours * 3600
+            os.utime(record, (then, then))
+
+        def status():
+            wrong, text = self.command("status", "linux")
+            self.assertEqual("tonight at 03:00" in text, not wrong)
+            return "PROBLEM" if wrong else "good"
+
+        self.assertEqual(status(), "PROBLEM")  # not installed, so no night is coming
+        self.command("install", "linux")
+        self.assertEqual(status(), "good")
+        waited(25)
+        self.assertEqual(status(), "good")
+        waited(27)
+        self.assertEqual(status(), "PROBLEM")
+        self.command("install", "linux")
+        self.assertEqual(status(), "PROBLEM")  # installing again doesn't start the wait again
+        self.command("uninstall", "linux")
+        self.assertEqual(status(), "PROBLEM")
+        self.command("install", "linux")
+        self.assertEqual(status(), "good")
+
+        shutil.move(self.source, self.top / "gone")
+        self.assertTrue(self.command("run", "linux")[0])
+        self.assertEqual(status(), "PROBLEM")  # a failed run doesn't wait for the night
+
     def test_a_mac_job_that_does_not_unload_is_reported(self):
         self.command("install", "darwin")
         never_ends = self.top / "bin/launchctl"
