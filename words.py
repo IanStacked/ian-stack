@@ -7,8 +7,8 @@ Intake opened this chat because something broke.
 
 {report}
 
-Find the cause. If it needs a fix, hand it to the Factory and leave the pull request for the person to merge. \
-If it is nothing, say why."""
+Find the cause. Before you fix it, try to prove the cause wrong. If it needs a fix, hand it to the Factory and \
+leave the pull request for the person to merge. If it is nothing, say why."""
 
 LATER = """\
 More from Intake, for this chat.
