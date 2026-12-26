@@ -106,7 +106,7 @@ Every chat reads the whole page, so keep it short. **Changing the words of `work
 
 There are two layers:
 
-- **Ian Stack** is this repo, the shared base. Clone it and leave it as it is, with no fork and no changes. Then an update is a `git pull` and `./install`. The tools' folders next to it update the same way.
+- **Ian Stack** is this repo, the shared base. Clone it and leave it as it is, with no fork and no changes. Then an update is a `git pull` here and in the tools' folders next to it, and then `./install` here.
 - **Your config** is what is yours on top: your list, your pages and your add-ons. Call it what you like, such as "Pat's Ian Stack".
 
 Keep the config in a folder of its own, outside this repo. Then it can be a private repo and grow as much as you like.
@@ -138,8 +138,10 @@ Give it a short `README.md`, so whoever finds it knows where the rest comes from
 
 Built on [Ian Stack](https://github.com/IanStacked/ian-stack). This folder is only what is mine: my list of add-ons, my pages and my own add-ons.
 
-To update, run `git pull` in the ian-stack folder, then `./install` there.
+To update, run `git pull` in the ian-stack folder and in the tools' folders next to it, then `./install` in ian-stack.
 ```
+
+If your list came from an earlier starter, replace `how-ian-works`, `patterns-agents-fall-into` and `what-reaches-ian` with `working-together`, and drop `second-claude-account`. Or keep copies of the ones you want in your own config.
 
 ## Make an add-on
 
