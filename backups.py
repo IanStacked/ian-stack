@@ -88,12 +88,13 @@ def read_list(file):
             check(place["drive"] in place["folder"].parents, f"{place['folder']} is not inside {place['drive']}")
 
     for item in data["save"]:
-        check_keys(item, {"name", "path"}, {"only", "leave_out"}, "save")
+        check_keys(item, {"name", "path"}, {"only", "leave_out", "optional"}, "save")
         name = item["name"]
         check(isinstance(name, str) and name not in ("", ".", "..") and "/" not in name, f"'{name}' can't be a name")
         item["path"] = full_path(item["path"], name)
         for key in ("only", "leave_out"):
             check(key not in item or is_strings(item[key]), f"{name}: {key} must be a list of names in quotes")
+        check(type(item.get("optional", False)) is bool, f"{name}: optional must be true or false")
         item["only"] = [Path(only) for only in item.get("only", [])]
         for only in item["only"]:
             inside = not only.is_absolute() and ".." not in only.parts and only.parts
@@ -280,7 +281,10 @@ def claim(folder):
 
 
 def save_night(place, items, keep, now):
-    """Save everything on the list to one place, then delete nights past the last `keep`."""
+    """Save everything on the list to one place, then delete nights past the last `keep`.
+
+    Returns a line for each optional entry that was skipped.
+    """
     check_drive(place)
     folder = place["folder"]
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -292,11 +296,14 @@ def save_night(place, items, keep, now):
             shutil.rmtree(unfinished)
         unfinished.mkdir(mode=0o700)
 
-        problems = []
+        problems, skipped = [], []
         for item in items:
             name = item["name"]
             saved_before = [night / name for night in good_nights(folder) if (night / name).exists()]
             earlier = saved_before[-1] if saved_before else None
+            if item.get("optional") and not earlier and not os.path.lexists(item["path"]):
+                skipped.append(f"{name}: skipped, because {item['path']} isn't there")
+                continue
             try:
                 found = copy_item(item, unfinished / name, earlier)
                 if not found and earlier and not has_files(unfinished / name):
@@ -315,23 +322,24 @@ def save_night(place, items, keep, now):
             if night not in kept:
                 night.rename(unfinished)  # so a half-deleted night never looks whole
                 shutil.rmtree(unfinished)
+    return "\n".join(skipped)
 
 
 def run(data, record_file):
     record = {}
     for place in data["place"]:
-        now, problem = datetime.now(), None
+        now, problem, skipped = datetime.now(), None, None
         try:
-            save_night(place, data["save"], data["keep"], now)
+            skipped = save_night(place, data["save"], data["keep"], now)
         except (Problem, OSError) as error:
             problem = str(error)
         except Exception as error:  # a bug met in one place must not stop the others
             traceback.print_exc()
             problem = repr(error)
-        record[str(place["folder"])] = {"time": f"{now:%Y-%m-%d %H:%M}", "problem": problem}
+        record[str(place["folder"])] = {"time": f"{now:%Y-%m-%d %H:%M}", "problem": problem, "skipped": skipped}
         print(f"{place['folder']}: {'FAILED' if problem else 'saved'}")
-        if problem:
-            print(indent(problem))
+        if problem or skipped:
+            print(indent(problem or skipped))
     record_file.write_text(json.dumps(record, indent=2) + "\n")
     return any(result["problem"] for result in record.values())
 
@@ -352,6 +360,8 @@ def place_state(place, last_run, now, waiting):
     folder, facts, problems = place["folder"], [], []
     if last_run and last_run["problem"]:
         problems.append(f"the run at {last_run['time']} failed:\n{indent(last_run['problem'])}")
+    if last_run and last_run.get("skipped"):
+        facts.append(last_run["skipped"])
     try:
         check_drive(place)
         nights = good_nights(folder)

@@ -22,6 +22,12 @@ leave_out = ["*.tmp", "cache"]
 name = "recipes"
 path = "~/example/kitchen/recipes.sqlite"
 
+# Something that may not be on this computer. Until it has been saved once, it is skipped while it isn't there.
+[[save]]
+name = "photos"
+path = "~/example/photos"
+optional = true
+
 # Only these parts of a folder. Anything else in it, now or later, is not copied.
 [[save]]
 name = "music-app"
