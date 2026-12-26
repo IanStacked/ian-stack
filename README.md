@@ -48,7 +48,8 @@ Ian Stack. It runs on Linux and macOS, and on Windows inside WSL.
 4. **Install.** In this repo's folder, run `./install ~/my-config`. Every check
    should say `ok`.
 5. **Choose models and try it.** Set the models for the Factory and Intake, as
-   their READMEs say. Then open T3 Code and start a chat marked **IS**, for Ian
+   their READMEs say. [Which ones to pick](ADD-ONS.md#settings-outside-your-config)
+   differs for the two. Then open T3 Code and start a chat marked **IS**, for Ian
    Stack. Ask it what it knows about working with you.
 
 The setups you already had in T3 Code stay as they are. We call those Naked.
