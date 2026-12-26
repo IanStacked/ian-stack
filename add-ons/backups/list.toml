@@ -10,15 +10,18 @@ folder = "~/backups/nights"
 # folder = "/mnt/second-drive/nights"
 # drive = "/mnt/second-drive"
 
+# The first two are optional: without the context layer or the Factory they aren't there, and the night is still good.
 [[save]]
 name = "saved-chats"
 path = "~/ian-stack/data"
+optional = true
 
 [[save]]
 name = "factory"
 path = "~/.local/share/factory/factory.db"
+optional = true
 
-# Only these two: the rest of this folder holds sign-ins.
+# Only these two parts: the rest of this folder holds sign-ins.
 [[save]]
 name = "t3-code"
 path = "~/.t3/userdata"
