@@ -8,7 +8,7 @@ If they have a config from another computer, read [restoring a computer](ADD-ONS
 
 ## 1. Get the code
 
-Clone it to `~/code/ian-stack`. Don't use `~/ian-stack`, because the saved chats go there.
+Install git first if it isn't there. Then clone this repo to `~/code/ian-stack`. Don't use `~/ian-stack`, because the saved chats go there.
 
 ```
 git clone https://github.com/IanStacked/ian-stack.git ~/code/ian-stack
@@ -25,13 +25,13 @@ Before you install anything, tell them this in a few plain lines, and go on when
 - **Their own setups stay as they are.** T3 Code keeps the plain Claude, ChatGPT and Gemini setups. The docs here call those Naked, and T3 Code chats on them aren't saved. The three new ones are called IS.
 - **Claude under IS doesn't use their personal Claude setup.** It leaves out what they set for all projects: their settings, with permission rules, hooks and plugins, their `CLAUDE.md` and rules, their skills, commands and subagents, their MCP servers, and Claude's own memory. What is in a project's own folder still counts, and so do connectors from their claude.ai account and settings their company manages.
 - **Chats are told how to work with them.** Show them [the page](add-ons/working-together/page.md), because every IS chat follows it. They can change it at any time.
-- **It can all be taken out again** with `~/code/ian-stack/install --remove`. That leaves their chats and other data, and lists where those are.
+- **It can all be taken out again** with `~/code/ian-stack/install --remove`, run in a terminal or a Naked chat. That leaves their chats and other data, and lists where those are.
 
 Then ask: **which do you use, Claude, ChatGPT or Gemini?** One is enough.
 
 ## 3. Install the programs
 
-- git, rsync, cron, Python 3.12 or newer, [the GitHub command line](https://cli.github.com), and [uv](https://docs.astral.sh/uv/). macOS has cron, but its own Python is too old and its rsync can fail a backup: `brew install python rsync`.
+- rsync, cron, Python 3.12 or newer, [the GitHub command line](https://cli.github.com), and [uv](https://docs.astral.sh/uv/). macOS has cron, but its own Python is too old and its rsync can fail a backup: `brew install python rsync`.
 - [Claude Code](https://code.claude.com/docs) for Claude, or [Codex](https://github.com/openai/codex) for ChatGPT. T3 Code installs what Gemini needs.
 - T3 Code. On Linux, the first line keeps everything running when nobody is signed in. On a Mac, it runs while they are signed in.
   ```
@@ -60,7 +60,7 @@ It ends with a list of checks, which should all say `ok`. `install --check` show
 
 ## 6. Choose the models
 
-`factory models` now prints the models T3 Code has found. If one of theirs is missing, turn it on under Settings → Providers, and sign in. Then write these two files, which aren't there yet, with models from that list:
+`factory models` now prints the models T3 Code has found. If one of theirs is missing, turn it on under Settings → Providers, and sign in. Then write these two files, which aren't there yet, with models from that list. The examples are for Claude:
 
 `~/.local/share/factory/settings.json`, for the agents that build and review. These run on the plain setups, because the Factory tells them what they need. The two can be different.
 
@@ -77,7 +77,6 @@ model = "claude-opus-5-6"
 
 | They use | In the Factory's file | In Intake's file |
 | --- | --- | --- |
-| Claude | `claudeAgent:claude-opus-5-6` | `ian-stack-claude-1`, `claude-opus-5-6` |
 | ChatGPT | `codex:gpt-6.3-astra` | `ian-stack-chatgpt`, `gpt-6.3-astra` |
 | Gemini | `antigravity:gemini-4-neon` | `ian-stack-gemini`, `gemini-4-neon` |
 
@@ -99,4 +98,4 @@ Tell them these can wait, and that they can ask any IS chat for them. [Make it y
 - give their config another name, or its own private repo
 - add a second drive for backups, because the first is on this computer
 - get one line on their phone when Intake opens a chat
-- update, or remove all of it
+- update
