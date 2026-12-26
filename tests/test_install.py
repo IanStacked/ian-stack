@@ -3,6 +3,7 @@
 import json
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -392,6 +393,37 @@ class InstallTest(unittest.TestCase):
         self.assertIn("com.ianstacked.factory.plist isn't running", self.computer.install("--check").stdout)
         self.works(self.computer.install("empty"))
         self.assertEqual({p: w for p, w in comparable(self.computer.everything()).items() if p not in STAYS}, never)
+
+    # Backups that are late: the real Intake, wake and Backups, as the starter puts them in place
+
+    def told_about_backups(self):
+        """What Intake's chats have heard after two of its runs. It waits for the second before it opens a chat."""
+        [command] = [line for line in self.computer.text(".config/systemd/user/intake.service").splitlines() if line.startswith("ExecStart=")]
+        for _ in range(2):
+            self.works(subprocess.run(shlex.split(command.partition("=")[2]), env=self.computer.env, capture_output=True, text=True))
+        heard = self.computer.state / "t3-heard"
+        return heard.read_text() if heard.exists() else ""
+
+    def test_a_chat_opens_when_the_backups_are_late_or_failed_and_only_then(self):
+        def fail():
+            """T3 Code has nothing to save on this computer, and it isn't optional."""
+            backups = self.computer.repo / "tools/backups/backups.py"
+            self.assertEqual(subprocess.run([backups, "run"], env=self.computer.env, capture_output=True).returncode, 1)
+
+        def be_late():
+            nights = self.computer.home / "backups/nights"
+            (nights / "2026-01-31_030000").mkdir(parents=True)
+            (nights / ".made-by-backups").touch()
+
+        for happens, says in ((fail, "t3-code: "), (be_late, "late: the last good night is more than a day old")):
+            with self.subTest(says):
+                self.computer = self.new()
+                self.works(self.computer.install("starter"))
+                self.assertEqual(self.told_about_backups(), "")
+                happens()
+                self.assertIn(says, self.told_about_backups())
+                opened = [call for call in self.computer.calls() if call.startswith("t3 thread start")]
+                self.assertEqual(opened, [f"t3 thread start {self.computer.repo}/tools/backups - --title=The backups need a look"])
 
     # The push guard
 

@@ -1,5 +1,6 @@
 #!/bin/sh
-# In a Factory agent's copy of a project, git runs this in place of each of the project's own hooks.
+# Git runs this in place of each of a project's own hooks: in a Factory agent's copy of the project, and in your chats
+# with the push-guard add-on.
 # It refuses a push that would overwrite commits or delete the main branch, and a commit or push that adds a secret.
 # Then it runs the project's own hook.
 

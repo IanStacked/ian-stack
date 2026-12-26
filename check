@@ -1,0 +1,30 @@
+#!/bin/sh
+# ./check           ruff and the tests of every folder that has them, all at the same time. GitHub runs the same ones.
+# ./check PART...   only these: ruff, or a folder with tests, such as . or tools/factory
+
+cd "$(dirname "$0")" || exit
+[ $# -gt 0 ] || set -- ruff . tools/*
+trap 'trap - TERM; kill 0' INT  # or what runs in the background would go on after Ctrl-C
+
+run() {
+    if [ "$1" = ruff ]; then
+        uvx ruff@0.17.8 check  # one version, so a new one can't fail a change that is fine
+    else
+        cd "$1" && uv run --no-project --with pytest python -m pytest -q tests
+    fi
+}
+
+for part; do
+    (
+        said=$(run "$part" 2>&1)
+        code=$?
+        printf '== %s\n%s\n' "$part" "$said"
+        exit $code
+    ) &
+    jobs="$jobs $!:$part"
+done
+for job in $jobs; do
+    wait "${job%%:*}" || failed="$failed ${job#*:}"
+done
+[ -z "$failed" ] || { echo "FAILED:$failed"; exit 1; }
+echo "All good."

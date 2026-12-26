@@ -195,16 +195,12 @@ The base is [`connect/`](connect): the three setups in T3 Code, Claude's setting
 ## Test
 
 ```
-python3 -m unittest discover tests
+./check
 ```
 
-Each tool has its own tests too. This runs all five, one after the other:
+It runs the tests here and those of each tool, and [ruff](https://docs.astral.sh/ruff/), which finds likely mistakes in the Python code. The last line says what failed. `./check tools/factory` runs only that part, and `./check ruff` only ruff.
 
-```
-(for folder in . tools/*; do (cd $folder && uv run --no-project --with pytest python -m pytest -q tests) || exit 1; done)
-```
-
-GitHub runs all of them on every pull request, and again on main after each merge. The ones here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. The macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
+GitHub runs the same parts on every pull request, and again on main after each merge, with Backups and the Factory on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
 
 ## Restore a computer
 
