@@ -19,9 +19,11 @@ Saves a list of folders every night to two drives, and restores them.
     music-app/playlists/
 ```
 
-Every night is a full copy you can open and read without this program. First everything is copied fresh, with `rsync`. Then the new copy is compared with the last good night. A file with the same contents, permissions and date is replaced by a hard link: a second name for the file already saved that night, so it takes no more space. If last night's file can't be read, the run fails, because the drive may be failing. Only saved nights share files with each other, never with your originals. A run needs room for one more full copy while it works. Because the nights share files, editing a file inside one night changes it in the others too. Restore it first, then edit.
+Every night is a full copy you can open and read without this program. The copying is done by `rsync`. A file with the same size, date and permissions as in the last good night isn't copied again. It becomes a hard link (`--link-dest`): a second name for the file already saved, so it takes no more space. Only saved nights share files with each other, never with your originals. A drive that can't hold hard links gets a full copy every night. Because the nights share files, editing a file inside one night changes it in the others too. Restore it first, then edit.
 
-**Databases** can change while they are being copied, which would leave a broken copy. So each copied file that turns out to be a SQLite database is replaced by one made with SQLite's own backup, which gives the database as it was at one moment. SQLite then checks the copy, and a damaged one fails the night. SQLite may leave two small working files, ending in `-wal` and `-shm`, beside the original. If something holds a database locked for 30 seconds, that database is reported as failed and the rest carries on.
+Unchanged files are not read again, so a saved file that goes bad on the drive isn't noticed, and a file changed without its size or date changing isn't either. Databases are always copied again.
+
+**Databases** can change while they are being copied, which would leave a broken copy. So each copied file that turns out to be a SQLite database is replaced by one made with SQLite's own backup, which gives the database as it was at one moment. SQLite then checks the copy, and a damaged one fails the night. If the copy is the same as the one in the last good night, that one is shared. SQLite may leave two small working files, ending in `-wal` and `-shm`, beside the original. If something holds a database locked for 30 seconds, that database is reported as failed and the rest carries on.
 
 **A night is good only if everything on the list was saved.** Files inside a saved folder may come and go during the copy, but whatever the list names must be there from start to end. Until then its folder is called `unfinished`. It gets its date at the very end. If anything fails, it stays `unfinished`, the good nights stay as they are, and the next run starts it again. A folder with no files to save also fails the night if it had files in its last good night, because that usually means a drive isn't mounted or something was deleted by mistake. If you emptied it on purpose, put any file in it.
 
@@ -33,7 +35,7 @@ Every night is a full copy you can open and read without this program. First eve
 
 **The copies are private.** The folder saved to, and each night in it, can be opened only by you, even if the folder was open to others before. Files inside keep their own permissions, so they come back as they were.
 
-**Leaving things out.** A pattern in `leave_out` matches a file or folder by its name, or by its path inside the saved folder. `*` stands for anything. Leaving out a folder leaves out everything in it. For a folder that also holds secrets, `only` is safer: anything new that appears there is not copied. Links inside a saved folder are saved as links, not as what they point to. A path written in the list must be a real one: if it is a link or goes through one, that entry fails, so a link can't bring in something you didn't list.
+**Leaving things out.** A pattern in `leave_out` matches a file or folder by its name, or by its path inside the saved folder. `*` stands for anything. Leaving out a folder leaves out everything in it, except a part inside it that `only` names. For a folder that also holds secrets, `only` is safer: anything new that appears there is not copied. Links inside a saved folder are saved as links, not as what they point to. A path written in the list must be a real one: if it is a link or goes through one, that entry fails, so a link can't bring in something you didn't list.
 
 ## Commands
 
@@ -52,7 +54,7 @@ If this computer is lost, the second drive is enough: open the newest dated fold
 
 ## Install
 
-It needs Python 3.12 and rsync.
+It needs Python 3.12 or newer and rsync, on Linux or macOS. On Windows, use it inside [WSL](https://learn.microsoft.com/windows/wsl/), where it runs as on Linux.
 
 ```
 mkdir -p ~/.config/backups
@@ -61,9 +63,15 @@ cp list.example.toml ~/.config/backups/list.toml   # then edit it
 ./backups.py install                               # save every night at 03:00
 ```
 
-`install` writes a systemd timer for your user. A night missed because the computer was off is made up when it starts. A failed run is tried again after 10 minutes, up to three tries in all, because the second drive can mount a little after the computer starts. The timer runs this copy of the program, so install again if you move the folder. If your user's timers stop when you log out, `loginctl enable-linger` keeps them running.
+**On Linux,** `install` writes a systemd timer for your user. A night missed because the computer was off is made up when it starts. A failed run is tried again after 10 minutes, up to three tries in all, because the second drive can mount a little after the computer starts. If your user's timers stop when you log out, `loginctl enable-linger` keeps them running.
 
-`./backups.py uninstall` removes the timer and leaves the list and the saved copies alone. The timer files are `backups.timer` and `backups.service` in `~/.config/systemd/user`. If files with those names are there but this program didn't make them, both commands stop and change nothing.
+The timer files are `backups.timer` and `backups.service` in `~/.config/systemd/user`.
+
+**On macOS,** `install` writes a launchd job for your user, `~/Library/LaunchAgents/com.ianstacked.backups.plist`. If the Mac was asleep at 03:00, it runs on waking. If it was off, that night is missed, and a failed run isn't tried again until the next night. `./backups.py status` shows both. To save folders macOS protects, such as Documents, allow Python under Full Disk Access in System Settings.
+
+The rsync that comes with macOS works, but `brew install rsync` before `install` is better. The built-in one fails the night if a file, such as a busy database, keeps changing while it is copied, or sometimes if one is deleted. It also doesn't notice a file whose permissions changed and nothing else.
+
+**On both,** the timer runs this copy of the program, so install again if you move the folder. `./backups.py uninstall` removes the timer and leaves the list and the saved copies alone. If files with the timer's names are there but this program didn't make them, both commands stop and change nothing.
 
 ## Tests
 

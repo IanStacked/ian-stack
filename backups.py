@@ -6,6 +6,7 @@ import fcntl
 import filecmp
 import json
 import os
+import plistlib
 import re
 import shutil
 import sqlite3
@@ -17,16 +18,16 @@ import tomllib
 import traceback
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 DEFAULT_LIST = Path.home() / ".config/backups/list.toml"
-UNITS = Path.home() / ".config/systemd/user"
-UNIT_MARKER = "# Made by the backups program. Its uninstall command removes this file.\n"
+TIMER_MARKER = "Made by the backups program. Its uninstall command removes this file."
+MAC_JOB = "com.ianstacked.backups"
 UNFINISHED = "unfinished"
 MARKER = ".made-by-backups"  # only a folder holding this file is ever cleaned up
 NIGHT = "%Y-%m-%d_%H%M%S"
 LATE = timedelta(hours=26)
+UNLOAD_WAIT = 10  # seconds to wait for launchd to let go of the timer
 LOCK_WAIT = 30  # seconds to wait for a database someone holds locked
 SQLITE_HEADER = b"SQLite format 3\0"
 SQLITE_SIDE_FILES = ("-wal", "-shm", "-journal")
@@ -128,29 +129,42 @@ def is_side_file(path):
     )
 
 
-def contents(root, path, leave_out):
-    """Everything to save at `path` and below it. Paths are relative to `root`."""
-    for part in [path, *path.parents][:-1]:
-        if any(fnmatchcase(part.name, pattern) or fnmatchcase(str(part), pattern) for pattern in leave_out):
-            return
-    if is_side_file(root / path):
-        return
-    try:
-        mode = (root / path).lstat().st_mode
-        children = sorted(os.listdir(root / path)) if stat.S_ISDIR(mode) else []
-    except FileNotFoundError:
-        return  # deleted since its folder was read
-    if stat.S_ISDIR(mode) or stat.S_ISREG(mode) or stat.S_ISLNK(mode):
-        yield path
-    for child in children:
-        yield from contents(root, path / child, leave_out)
+def exclude(pattern):
+    """The rsync option for a pattern in `leave_out`: a name anywhere, or a path from the top of the saved folder."""
+    if "/" in pattern:
+        pattern = "/" + re.sub(r"\*+", "**", pattern)  # in a path, rsync's single * would stop at a slash
+    return f"--exclude={pattern}"
 
 
-def rsync(*args, names=None, fine=(0,)):
-    result = subprocess.run(["rsync", "--links", "--perms", "--times", *map(str, args)], input=names, capture_output=True)
+def rsync(*args, folder=None, fine=(0,)):
+    """Only uses options that the rsync built into macOS has too."""
+    command = ["rsync", "--recursive", "--links", "--perms", "--times", *map(str, args)]
+    result = subprocess.run(command, cwd=folder, capture_output=True)
     if result.returncode not in fine:
         lines = result.stderr.decode(errors="replace").strip().splitlines()
         raise Problem("; ".join(lines[:3]) or f"rsync stopped with code {result.returncode}")
+
+
+def make_folders_writable(top):
+    """Let this program change and delete what is in a copy, even where the original folders are read-only."""
+    top.chmod(top.stat().st_mode | 0o700)
+    for folder, names, _ in os.walk(top):
+        for path in (Path(folder, name) for name in names):
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode | 0o700)
+
+
+def can_share(root, earlier, unfinished):
+    """Whether unchanged files can safely be hard links to the ones in an earlier night."""
+    trial = unfinished / MARKER
+    try:
+        os.link(earlier.parent.parent / MARKER, trial)
+        trial.unlink()
+    except OSError:
+        return False  # the drive has no hard links, and the rsync built into macOS would skip files without failing
+    # Where the earlier night has a link and there is a real folder now, rsync would follow the link out of the night.
+    links = [root / path.relative_to(earlier) for path in earlier.rglob("*") if path.is_symlink()]
+    return not any(now.is_dir() and not now.is_symlink() for now in links)
 
 
 def copy_database(source, target):
@@ -169,8 +183,21 @@ def copy_database(source, target):
     shutil.copystat(source, target)
 
 
-def copy_item(item, target):
-    """Copy one entry of the list into the new folder `target`. Returns what went wrong."""
+def replace_with_whole_copy(source, copy, earlier):
+    """Replace rsync's copy of a database, or share the one in the earlier night if it is the same."""
+    copy.unlink()
+    copy_database(source, copy)
+    same = earlier and os.path.lexists(earlier) and earlier.lstat().st_mode == copy.lstat().st_mode
+    if same and filecmp.cmp(earlier, copy, shallow=False):
+        copy.unlink()
+        os.link(earlier, copy)
+
+
+def copy_item(item, target, earlier):
+    """Copy one entry of the list into the new folder `target`. Returns what went wrong.
+
+    `earlier` is the same entry in the last good night that holds it, or None.
+    """
     root, tops = item["path"], item["only"]
     for path in [root, *(root / top for top in tops)]:
         check(os.path.lexists(path), f"{path} does not exist")
@@ -178,77 +205,40 @@ def copy_item(item, target):
     if not root.is_dir():
         check(not tops, f"{root} is a file, so 'only' has nothing to choose from")
         root, tops = root.parent, [Path(root.name)]
-
-    found = {
-        path
-        for top in tops or map(Path, os.listdir(root))
-        for path in contents(root, top, item["leave_out"])
-    }
-    parents = {parent for path in found for parent in path.parents} - {Path(".")}
+    tops = tops or [Path(".")]
 
     problems = []
     target.mkdir()
-    if found:
-        options = ["--dirs", "--from0", "--files-from=-", "--ignore-missing-args", "--chmod=Du+rwx"]
+    options = [exclude(pattern) for pattern in item["leave_out"]]
+    share = earlier and can_share(root, earlier, target.parent)
+    if share:
+        options.append(f"--link-dest={earlier}")
+    try:
+        # 24 means a file was deleted while rsync ran, which is normal in a folder in use.
+        rsync("--relative", *options, *(f"./{top}" for top in tops), f"{target}/", folder=root, fine=(0, 24))
+    except Problem as problem:
+        problems.append(str(problem))
+    make_folders_writable(target)
+
+    # In reverse, app.db-wal is gone before app.db is replaced, so SQLite can't mix the two.
+    for copy in sorted((path for path in target.rglob("*") if not path.is_dir()), reverse=True):
+        name = copy.relative_to(target)
         try:
-            # 24 means a file was deleted while rsync ran, which is normal in a folder in use.
-            names = b"\0".join(b"./" + os.fsencode(path) for path in sorted(found | parents))
-            rsync(*options, f"{root}/", f"{target}/", names=names, fine=(0, 24))
-        except Problem as problem:
-            problems.append(str(problem))
-    # Looking at the copies also catches a file that became a database after it was listed.
-    for path in sorted(found):
-        copy = target / path
-        try:
-            if is_side_file(root / path):
-                copy.unlink(missing_ok=True)
-            elif is_database(copy):
+            if is_side_file(root / name):
                 copy.unlink()
-                copy_database(root / path, copy)
+            elif is_database(copy):
+                replace_with_whole_copy(root / name, copy, earlier / name if share else None)
         except (Problem, OSError, sqlite3.Error) as error:
-            if (root / path).exists():
-                problems.append(f"{path}: {error}")
+            if (root / name).exists():
+                problems.append(f"{name}: {error}")
+            else:
+                copy.unlink(missing_ok=True)
 
     # Files inside a folder may come and go, but what the list names must be there from start to end.
-    for top in tops or [Path(".")]:
+    for top in tops:
         if not problems and not (os.path.lexists(root / top) and os.path.lexists(target / top)):
             problems.append(f"{root / top} was not saved: it was deleted during the copy, or leave_out matches it")
     return problems
-
-
-def is_unchanged(new, earlier):
-    a, b = new.lstat(), earlier.lstat()
-    same = (a.st_mode, a.st_mtime_ns, a.st_size) == (b.st_mode, b.st_mtime_ns, b.st_size)
-    return same and filecmp.cmp(new, earlier, shallow=False)
-
-
-def share_unchanged(new, earlier, link):
-    """Replace files in the new night with hard links to the same files in an earlier night.
-
-    Both nights are walked together and only real folders are entered, so no link leads out of them.
-    `link` is a path to make each hard link at before it takes the place of the new file.
-    """
-    times = new.stat()
-    for path in list(new.iterdir()):
-        match = earlier / path.name
-        if path.is_symlink() or match.is_symlink():
-            continue
-        if path.is_dir() and match.is_dir():
-            share_unchanged(path, match, link)
-        elif path.is_file() and match.is_file():
-            try:
-                unchanged = is_unchanged(path, match)
-            except OSError as error:
-                raise Problem(f"can't compare {path} with {match}: {error}")
-            if not unchanged:
-                continue
-            try:
-                link.unlink(missing_ok=True)
-                os.link(match, link)
-                link.replace(path)
-            except OSError:
-                pass  # the new copy stays, and only takes more space
-    os.utime(new, ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
 def check_drive(place):
@@ -281,13 +271,6 @@ def has_files(folder):
     return any(path.is_symlink() or not path.is_dir() or has_files(path) for path in folder.iterdir())
 
 
-def check_not_emptied(new, name, nights):
-    """Refuse an entry with no files if it had some in the last good night that holds it."""
-    earlier = [night / name for night in nights if (night / name).exists()][-1:]
-    if earlier and not has_files(new):
-        check(not has_files(earlier[0]), f"there are no files to save, but {earlier[0]} has some")
-
-
 def claim(folder):
     """Make an empty folder this program's own, and private. Refuse one that holds anything else."""
     if not (folder / MARKER).exists():
@@ -305,24 +288,24 @@ def save_night(place, items, keep, now):
         claim(folder)
         unfinished = folder / UNFINISHED
         if unfinished.exists():
+            make_folders_writable(unfinished)
             shutil.rmtree(unfinished)
         unfinished.mkdir(mode=0o700)
 
         problems = []
         for item in items:
             name = item["name"]
+            saved_before = [night / name for night in good_nights(folder) if (night / name).exists()]
+            earlier = saved_before[-1] if saved_before else None
             try:
-                found = copy_item(item, unfinished / name)
-                if not found:
-                    check_not_emptied(unfinished / name, name, good_nights(folder))
+                found = copy_item(item, unfinished / name, earlier)
+                if not found and earlier and not has_files(unfinished / name):
+                    check(not has_files(earlier), f"there are no files to save, but {earlier} has some")
             except (Problem, OSError) as error:
                 found = [str(error)]
             problems += [f"{name}: {problem}" for problem in found]
         check(not problems, "\n".join(problems))
 
-        for night in good_nights(folder)[-1:]:
-            share_unchanged(unfinished, night, folder / "link")
-        (folder / "link").unlink(missing_ok=True)
         os.sync()  # the files must be on the disk before the name says they are
         unfinished.rename(folder / now.strftime(NIGHT))
 
@@ -430,7 +413,7 @@ def restore(data, target, wanted_night, name):
 
     partial.mkdir(mode=0o700, parents=True)
     try:
-        rsync("--recursive", night / name if name else f"{night}/", f"{partial}/")
+        rsync(night / name if name else f"{night}/", f"{partial}/")
     except Problem as problem:
         raise Problem(f"The restore did not finish. What it copied is in {partial}: {problem}")
     os.sync()  # the files must be on the disk before the name says they are
@@ -443,13 +426,14 @@ def restore(data, target, wanted_night, name):
 # The timer
 
 
-def unit_files(list_file):
+def systemd_files(list_file):
     def quoted(path):
         return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
 
     program = Path(__file__).resolve()
     # The retries are for a second drive that mounts after the timer starts, or a database locked for a while.
-    service = f"""{UNIT_MARKER}[Unit]
+    service = f"""# {TIMER_MARKER}
+[Unit]
 Description=Save the list of folders to every place
 StartLimitIntervalSec=2h
 StartLimitBurst=3
@@ -460,7 +444,8 @@ ExecStart=/usr/bin/env python3 {quoted(program)} --list {quoted(list_file)} run
 Restart=on-failure
 RestartSec=10min
 """
-    timer = f"""{UNIT_MARKER}[Unit]
+    timer = f"""# {TIMER_MARKER}
+[Unit]
 Description=Save the list of folders every night
 
 [Timer]
@@ -470,40 +455,84 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 """
-    return {"backups.service": service, "backups.timer": timer}
+    folder = Path.home() / ".config/systemd/user"
+    return {folder / "backups.service": service, folder / "backups.timer": timer}
 
 
-def systemctl(*args):
-    result = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
-    check(result.returncode == 0, f"systemctl {' '.join(args)}: {result.stderr.strip()}")
+def launchd_files(list_file):
+    job = {
+        "Label": MAC_JOB,
+        # The full path to Python, because launchd would only find the older one that comes with macOS.
+        "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "--list", str(list_file), "run"],
+        # So that an rsync installed with Homebrew is found before the one that comes with macOS.
+        "EnvironmentVariables": {"PATH": os.environ["PATH"]},
+        "StartCalendarInterval": {"Hour": 3, "Minute": 0},
+    }
+    text = plistlib.dumps(job).decode().replace("<plist", f"<!-- {TIMER_MARKER} -->\n<plist", 1)
+    return {Path.home() / f"Library/LaunchAgents/{MAC_JOB}.plist": text}
 
 
-def installed_units():
-    """The unit files this program made. Refuses if someone else's file has one of their names."""
-    found = [path for path in (UNITS / name for name in unit_files("")) if os.path.lexists(path)]
+def timer_files(list_file):
+    return launchd_files(list_file) if sys.platform == "darwin" else systemd_files(list_file)
+
+
+def command(*args):
+    result = subprocess.run(args, capture_output=True, text=True)
+    check(result.returncode == 0, f"{' '.join(args)}: {result.stderr.strip()}")
+
+
+def start_timer():
+    if sys.platform == "darwin":
+        stop_timer([])  # launchd refuses a job it already has
+        (plist,) = launchd_files("")
+        command("launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist))
+    else:
+        command("systemctl", "--user", "daemon-reload")
+        command("systemctl", "--user", "enable", "--now", "backups.timer")
+
+
+def stop_timer(files):
+    if sys.platform == "darwin":
+        job = f"gui/{os.getuid()}/{MAC_JOB}"
+
+        def loaded():
+            return subprocess.run(["launchctl", "print", job], capture_output=True).returncode == 0
+
+        if loaded():
+            command("launchctl", "bootout", job)
+            deadline = time.monotonic() + UNLOAD_WAIT
+            while loaded():  # bootout returns before launchd is done, and loading the job again then fails
+                check(time.monotonic() < deadline, f"launchd did not unload {job} in {UNLOAD_WAIT} seconds")
+                time.sleep(0.2)
+    elif any(path.name == "backups.timer" for path in files):
+        command("systemctl", "--user", "disable", "--now", "backups.timer")
+
+
+def installed_files():
+    """The timer files this program made. Refuses if someone else's file has one of their names."""
+    found = [path for path in timer_files("") if os.path.lexists(path)]
     for path in found:
-        ours = path.is_file() and not path.is_symlink() and path.read_text().startswith(UNIT_MARKER)
+        ours = path.is_file() and not path.is_symlink() and TIMER_MARKER in path.read_text()
         check(ours, f"{path} was not made by this program. Nothing was changed.")
     return found
 
 
 def install(list_file):
-    installed_units()
-    UNITS.mkdir(parents=True, exist_ok=True)
-    for name, text in unit_files(list_file).items():
-        (UNITS / name).write_text(text)
-    systemctl("daemon-reload")
-    systemctl("enable", "--now", "backups.timer")
+    installed_files()
+    for path, text in timer_files(list_file).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    start_timer()
     print("Installed. It runs every night at 03:00. To save now: ./backups.py run")
 
 
 def uninstall():
-    units = installed_units()
-    if UNITS / "backups.timer" in units:
-        systemctl("disable", "--now", "backups.timer")
-    for unit in units:
-        unit.unlink()
-    systemctl("daemon-reload")
+    files = installed_files()
+    stop_timer(files)
+    for path in files:
+        path.unlink()
+    if sys.platform != "darwin":
+        command("systemctl", "--user", "daemon-reload")
     print("Uninstalled. The saved copies and the list are still there.")
 
 
