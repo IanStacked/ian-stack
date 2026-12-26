@@ -2,7 +2,7 @@
 
 One way to work with AI agents, in parts you can turn on and off. Point an agent here to understand the whole stack, or to [set it up on a new computer](#set-up-a-new-computer).
 
-**Ian Stack sits on top of [T3 Code](https://t3.codes)**, the app you talk to agents in. It works best with it, and doesn't replace it. [Why it is built this way](WHY.md) says why, and explains the other choices behind it.
+**Ian Stack sits on top of [T3 Code](https://t3.codes)**, the app you talk to agents in. It needs T3 Code and doesn't replace it. Some of the tools here, such as Backups, can also be used on their own. [Why it is built this way](WHY.md) says why, and explains the other choices behind it.
 
 It has three parts:
 
@@ -196,6 +196,13 @@ Everything an `add-on.toml` can say, all of it optional:
 | `[checks]` | What `./install --check` runs: `"What is good" = ["command", "argument"]` |
 
 `{home}` is your home folder, `{code}` is the folder this repo is in, where the tools are too, and `{here}` is the add-on's own folder. They work in `add-on.toml` and in the files it writes. Any other path is inside the add-on's folder.
+
+## Keep your config clean
+
+- **One job per add-on.** Then you can turn any behavior off by deleting one line.
+- **Look before you build.** Check what [T3 Code](https://t3.codes) and the tools here already do before you make a new service. Often a T3 Code feature, a small Intake check or a short page is enough.
+- **Keep pages short and general.** Every chat reads them, on every project. What is only about one project goes in that project's repo.
+- **Delete what you stop using.** Take it off the list, run `./install`, and then delete its folder if it is in your config.
 
 ## How install works
 

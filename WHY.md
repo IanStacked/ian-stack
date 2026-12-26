@@ -4,9 +4,11 @@ What each piece does is in the [README](README.md). This is why it is that way, 
 
 ## It sits on top of T3 Code
 
-[T3 Code](https://t3.codes) is the app you talk to agents in, and Ian Stack is built for it. It doesn't replace T3 Code or compete with it, and you don't choose between them: use both.
+[T3 Code](https://t3.codes) is the app you talk to agents in, and Ian Stack needs it. It doesn't replace T3 Code or compete with it. Some of the tools here, such as Backups, can also be used on their own.
 
-T3 Code already runs Claude, ChatGPT and Gemini in one place, keeps the chats, and gives an agent its own copy of a project. So Ian Stack builds none of that. It adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. The Factory runs its agents as T3 Code chats, and Intake opens its chats there.
+Ian Stack doesn't build again what T3 Code already does. It adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. The Factory runs its agents as T3 Code chats, and Intake opens its chats there.
+
+**To see everything T3 Code can do, with Ian Stack on top, look at T3 Code itself before you build anything new:** [its own site and docs](https://t3.codes), or the live tools it gives agents.
 
 ## T3 Code has the scheduler
 
