@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import json
 import os
+import plistlib
 import signal
 import subprocess
 import sys
@@ -19,7 +20,8 @@ import words
 HERE = Path(__file__).resolve().parent
 CONFIG = Path.home() / ".config/intake"
 RECORD = Path.home() / ".local/share/intake/record.json"
-UNITS = Path.home() / ".config/systemd/user"
+UNITS = Path.home() / ".config/systemd/user"  # Linux
+AGENT = Path.home() / "Library/LaunchAgents/com.ianstacked.intake.plist"  # macOS
 
 HOUR = 3600
 WEEK = 7 * 24 * HOUR
@@ -288,7 +290,7 @@ def show():
         print("Nothing is wrong.")
 
 
-# The timer
+# The timer: systemd on Linux, launchd on macOS
 
 
 def quoted(text):
@@ -322,21 +324,51 @@ def systemctl(*args):
     subprocess.run(["systemctl", "--user", *args], check=True)
 
 
+def launch_agent():
+    return {
+        "Label": AGENT.stem,
+        "ProgramArguments": ["/usr/bin/env", "python3", str(HERE / "intake.py"), "run"],
+        "EnvironmentVariables": {"PATH": os.environ["PATH"]},
+        "StartInterval": 60,
+        "StandardErrorPath": str(Path.home() / "Library/Logs/intake.log"),
+    }
+
+
+def launchctl(*args, **options):
+    return subprocess.run(["launchctl", *args], **options)
+
+
 def install():
     (CONFIG / "wakes").mkdir(parents=True, exist_ok=True)
-    UNITS.mkdir(parents=True, exist_ok=True)
-    for name, text in unit_files().items():
-        (UNITS / name).write_text(text)
-    systemctl("daemon-reload")
-    systemctl("enable", "--now", "intake.timer")
+    if sys.platform == "darwin":
+        AGENT.parent.mkdir(parents=True, exist_ok=True)
+        AGENT.write_bytes(plistlib.dumps(launch_agent()))
+        domain = f"gui/{os.getuid()}"
+        job = f"{domain}/{AGENT.stem}"
+        launchctl("bootout", job, capture_output=True)  # fails when it wasn't installed
+        for _ in range(50):  # it can return before the job is gone, and bootstrap fails until then
+            if launchctl("print", job, capture_output=True).returncode:
+                break
+            time.sleep(0.2)
+        launchctl("bootstrap", domain, str(AGENT), check=True)
+    else:
+        UNITS.mkdir(parents=True, exist_ok=True)
+        for name, text in unit_files().items():
+            (UNITS / name).write_text(text)
+        systemctl("daemon-reload")
+        systemctl("enable", "--now", "intake.timer")
     print(f"Installed. Every minute it runs the wakes in {CONFIG / 'wakes'}")
 
 
 def uninstall():
-    systemctl("disable", "--now", "intake.timer")
-    for name in unit_files():
-        (UNITS / name).unlink(missing_ok=True)
-    systemctl("daemon-reload")
+    if sys.platform == "darwin":
+        AGENT.unlink(missing_ok=True)
+        launchctl("bootout", f"gui/{os.getuid()}/{AGENT.stem}", check=True)
+    else:
+        systemctl("disable", "--now", "intake.timer")
+        for name in unit_files():
+            (UNITS / name).unlink(missing_ok=True)
+        systemctl("daemon-reload")
     print("Uninstalled. Your wakes, the settings and the record are still there.")
 
 

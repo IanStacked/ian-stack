@@ -1,9 +1,10 @@
-"""End to end with made-up wakes. T3 Code, systemd and the phone are stand-ins in a temporary folder."""
+"""End to end with made-up wakes. T3 Code, systemd, launchd and the phone are stand-ins in a temporary folder."""
 
 import contextlib
 import io
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -74,7 +75,8 @@ class World(unittest.TestCase):
         self.bakery.mkdir()
         self.now = 1_800_000_000
         program(self.fake / "t3", FAKE_T3)
-        program(self.fake / "systemctl", "import sys; open(__file__ + '.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')")
+        for name in ("systemctl", "launchctl"):
+            program(self.fake / name, "import sys; open(__file__ + '.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')")
         program(self.config / "phone", "import sys; open('phone.log', 'a').write(sys.stdin.read())")
         environment = {"PATH": f"{self.fake}:/usr/bin:/bin", "HOME": str(self.home)}
         for patch in (
@@ -82,6 +84,7 @@ class World(unittest.TestCase):
             mock.patch.object(intake, "CONFIG", self.config),
             mock.patch.object(intake, "RECORD", self.home / "record/record.json"),
             mock.patch.object(intake, "UNITS", self.home / "units"),
+            mock.patch.object(intake, "AGENT", self.home / "agents/com.ianstacked.intake.plist"),
             mock.patch.object(intake.time, "time", lambda: self.now),
         ):
             patch.start()
@@ -476,8 +479,8 @@ class Commands(World):
         self.run_it()
         self.assertIn("- fridge is cold (not told yet)", self.show())
 
-    def test_install_and_uninstall(self):
-        with contextlib.redirect_stdout(io.StringIO()):
+    def test_install_and_uninstall_on_linux(self):
+        with mock.patch.object(sys, "platform", "linux"), contextlib.redirect_stdout(io.StringIO()):
             intake.install()
             service = (intake.UNITS / "intake.service").read_text()
             self.assertIn(f'ExecStart=/usr/bin/env python3 "{ROOT}/intake.py" run', service)
@@ -488,6 +491,45 @@ class Commands(World):
             "--user daemon-reload", "--user enable --now intake.timer",
             "--user disable --now intake.timer", "--user daemon-reload",
         ])  # fmt: skip
+        self.assertFalse((self.fake / "launchctl.log").exists())
+
+    def test_install_and_uninstall_on_macos(self):
+        domain = f"gui/{os.getuid()}"
+        job = f"{domain}/com.ianstacked.intake"
+        log = self.fake / "launchctl.log"
+        # Like the real one: bootout fails when the job isn't loaded, and returns before a loaded one is gone. Here it
+        # is gone after two prints. Until then, bootstrap fails.
+        program(self.fake / "launchctl", f"""
+import pathlib, sys
+state = pathlib.Path(__file__ + ".state")
+now = state.read_text() if state.exists() else "gone"
+command = sys.argv[1]
+with open({str(log)!r}, "a") as log:
+    print(*sys.argv[1:], file=log)
+after = {{
+    "bootout": {{"loaded": "leaving"}},
+    "print": {{"loaded": "loaded", "leaving": "almost gone", "almost gone": "gone"}},
+    "bootstrap": {{"gone": "loaded"}},
+}}[command]
+if now not in after:
+    sys.exit(5)
+state.write_text(after[now])
+""")
+        with mock.patch.object(sys, "platform", "darwin"), contextlib.redirect_stdout(io.StringIO()):
+            intake.install()
+            intake.install()
+            self.assertEqual(plistlib.loads(intake.AGENT.read_bytes()), {
+                "Label": "com.ianstacked.intake",
+                "ProgramArguments": ["/usr/bin/env", "python3", f"{ROOT}/intake.py", "run"],
+                "EnvironmentVariables": {"PATH": f"{self.fake}:/usr/bin:/bin"},
+                "StartInterval": 60,
+                "StandardErrorPath": str(self.home / "Library/Logs/intake.log"),
+            })  # fmt: skip
+            intake.uninstall()
+        self.assertFalse(intake.AGENT.exists())
+        out, look, start = f"bootout {job}", f"print {job}", f"bootstrap {domain} {intake.AGENT}"
+        self.assertEqual(log.read_text().splitlines(), [out, look, start, out, look, look, look, start, out])
+        self.assertFalse((self.fake / "systemctl.log").exists())
 
 
 class Examples(World):
@@ -495,7 +537,14 @@ class Examples(World):
         """What the example prints, after the edit its reader is asked to make."""
         code = (ROOT / "examples/wakes" / name).read_text()
         self.assertIn(change[0], code)
-        done = subprocess.run([sys.executable, "-c", code.replace(*change)], capture_output=True, text=True)
+        file = self.home / "src/intake/examples/wakes" / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(code.replace(*change))
+        link = self.config / "wakes" / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(file)
+        done = subprocess.run([sys.executable, link], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         return intake.read_problems(done.stdout)
 
@@ -520,11 +569,16 @@ class Examples(World):
         self.assertIn("503", problems[f"{base}/503"]["text"])
 
     def test_backups_late(self):
-        for code, count in ((0, 0), (1, 1)):
-            program(self.home / "code/backups/backups.py", f"import sys; print('late', sys.argv[1]); sys.exit({code})")
-            found = self.example("backups-late")
-            self.assertEqual(len(found), count)
-        self.assertEqual(found[str(self.home / "code/backups")]["backups"]["text"], "late status")
+        os.environ.pop("BACKUPS_BIN", None)
+        for folder in ("code", "src", "elsewhere"):  # each goes before the ones already there
+            file = self.home / folder / "backups/backups.py"
+            if folder == "elsewhere":
+                os.environ["BACKUPS_BIN"] = "~/elsewhere/backups/backups.py"
+            for code, count in ((0, 0), (1, 1)):
+                program(file, f"import sys; print('late', sys.argv[1]); sys.exit({code})")
+                found = self.example("backups-late")
+                self.assertEqual(len(found), count)
+            self.assertEqual(found[str(file.parent)]["backups"]["text"], "late status")
 
     def test_the_phone_wants_a_private_file(self):
         private = self.config / "telegram.toml"
@@ -538,7 +592,7 @@ class Examples(World):
     def test_the_wake_in_the_readme(self):
         code = (ROOT / "README.md").read_text().split("```sh\n")[1].split("```")[0]
         for used, count in ((95, 1), (20, 0)):
-            program(self.fake / "df", f"print('Use%\\n {used}%')")
+            program(self.fake / "df", f"print('Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/a 9 9 9 {used}% /')")
             done = subprocess.run(["sh", "-c", code.replace("~/code/server", "~/bakery")], capture_output=True, text=True)
             self.assertEqual(len(intake.read_problems(done.stdout)), count, done.stderr)
 
