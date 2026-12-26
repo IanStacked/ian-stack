@@ -55,7 +55,9 @@ Naked is our name for the setups T3 Code already had: the plain models, with not
 
 ## Four light tools and add-ons, not one big one
 
-The context layer, the Factory, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
+The context layer, the Factory, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
+
+They were once four repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 
 It stays small on purpose. A new tool has to be for something people keep running into, and that T3 Code or an add-on can't already do. What only you need goes in your own config.
 
@@ -63,7 +65,7 @@ It stays small on purpose. A new tool has to be for something people keep runnin
 
 What makes something fit in this stack. How to work with agents is a page of its own: [working together](add-ons/working-together/page.md).
 
-1. **One job each.** Every piece is its own repo and works without the others.
+1. **One job each.** Every piece has its own folder and works without the others.
 2. **Easy to make yours.** Each piece has one obvious place to add your own: a page, a number, a wake-up. In this repo that is an add-on.
 3. **Any model, any repo.** Nothing gets special handling for one of them.
 4. **One chat is home for a task.** It sees the work through to the end, together with the Factory.

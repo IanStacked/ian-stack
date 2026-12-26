@@ -33,7 +33,7 @@ class Computer:
     def bring(self, tree=REPO):
         """Put this version of the repo on the computer, in place of what is there."""
         shutil.rmtree(self.repo, ignore_errors=True)
-        shutil.copytree(tree, self.repo, ignore=shutil.ignore_patterns(".git", "tests", "__pycache__"))
+        shutil.copytree(tree, self.repo, ignore=shutil.ignore_patterns(".git", ".venv", "tests", "__pycache__"))
 
     def config(self, name, *add_ons):
         file = self.repo / "configs" / name / "add-ons.txt"

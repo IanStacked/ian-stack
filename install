@@ -25,7 +25,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
-CODE = HERE.parent  # the tools' repos are next to this one
+TOOLS = HERE / "tools"
+CODE = HERE.parent  # where the repos of other tools go, next to this one
 MAC = sys.platform == "darwin"
 SETUPS = HOME / ".config/t3-setups"
 UNITS = HOME / ("Library/LaunchAgents" if MAC else ".config/systemd/user")  # a service is named after its file here
@@ -65,7 +66,7 @@ def stop(why):
 
 def filled(file, here=HERE):
     text = file.read_text()
-    for name, folder in {"home": HOME, "code": CODE, "here": here}.items():
+    for name, folder in {"home": HOME, "tools": TOOLS, "code": CODE, "here": here}.items():
         text = text.replace("{" + name + "}", str(folder))
     return text
 
@@ -113,8 +114,15 @@ def read(config):
     return add_ons
 
 
-def repos(add_ons):
-    return [a[key] for a in add_ons.values() for key in ("repo", "tool") if key in a]
+def code_of(tool):
+    """A tool in this repo, or else one in a repo next to it."""
+    return TOOLS / tool if (TOOLS / tool).is_dir() else CODE / tool
+
+
+def missing_code(add_ons):
+    """The repos next to this one that the add-ons need and that aren't there."""
+    named = [a[key] for a in add_ons.values() for key in ("repo", "tool") if key in a]
+    return [name for name in dict.fromkeys(named) if not code_of(name).exists()]
 
 
 def service_file(name, command, description="", env={}, restart=False):
@@ -251,9 +259,8 @@ def install(config, add_ons):
             stop(f"{folder} is a git worktree. Install from the repo it belongs to.")
     if HERE == RECORD.parent.resolve():
         stop(f"{HERE} is where your saved chats go. Move this repo somewhere else, such as ~/code/ian-stack.")
-    for repo in repos(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
-        if not (CODE / repo).exists():
-            fetch(repo)
+    for repo in missing_code(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
+        fetch(repo)
     whole, record = plan(add_ons), recorded()
     if missing := missing_programs(whole):
         stop(f"Install these first: {', '.join(missing)}. Step 2 in README.md lists all it needs.")
@@ -290,8 +297,7 @@ def remove():
         print("Everything install put in place is gone.")
     print("\nStill there, because it is yours. Delete what you don't want to keep:")
     changed = {place: "changed since install put it there" for place in places if place not in left}
-    code = {HERE: "the code", **{CODE / tool: "the code" for tool in ("shared-memory", "factory", "intake", "backups")}}
-    for place, what in {**KEPT, **changed, **({config: "your config"} if config and not Path(config).is_relative_to(HERE) else {}), **code}.items():
+    for place, what in {**KEPT, **changed, **({config: "your config"} if config and not Path(config).is_relative_to(HERE) else {}), HERE: "the code"}.items():
         if os.path.lexists(Path(place).expanduser()):
             print(f"  {place}  {what}")
     for copy in sorted({copy for place in [*places, T3 / "settings.json"] for copy in Path(place).parent.glob("*.before-ian-stack-*")}):
@@ -309,7 +315,7 @@ def put(whole, crontab, record):
             write(Path(place), text.encode(), executable, {})
     connect(whole["setups"], record["setups"])
     for tool in whole["tools"]:  # this can fail, so everything above is in place by now
-        run("uv", "tool", "install", "--reinstall", CODE / tool)
+        run("uv", "tool", "install", "--reinstall", code_of(tool))
     start(whole["services"], whole["restart"])
     for command in whole["install"]:
         run(*command)
@@ -491,7 +497,7 @@ def not_yet(a):
     """What of this add-on isn't in place."""
     own = part(a)
     return [
-        *(f"{CODE / repo} isn't there" for repo in repos({"": a}) if not (CODE / repo).exists()),
+        *(f"{CODE / repo} isn't there" for repo in missing_code({"": a})),
         *(f"{tool} isn't installed" for tool in own["tools"] if not (HOME / ".local/bin" / tool).exists()),
         *(f"{place} isn't up to date" for place, (text, _) in own["files"].items() if not in_place(place, text)),
         *(f"{place} doesn't lead to {target}" for place, target in own["links"].items()

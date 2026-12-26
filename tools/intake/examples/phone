@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Sends the line on its input to Telegram.
+
+~/.config/intake/telegram.toml holds the bot's token and your chat id. Keep it readable by you alone:
+
+    token = "..."
+    chat = "..."
+"""
+
+import sys
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+file = Path.home() / ".config/intake/telegram.toml"
+if file.stat().st_mode & 0o077:
+    sys.exit(f"Others can read {file}. Run: chmod 600 {file}")
+private = tomllib.loads(file.read_text())
+message = urllib.parse.urlencode({"chat_id": private["chat"], "text": sys.stdin.read().strip()}).encode()
+try:
+    urllib.request.urlopen(f"https://api.telegram.org/bot{private['token']}/sendMessage", message, timeout=20).close()
+except urllib.error.HTTPError as error:
+    sys.exit(f"Telegram answered {error.code}")
+except Exception as error:  # its text could hold the address, and the token is in there
+    sys.exit(f"Telegram couldn't be reached: {type(error).__name__}")

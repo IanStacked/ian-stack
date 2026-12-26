@@ -1,0 +1,210 @@
+"""Every word the Factory says to an agent, except the command's help (cli.py) and page.md."""
+
+BUILDER_RESULT = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": ["done", "question"]},
+        "text": {"type": "string"},
+        "title": {"type": "string"},
+        "tests": {"type": "string"},
+    },
+    "required": ["status", "text", "title", "tests"],
+    "additionalProperties": False,
+}
+
+REVIEWER_RESULT = {
+    "type": "object",
+    "properties": {
+        "breaks": {"type": "array", "items": {"type": "string"}},
+        "can_go": {"type": "array", "items": {"type": "string"}},
+        "summary": {"type": "string"},
+    },
+    "required": ["breaks", "can_go", "summary"],
+    "additionalProperties": False,
+}
+
+
+def _context(brief, conversation):
+    if conversation:
+        return (
+            "Below is the conversation where this work was agreed, followed by a brief written by the agent in that chat. "
+            "Where they differ, the person's messages count. The brief is that chat's reading and can ask for more than "
+            "the person wants - if a smaller change gives them what they asked for, building the smaller one and saying "
+            "why, or returning `question`, is a good result.\n\n"
+            f"<conversation>\n{conversation}\n</conversation>\n\n<brief>\n{brief}\n</brief>"
+        )
+    return f"The brief for this work:\n\n<brief>\n{brief}\n</brief>"
+
+
+def build(brief, conversation, branch, base):
+    return f"""The Factory builds changes in a separate copy of the project, while the chat that asked stays in charge of scope and opens the pull request.
+
+{_context(brief, conversation)}
+
+This folder is your own copy of the project, on the branch {branch}, started from {base}. When you finish, the Factory runs the project's own tests here, has a fresh reviewer look at the committed change, and sends the result to the chat that asked. Any follow-up comes from that chat.
+
+Your result has four parts:
+- status: `done`, or `question` if something needs an answer from the chat that asked. Your own question tool, if you have one, reaches nobody.
+- text: with `done`, what changed and what the person should know about it. With `question`, the question and what is needed to answer it.
+- title: the pull request's title. Empty with a question.
+- tests: the command that runs the project's own tests from this folder. Empty if it has none."""
+
+
+def review(brief, conversation, base, tests):
+    if conversation:
+        context = (
+            "Below is the conversation where the work was agreed, the chat's brief, and the project's test results on "
+            "this commit. Where the conversation and brief differ, the person's messages count.\n\n"
+            f"<conversation>\n{conversation}\n</conversation>\n\n<brief>\n{brief}\n</brief>"
+        )
+    else:
+        context = f"Below is the brief for this work and the project's test results on this commit.\n\n<brief>\n{brief}\n</brief>"
+    return f"""Another agent built this change, and you are the fresh reviewer looking at it (`git diff {base}...HEAD`). The chat that talked with the person reads your report and decides what is acted on.
+
+{context}
+
+<tests>
+{tests}
+</tests>
+
+Your result has three parts:
+- breaks: concrete failures in normal use, data loss or secret leaks reachable by someone outside this computer, or missed parts of what the person agreed to. For each, give where it is, the case you ran or traced, and whether you ran it. Someone who already has access to the person's own computer is not an attacker, and limits the person already accepted in the conversation are settled. Empty if none.
+- can_go: code, checks or abstractions in this diff that could be removed or simplified while keeping what the person asked for, with the simpler version. Empty if none.
+- summary: what you checked and what you found. It is shown on the pull request.
+
+Your own question tool, if you have one, reaches nobody."""
+
+
+def recheck(directive, since_commit, tests):
+    return f"""The chat that asked for this work read your earlier report and sent this directive to the builder:
+
+<directive>
+{directive}
+</directive>
+
+`git diff {since_commit}..HEAD` is what changed since your last look, and the new test result is below. The earlier findings are already settled by that chat, so this look is about whether the directive landed cleanly and broke anything.
+
+<tests>
+{tests}
+</tests>
+
+Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
+
+
+def _bullet(items):
+    return "\n".join(f"- {item}" for item in items) if items else "None."
+
+
+def review_for_chat(task_id, round_num, diff_stat, tests, builder_text, breaks, can_go):
+    return f"""From the Factory, task {task_id} (round {round_num}). The reviewer advises; this chat decides what ships. A finding that adds more machinery than the problem is worth can be left alone, and several findings on one new piece often mean that piece can come out.
+
+Diff size: {diff_stat}
+
+Tests: {tests}
+
+Builder: {builder_text}
+
+Breaks:
+{_bullet(breaks)}
+
+Can go:
+{_bullet(can_go)}
+
+`factory fix {task_id} "<words>"` sends your words to the builder.
+`factory ship {task_id} "<notes>"` opens or updates the pull request, with any open findings shown beside your notes."""
+
+
+def uncommitted(status):
+    return f"These files are not committed, so they would not be in the pull request:\n\n{status}"
+
+
+def comment(who, where, text):
+    return f"A comment from {who}{where}:\n\n{text}"
+
+
+def failed_check(name, result, log):
+    return f"The check `{name}` did not pass. Its result is {result}. The end of its log:\n\n{log}"
+
+
+def conflict(base):
+    return f"The branch conflicts with {base}. Merging {base} into the branch and committing settles it; the Factory never force-pushes."
+
+
+def pr_news_for_chat(task_id, url, news):
+    return f"""From the Factory, task {task_id}. This came up on the pull request, {url}:
+
+{news}
+
+`factory fix {task_id} "<words>"` sends your directive to the builder."""
+
+
+def no_result(message):
+    return f"""The Factory has no result from you for the message below. It may not have reached you before. If it did, this asks for its result again.
+
+{message}"""
+
+
+BUILDER_NO_TOOL = "Nobody sees questions asked with this tool. A result with the status `question` reaches the chat that asked for the work."
+
+REVIEWER_NO_TOOL = "Nobody sees questions asked with this tool. What can't be settled from the conversation and the change can go in the result."
+
+
+def question_for_chat(task_id, request, question):
+    return f"""From the Factory, task {task_id}. The builder asked a question. This task waits for an answer; other tasks keep going.
+
+The brief:
+
+{request}
+
+The question:
+
+{question}
+
+`factory fix {task_id} "<answer>"` sends the answer to the builder. `factory show {task_id}` prints every step so far."""
+
+
+def stopped_for_chat(task_id, request, why):
+    return f"""From the Factory, task {task_id}. The task has stopped:
+
+{why}
+
+The brief:
+
+{request}
+
+`factory fix {task_id}` tries again from where it stopped. `factory fix {task_id} "<words>"` also gives the words to the builder. `factory show {task_id}` prints every step so far."""
+
+
+def news_for_chat(task_id, request, news):
+    return f"""From the Factory, task {task_id}. {news}
+
+The brief:
+
+{request}"""
+
+
+def ready(url):
+    return f"The pull request is ready to merge: {url}"
+
+
+def closed(url):
+    return f"The pull request was closed without merging: {url}"
+
+
+def unpushed(branch, commit, repo):
+    return f"\n\nThe builder's newest work is not part of it. That is on the branch {branch} in {repo}, up to commit {commit[:10]}, and was not pushed."
+
+
+def after_merge(url, checks, failed, running, limit):
+    def listed(some):
+        return "\n".join(f"- {c['name']} ({c['result']}): {c['link']}" for c in some)
+
+    if not checks:
+        return f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {url}"
+    still = f"This was still running when the {limit}-minute wait ended:\n\n{listed(running)}"
+    if failed:
+        text = f"The pull request was merged, and this failed afterwards:\n\n{listed(failed)}"
+        return f"{text}\n\n{still}" if running else text
+    if running:
+        return f"The pull request was merged. {still}"
+    return f"The pull request was merged, and everything GitHub ran on it afterwards passed: {url}"

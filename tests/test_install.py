@@ -14,7 +14,8 @@ from computer import REPO, Computer
 # Every add-on, in the order of the starter config, also the ones that are off in it.
 LISTED = [line.lstrip("# ").split()[0] for line in (REPO / "configs/starter/add-ons.txt").read_text().splitlines() if line]
 ALL = [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
-STAYS = (".config/backups/list.toml", ".config/shared-memory/leave-out")  # the person's, once it is there
+# The person's, and what Backups keeps about its runs.
+STAYS = (".config/backups/list.toml", ".config/backups/list.last-run.json", ".config/shared-memory/leave-out")
 
 
 class InstallTest(unittest.TestCase):
@@ -80,7 +81,7 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("all"))
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
         together, saved_chats = page("working-together"), page("context-layer")
-        chats = "\n".join([together, self.computer.text("code/factory/factory/page.md"), saved_chats])
+        chats = "\n".join([together, (REPO / "tools/factory/factory/page.md").read_text(), saved_chats])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
@@ -165,7 +166,7 @@ class InstallTest(unittest.TestCase):
             for place in (
                 "ian-stack/data/chats/one.txt", ".local/share/factory/factory.db", ".local/share/intake/record.json",
                 "backups/nights/2026-01-01_030000/a", ".config/intake/telegram.toml",
-                ".config/backups/list.toml", ".local/share/factory/settings.json", ".config/shared-memory/leave-out", "code/factory/mine.py",
+                ".config/backups/list.toml", ".local/share/factory/settings.json", ".config/shared-memory/leave-out", "code/ian-stack/tools/factory/mine.py",
             )
         }  # fmt: skip
         self.computer.config("all")
@@ -175,7 +176,7 @@ class InstallTest(unittest.TestCase):
     def test_what_could_not_be_undone_is_said_and_tried_again(self):
         self.works(self.computer.install("all"))
         self.computer.config("all", *(name for name in ALL if name not in self.needing("intake")))
-        program = self.computer.home / "code/intake/intake.py"
+        program = self.computer.home / "code/ian-stack/tools/intake/intake.py"
         program.chmod(0o644)
         done = self.computer.install()
         self.assertEqual(done.returncode, 1)
@@ -209,7 +210,7 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(after.pop("my-config/add-ons.txt"), ("a file", "nothing-here\n", False))
                 self.assertEqual({p: w for p, w in after.items() if p not in STAYS}, before)
                 self.assertFalse(self.computer.record.exists())
-                for place in (saved.parents[1], config.parent, self.computer.repo, self.computer.home / "code/factory"):
+                for place in (saved.parents[1], config.parent, self.computer.repo):
                     self.assertTrue(place.exists())
                     self.assertIn(str(place).replace(f"{self.computer.home}/ian-stack", "~/ian-stack"), done.stdout)
                 for place in ("~/.config/backups", "~/.config/shared-memory", "settings.json.before-ian-stack-"):
@@ -220,7 +221,7 @@ class InstallTest(unittest.TestCase):
     def test_remove_says_what_it_could_not_take_out_and_what_was_changed(self):
         self.works(self.computer.install("all"))
         page = self.computer.put(".config/t3-setups/ian-stack.md", "changed by hand")
-        program = self.computer.home / "code/intake/intake.py"
+        program = self.computer.home / "code/ian-stack/tools/intake/intake.py"
         program.chmod(0o644)
         done = self.computer.install("--remove")
         self.assertEqual(done.returncode, 1)
@@ -300,12 +301,33 @@ class InstallTest(unittest.TestCase):
         (mine / ".git").write_text("gitdir: somewhere")
         self.assertIn("my-config is a git worktree", self.computer.install().stderr)
 
-    def test_the_tools_go_next_to_this_repo_wherever_it_is(self):
+    def test_the_four_tools_come_from_this_repo_and_others_go_next_to_it(self):
         self.computer.repo = self.computer.home / "elsewhere/stack"
         self.computer.bring()
-        self.works(self.computer.install("starter"))
-        link = self.computer.home / ".config/intake/wakes/backups-late"
-        self.assertEqual(link.resolve(), (self.computer.home / "elsewhere/intake/examples/wakes/backups-late").resolve())
+        self.computer.add_on("another", 'tool = "another"')
+        self.computer.config("mine", *ALL, "another")
+        self.works(self.computer.install("mine"))
+        self.assertEqual({folder.name for folder in self.computer.repo.parent.iterdir()}, {"stack", "another"})
+        folders = {call.split()[-1] for call in self.computer.calls() if call.startswith("uv tool install")}
+        repo = self.computer.repo.resolve()
+        self.assertEqual(folders, {str(repo / "tools/factory"), str(repo / "tools/shared-memory"), str(repo.parent / "another")})
+
+    def test_a_computer_where_each_tool_had_its_own_repo(self):
+        """Before December 2026 the four tools were repos next to this one, and add-ons found them there."""
+        self.works(self.computer.install("all"))
+        new, record = comparable(self.computer.everything()), self.computer.record.read_text()
+        self.computer = self.new()
+        for tool in (self.computer.repo / "tools").iterdir():
+            tool.rename(self.computer.repo.parent / tool.name)
+        for file in self.computer.repo.glob("add-ons/*/add-on.toml"):
+            file.write_text(file.read_text().replace("{tools}", "{code}"))
+        self.works(self.computer.install("all"))
+        self.assertIn("code/intake/", self.computer.record.read_text())
+        self.computer.bring()
+        self.computer.config("all", *ALL)
+        self.works(self.computer.install())
+        self.assertEqual(comparable(self.computer.everything()), new)
+        self.assertEqual(json.loads(self.computer.record.read_text()), json.loads(record))
 
     def test_it_does_not_install_from_the_folder_the_saved_chats_go_in(self):
         self.computer.repo = self.computer.home / "ian-stack"
@@ -314,16 +336,17 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.computer.calls(), [])
 
     def test_a_private_tool_comes_with_githubs_command_line(self):
-        self.computer.config("mine", "factory")
+        self.computer.add_on("another", 'tool = "another"')
+        self.computer.config("mine", "another")
         for sign in ("private", "signed-out"):
             (self.computer.state / sign).touch()
         done = self.computer.install("mine")
-        self.assertIn("factory can't be fetched: fatal: could not read Username", done.stderr)
+        self.assertIn("another can't be fetched: fatal: could not read Username", done.stderr)
         self.assertIn("gh auth login", done.stderr)
         self.assertFalse(self.computer.record.exists())
         (self.computer.state / "signed-out").unlink()
         self.works(self.computer.install("mine"))
-        self.assertIn("gh repo clone IanStacked/factory", "\n".join(self.computer.calls()))
+        self.assertIn("gh repo clone IanStacked/another", "\n".join(self.computer.calls()))
 
     # Services
 
@@ -517,7 +540,7 @@ class InstallTest(unittest.TestCase):
         add("same-file", '[links]\n"~/.config/intake/phone" = "add-on.toml"')
         add("two-messages", 'message = "true"')
         add("no-link", '[links]\n"{home}/x" = "nope"')
-        add("no-link-in-a-tool", '[links]\n"{home}/x" = "{code}/intake/nope"')
+        add("no-link-in-a-tool", '[links]\n"{home}/x" = "{tools}/intake/nope"')
         add("no-service", 'services = ["nope.service"]')
         add("no-restart", 'restart = ["nope.service"]')
         for name, says in {  # these only have to end before anything is in place, and name the add-on
@@ -547,14 +570,14 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(self.computer.calls(), calls)
 
     def test_a_mistake_that_shows_once_a_tool_is_fetched_changes_nothing(self):
-        self.computer.add_on("no-page", 'page = "{code}/factory/mine.md"')
-        self.computer.config("wrong", "no-page", "factory")
+        self.computer.add_on("no-page", 'repo = "another"\npage = "{code}/another/mine.md"')
+        self.computer.config("wrong", "no-page")
         before = self.computer.everything()
         done = self.computer.install("wrong")
         self.assertIn("no-page can't be used", done.stderr)
         self.assertEqual(self.computer.everything(), before)
         self.assertFalse(self.computer.record.exists())
-        self.assertEqual([call.split()[:3] for call in self.changing()], [["git", "clone", "https://github.com/IanStacked/factory.git"]])
+        self.assertEqual([call.split()[:3] for call in self.changing()], [["git", "clone", "https://github.com/IanStacked/another.git"]])
 
     def test_which_config(self):
         self.assertIn("There is no config mine", self.computer.install("mine").stderr)

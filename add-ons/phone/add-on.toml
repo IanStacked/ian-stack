@@ -2,7 +2,7 @@ about = "One line to the phone, by Telegram, when Intake opens a chat"
 needs = ["intake"]
 
 [links]
-"{home}/.config/intake/phone" = "{code}/intake/examples/phone"
+"{home}/.config/intake/phone" = "{tools}/intake/examples/phone"
 
 [checks]
 "Intake can reach your phone" = ["test", "-e", "{home}/.config/intake/telegram.toml"]

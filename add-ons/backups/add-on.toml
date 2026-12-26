@@ -1,13 +1,12 @@
 about = "Saves the chats and records every night. What it saves is in ~/.config/backups/list.toml"
 programs = ["rsync"]
 
-repo = "backups"
-install = ["{code}/backups/backups.py", "install"]
-uninstall = ["{code}/backups/backups.py", "uninstall"]
+install = ["{tools}/backups/backups.py", "install"]
+uninstall = ["{tools}/backups/backups.py", "uninstall"]
 
 [starters]
 "{home}/.config/backups/list.toml" = "list.toml"
 
 [checks]
 "It runs every night" = ["sh", "-c", "systemctl --user is-active backups.timer || launchctl print gui/$(id -u)/com.ianstacked.backups"]
-"The last backup is good" = ["{code}/backups/backups.py", "status"]
+"The last backup is good" = ["{tools}/backups/backups.py", "status"]

@@ -56,13 +56,13 @@ my-config/
       page.md
 ```
 
-An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. Tools are fetched from Ian's GitHub account.
+An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. The four tools are in this repo, and any other that an add-on names is fetched from Ian's GitHub account.
 
 Give it a short `README.md` that says it is built on [Ian Stack](https://github.com/IanStacked/ian-stack) and holds only what is yours, so whoever finds it knows where the rest comes from.
 
 ## Turn something off, or take it all out
 
-To turn something off, delete its line and run `./install`. That takes away what the add-on put in place and nothing else. What belongs to you stays: files install didn't make, everything a tool saved (chats, the Factory's record, backups, sign-ins), the backup list, the list of setups to leave out, the Factory's settings, and each tool's folder of code. If another add-on on the list needs the one you deleted, install says which and changes nothing.
+To turn something off, delete its line and run `./install`. That takes away what the add-on put in place and nothing else. What belongs to you stays: files install didn't make, everything a tool saved (chats, the Factory's record, backups, sign-ins), the backup list, the list of setups to leave out, the Factory's settings, and the code of tools. If another add-on on the list needs the one you deleted, install says which and changes nothing.
 
 `./install --remove` takes out everything, the base and the three IS setups too. Run it from a terminal or a Naked chat, because IS chats stop working. It needs no config, and ends with a list of what is still there and where. That is yours, and it never deletes it.
 
@@ -70,7 +70,9 @@ On Linux, `loginctl disable-linger` undoes the one thing setup did outside of `i
 
 ## Update
 
-Run `git pull` here and in the tools' folders next to this one, then `./install` here right away, because files that moved leave links that lead nowhere until then.
+Run `git pull` here, then `./install` right away, because files that moved leave links that lead nowhere until then. If your config uses tools from other repos, those are next to this one: pull them first.
+
+**If you set this up before December 27, 2026,** the four tools were repos next to this one. Do the same, and `./install` switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
 
 A running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
 
@@ -126,7 +128,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
 | `[environment]` | Environment variables for chats |
 | `[setups.ID]` | Another setup in T3 Code, `like` one of the base's, with what is different |
-| `repo`, `tool` | One of Ian's repos to fetch. A `tool` is also installed as a command, again on every install |
+| `repo`, `tool` | One of Ian's repos to fetch next to this one, if it isn't in `tools/` here. A `tool` is also installed as a command, again on every install |
 | `[services.NAME]` | A program to keep running, as above |
 | `services`, `restart` | The same for services you bring your own file for: lists of file names, to keep running and to restart on every install. The files go in `{home}/.config/systemd/user/`, or `{home}/Library/LaunchAgents/` on a Mac, by `[files]` or `[links]` |
 | `cron` | Lines for the crontab |
@@ -136,7 +138,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `[starters]` | Files to put there once. After that they are yours |
 | `[checks]` | What `./install --check` runs: `"What is good" = ["command", "argument"]` |
 
-`{home}` is your home folder, `{code}` is the folder this repo is in, where the tools are too, and `{here}` is the add-on's own folder. They work in `add-on.toml` and in the files it writes. Any other path is inside the add-on's folder.
+`{home}` is your home folder, `{tools}` is `tools/` in this repo, `{code}` is the folder this repo is in, where tools from other repos go, and `{here}` is the add-on's own folder. They work in `add-on.toml` and in the files it writes. Any other path is inside the add-on's folder.
 
 ## Keep your config clean
 
@@ -147,7 +149,7 @@ Everything an `add-on.toml` can say, all of it optional:
 
 ## How install works
 
-[`install`](install) fetches the code of tools that aren't here yet, and works out everything that belongs in place: every file is read and every text is made. Only then does it write anything. So if an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it stops there and nothing in place has changed. After that it takes away what came off the list, puts everything in place, and shows whether each add-on works. `./install --check` only does that last part.
+[`install`](install) fetches the code of tools from other repos that isn't there yet, and works out everything that belongs in place: every file is read and every text is made. Only then does it write anything. So if an add-on doesn't exist, needs one that isn't there, has a mistake in it, or wants the same place as another, it stops there and nothing in place has changed. After that it takes away what came off the list, puts everything in place, and shows whether each add-on works. `./install --check` only does that last part.
 
 - Links and services lead into this folder and your config's, so keep both where they are. A git worktree of either refuses to install, because it would break when the worktree is deleted.
 - It remembers what it put in place in `~/ian-stack/installed.json`. Only that is ever taken away.
@@ -163,7 +165,13 @@ The base is [`connect/`](connect): the three setups in T3 Code, Claude's setting
 python3 -m unittest discover tests
 ```
 
-GitHub runs them on every pull request, and again on main after each merge. They run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
+Each tool has its own tests too. This runs all five, one after the other:
+
+```
+(for folder in . tools/*; do (cd $folder && uv run --no-project --with pytest python -m pytest -q tests) || exit 1; done)
+```
+
+GitHub runs all of them on every pull request, and again on main after each merge. The ones here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
 
 ## Restore a computer
 

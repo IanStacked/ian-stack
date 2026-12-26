@@ -1,0 +1,108 @@
+# Factory
+
+Takes an approved change to a pull request ready to merge, while the chat that asked stays in charge of scope and what ships.
+
+Works with any model and in any repo. Our own checks run on our side, and anything a repo or GitHub adds is extra.
+
+## How it works
+
+1. A chat hands over a short brief with `factory start`. The Factory also snapshots the chat's conversation from T3 Code so the builder and reviewer see what the person actually said.
+2. One agent, the builder, works on it in its own copy of the project, on its own branch.
+3. The Factory runs the project's own tests there. The builder says which command that is, unless the task came with one.
+4. A fresh advisory reviewer gets the conversation, the brief, the change and the test results, and reports **Breaks** (concrete failures in normal use) and **Can go** (code that could be cut or simplified). The reviewer has no veto.
+5. The Factory sends the diff size, test result, builder's note and reviewer's findings straight to the chat that asked. That chat decides:
+   - `factory fix <task> "<words>"` sends its own directive to the builder. After the fix, tests re-run and the same reviewer checks only the fix diff for regressions, then reports back to the chat.
+   - `factory ship <task> "<notes>"` pushes the branch and opens (or updates) the pull request. Any reviewer findings raised during review are shown on the pull request beside the chat's notes, so the person sees what was left alone and why before merging.
+6. Once the pull request is open, the Factory looks at it every minute. Comments, failed checks and conflicts are sent to the chat that asked, which decides whether to send a directive with `factory fix`. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed before pushing. A check that finished in any way but passed, neutral or skipped, such as cancelled, counts as failed, and only the newest run of each check counts. This lasts until the pull request is merged or closed, also while the task waits for the chat.
+7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
+8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. The chat is told only if one failed or still runs after two hours, so it can be settled once the pull request is merged. If they all pass, or nothing starts within ten minutes, the task ends without a message. `factory show <task>` has the result either way.
+
+If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
+
+A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does an error that stops a task three times in a row. Other tasks keep going.
+
+`factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. An agent already at work finishes its turn, because the T3 Code command line can't interrupt one, and nothing is done with its result. The branch and an open pull request stay as they are.
+
+A test run is stopped after 30 minutes and counts as failed. When a test run ends for any reason, everything still in its process group is stopped too. A process that detached itself into its own session is not. A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
+
+Comments from people without access to the repo are saved but not sent to the chat, because on a public repo anybody can write one.
+
+## Your own pages
+
+Markdown files (`.md`) in `~/.local/share/factory/pages` are given to every builder and every reviewer, whichever model it is. They come whole, in order of file name, at the start of the agent's first message, with nothing added around them. The folder is read each time an agent starts, so an edited page counts from the next agent on, and `factory show <task>` prints what each one got.
+
+The Factory comes with no pages. Without any, agents get only the Factory's own messages.
+
+## The guard
+
+A push from a builder's or a reviewer's copy of a project is refused if it would overwrite commits on any branch or delete the main branch. A commit or a push is refused if it adds a secret:
+
+- a file named like one, such as `.env`, `*.pem`, `*.key` or `id_rsa`. `.env.example`, `.env.sample` and `.env.template` are fine.
+- a line with a private key, or with what looks like a whole GitHub, Anthropic, OpenAI, AWS or live Stripe key.
+
+A push is checked commit by commit, for the commits its remote doesn't have yet, so a secret that a later commit removes is still refused. The full lists are in `guard.sh`. Git itself does the refusing, so it is the same for every model and every project.
+
+1. Before a commit or a push, git runs a small script called a hook. `factory run` puts the guard, `guard.sh`, in `~/.local/share/factory/hooks` under the name of every hook.
+2. Before an agent starts, the Factory adds one entry to the project's `.git/config`. It tells git to use that folder in copies named the way T3 Code names the Factory's, such as `factory-54f14a-…`. It is there before the copy is, so the guard is on when the agent starts. The person's own checkout has another name, so git ignores the entry there.
+3. After its own check, the guard runs the project's own hook, wherever the project keeps it. If that one refuses, git stops as usual.
+
+The guard is for mistakes. `--no-verify` skips it, a main branch with a name other than `main` or `master` can be deleted, and a project that keeps separate git settings per checkout may not be covered. A checkout somebody names exactly like a Factory copy gets the guard too.
+
+Tools that install hooks, such as `pre-commit install`, can't do so from inside a guarded copy; hooks installed in the person's own checkout run in the copies too.
+
+## Run it
+
+It needs Linux or macOS, Python 3.11, git, the GitHub command line signed in, and T3 Code running. It uses no other packages. On Windows, run it inside WSL (Windows Subsystem for Linux).
+
+```
+uv tool install .
+factory run
+```
+
+`factory run` works on the tasks until it is stopped. Stopping it also stops its test runs, while agents finish their turns. Running it again carries on from the last saved step, once an agent still at work on the task is done.
+
+```
+factory models
+factory start "the brief"
+factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.3-astra "the brief"
+factory start --reviewer-effort medium "the brief"
+factory fix <task> "fix X, cut Y, leave Z alone"
+factory ship <task> "left Z alone because..."
+factory cancel <task>
+factory show
+factory show <task>
+```
+
+The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. Without the flags, a task uses the defaults in `~/.local/share/factory/settings.json`:
+
+```json
+{
+  "builder": "claudeAgent:claude-opus-5-6",
+  "builder_effort": "high",
+  "reviewer": "codex:gpt-6.3-astra",
+  "reviewer_effort": "medium"
+}
+```
+
+A default effort belongs to the default model: a task that names another model gets that one's built-in level, unless it names an effort too.
+
+The builder and the reviewer are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
+
+`factory show` lists every task, and `factory show <task>` prints every step of one: the brief, what each agent was told and answered, the tests, the review, the decisions and the pull request. Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
+
+## The code
+
+- `pipeline.py` is what happens to a task, one move at a time.
+- `store.py` is the record, a row per task and a row per step, and reads the default models.
+- `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
+- `guard.py` puts the guard in place, and `guard.sh` is the guard.
+- `t3.py` is everything that knows about T3 Code. Another front end is another file like it.
+- `github.py` is git and GitHub.
+
+## Test
+
+```
+uv run --with pytest python -m pytest -q
+```
+
+GitHub runs them on every pull request, and again on main after each merge.
