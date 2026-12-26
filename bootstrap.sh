@@ -36,7 +36,7 @@ main() {
   fi
 
   missing=""
-  for program in git curl python3; do have "$program" || missing="$missing $program"; done
+  for program in git curl python3 rsync; do have "$program" || missing="$missing $program"; done
   fetched=""
   case "$config" in
     "" | *://* | git@*) ;;

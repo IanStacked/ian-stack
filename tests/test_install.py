@@ -539,19 +539,37 @@ class InstallTest(unittest.TestCase):
         return [call for call in self.computer.calls() if call.startswith(f"t3 {do}")]
 
     def test_t3_settings_and_the_theme_are_set_and_what_was_there_comes_back(self):
+        own = self.computer.put(".t3/userdata/themes/night.json", "their own")
         before = {"mine": None, "idle": {"minutes": 5}, "defaultTheme": "ember"}
         self.computer.put(".t3/userdata/settings.json", json.dumps(before))
         self.t3('theme = "night.json"\n[t3.settings]\nautoSettle = true\nidle = {minutes = 30, on = true}')
         self.works(self.computer.install("mine"))
-        after = {**before, "idle": {"minutes": 30, "on": True}, "autoSettle": True, "defaultTheme": "night"}
+        after = {**before, "idle": {"minutes": 30, "on": True}, "autoSettle": True, "defaultTheme": "ian-stack-night"}
         self.assertEqual(self.t3_says(), after)
-        self.assertEqual(json.loads(self.computer.text(".t3/userdata/themes/night.json")), {"name": "Night"})
+        self.assertEqual(json.loads(self.computer.text(".t3/userdata/themes/ian-stack-night.json")), {"name": "Night"})
         self.works(self.computer.install())
-        self.assertEqual(self.t3_calls("theme"), ["t3 theme set night"])  # setting it again would switch every open window
+        self.assertEqual(self.t3_calls("theme"), ["t3 theme set ian-stack-night"])  # setting it again would switch every open window
         self.computer.config("mine")
         self.works(self.computer.install())
         self.assertEqual(self.t3_says(), before)
-        self.assertFalse((self.computer.home / ".t3/userdata/themes/night.json").exists())
+        self.assertEqual([(file, file.read_text()) for file in own.parent.iterdir()], [(own, "their own")])
+
+    def test_when_t3_refuses_a_theme_or_a_version_the_rest_is_put_in_place(self):
+        """An unknown theme, and a preview without a terminal, which the real one refuses too."""
+        self.t3('version = "preview"\ntheme = "nope"\n[t3.settings]\nsame = 1')
+        self.computer.config("mine", "mine", "factory", "context-layer")
+        done = self.computer.install("mine")
+        self.assertEqual(done.returncode, 1)
+        for line in ("defaultTheme in T3 Code's settings isn't up to date", "T3 Code is 0.1.0, and not preview", "ok      factory", "ok      context-layer"):
+            self.assertIn(line, done.stdout)
+        self.assertIn("No theme named nope", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual(self.t3_says(), {"same": 1})
+        self.t3('version = "stable"\ntheme = "ember"\n[t3.settings]\nsame = 1')
+        self.works(self.computer.install())
+        self.computer.config("mine")
+        self.works(self.computer.install())
+        self.assertEqual(self.t3_says(), {})
 
     def test_removing_clears_a_theme_and_keeps_a_setting_the_person_changed(self):
         self.t3('theme = "ember"\n[t3.settings]\nchanged = 1\nsame = 1')
@@ -652,12 +670,13 @@ class InstallTest(unittest.TestCase):
     def test_an_update_that_cannot_be_done_changes_nothing(self):
         commit = self.with_repos()
         commit("ian-stack", {"new": "1"})
-        commit("another", {"code": "2"})
+        commit("another", {"code": "2", "extra": "theirs"})
         another = self.computer.repo.parent / "another"
         git = lambda *args: subprocess.run(["git", "-C", another, *args], env=self.computer.env, check=True)
         before, calls = self.computer.everything(), self.changing()
         for change, why in (
-            (lambda: (another / "code").write_text("mine"), f"{another} has changes that aren't committed."),
+            (lambda: (another / "extra").write_text("mine"), "'extra' would be overwritten"),
+            (lambda: (another / "extra").unlink() or (another / "code").write_text("mine"), f"{another} has changes that aren't committed."),
             (lambda: git("commit", "-qam", "mine"), f"{another} and its remote each have commits"),
             (lambda: git("checkout", "-q", "--detach"), f"{another} can't be updated"),
         ):
@@ -673,6 +692,16 @@ class InstallTest(unittest.TestCase):
         commit("my-config", {"add-ons.txt": "t3\n", "add-ons/t3/add-on.toml": '[t3]\nversion = "stable"'})
         self.works(self.computer.install("--update"))
         self.assertEqual((self.computer.state / "t3-version").read_text(), "0.2.0")
+
+    def test_an_update_pulls_a_config_in_a_folder_of_its_repo(self):
+        commit = self.with_repos()
+        commit("dots", {"stack/add-ons.txt": "chat-title\ncontext-layer\n"})
+        dots = self.computer.home / "dots"
+        subprocess.run(["git", "clone", "-q", "https://github.com/IanStacked/dots.git", dots], env=self.computer.env, check=True)
+        self.works(self.computer.install("dots/stack"))
+        commit("dots", {"stack/add-ons.txt": "working-together\n"})
+        self.assertIn(f"{dots}: 1 new commit\n", self.computer.install("--update").stdout)
+        self.assertIn("working-together:", self.computer.install("--check").stdout)
 
     # A computer with nothing on it
 
@@ -729,12 +758,13 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
 
     def test_one_command_says_what_is_missing_before_it_changes_anything(self):
         self.nothing_yet()
-        for program in ("git", "gh"):
+        for program in ("git", "rsync", "gh"):
             (self.computer.programs / program).rename(self.computer.state / program)
-        self.assertIn("then run this again: git gh\n", self.bootstrap("IanStacked/my-config").stderr)
-        self.assertIn("then run this again: git\n", self.bootstrap().stderr)
+        self.assertIn("then run this again: git rsync gh\n", self.bootstrap("IanStacked/my-config").stderr)
+        self.assertIn("then run this again: git rsync\n", self.bootstrap().stderr)
         self.assertEqual(self.computer.calls(), [])
-        (self.computer.state / "git").rename(self.computer.programs / "git")
+        for program in ("git", "rsync"):
+            (self.computer.state / program).rename(self.computer.programs / program)
         self.computer.put("ian-stack/installed.json", "{}")  # installed from a repo in another folder
         self.assertIn("already on this computer", self.bootstrap().stderr)
         self.assertFalse(self.computer.repo.exists())

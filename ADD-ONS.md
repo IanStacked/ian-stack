@@ -70,9 +70,9 @@ On Linux, `loginctl disable-linger` undoes the one thing setup did outside of `i
 
 ## Update
 
-Run `./install --update`. It pulls this repo, your config if that is a repo with a remote, and the repos of other tools your config uses. Then it installs, and restarts the services on your list, such as the Factory, so they use the new code. The Factory picks up its tasks where they were.
+Run `./install --update`. It pulls this repo, your config if it is in a repo with a remote, and the repos of other tools your config uses. Then it installs, and restarts the services on your list, such as the Factory, so they use the new code. The Factory picks up its tasks where they were.
 
-If one of the repos has changes that aren't committed, or commits that its remote doesn't have while the remote has new ones, it says which, and no repo or anything in place has changed.
+If one of the repos has changes that aren't committed, commits that its remote doesn't have while the remote has new ones, or a file in the way of a new one, it says which, and no repo or anything in place has changed.
 
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
 
@@ -99,10 +99,12 @@ idleCompaction = {enabled = true}
 All of it is optional, and the starter has none of it.
 
 - **`version`** is an exact one, such as `"0.1.18"`, or a channel: `"stable"`, `"nightly"` or `"preview"`. An exact one is what you get, also if that is older. With a channel, `./install` only acts if T3 Code is on another one, and `./install --update` gets the newest.
-- **`theme`** is the name of one that T3 Code has, such as `"ember"`, or a theme file in the add-on's folder.
+- **`theme`** is the name of one that T3 Code has, such as `"ember"`, or a theme file in the add-on's folder. That one gets `ian-stack-` before its name in T3 Code, so it never takes the place of a theme you have there.
 - **`[t3.settings]`** has keys from the top level of `~/.t3/userdata/settings.json`, each with its whole value. Change something in T3 Code and look there for what it is called. T3 Code leaves out what is the same as its default, so `./install --check` counts a setting that is missing as right once install has set it.
 
 Restarting T3 Code interrupts the chats that are busy. In a terminal it asks first. From inside a chat it never restarts: the new version is ready, and the check says NOT YET until you run `t3 service restart`. If you start T3 Code in a way of your own, and not with `t3 service install` or `t3 up`, restart it that way, and make sure that doesn't name an older version.
+
+If T3 Code can't get the version or set the theme, it says why, everything else is still put in place, and the check says NOT YET.
 
 When it comes off the list, the theme and settings go back to what they were before, except those you changed since. T3 Code stays at the version it has.
 

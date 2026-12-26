@@ -90,7 +90,9 @@ def t3(do, *args):
     if do == "--version":
         print(f"t3 v{version.read_text() if version.exists() else '0.1.0'}")
     elif do == "update":
-        newest = {"stable": "0.2.0", "nightly": "0.2.1-nightly.20261226.1", "preview": "0.3.0-preview.20261226.1"}
+        if "preview" in args:
+            sys.exit("Refusing to install a preview build without confirmation.")
+        newest = {"stable": "0.2.0", "nightly": "0.2.1-nightly.20261226.1"}
         version.write_text(newest[args[1]] if args[0] == "--channel" else args[0])
     elif do == "theme":  # the real one keeps what else is in the settings, and says when it was set
         says = json.loads(settings.read_text()) if settings.exists() else {}

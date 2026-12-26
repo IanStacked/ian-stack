@@ -57,6 +57,18 @@ def run(*command, **options):
     return subprocess.run([str(c) for c in command], check=True, text=True, **options)
 
 
+def tried(*command, **options):
+    """For what the rest doesn't need. If it fails, its own message says why, and the check says what isn't in place."""
+    try:
+        done = subprocess.run([str(c) for c in command], **options).returncode == 0
+    except OSError as error:
+        print(error)
+        done = False
+    if not done:
+        print(f"This didn't work, and the rest goes on: {shlex.join(command)}", flush=True)
+    return done
+
+
 def works(*command):
     try:
         return subprocess.run([str(c) for c in command], capture_output=True).returncode == 0
@@ -157,7 +169,8 @@ def t3_part(folder, version="", theme="", settings={}):
     if not theme.endswith(".json"):
         return version, settings | ({THEME: theme} if theme else {}), {}
     file = folder / theme
-    return version, settings | {THEME: file.stem}, {str(T3 / "themes" / file.name): [filled(file, folder), False]}
+    name = f"ian-stack-{file.stem}"  # never the name of a theme the person made
+    return version, settings | {THEME: name}, {str(T3 / "themes" / f"{name}.json"): [filled(file, folder), False]}
 
 
 def part(a):
@@ -287,8 +300,10 @@ def pull(config, add_ons):
     """Get the newest of this repo, the config's and those of other tools, or of none. Says whether this one changed."""
     if not (HERE / ".git").exists():
         stop(f"{HERE} isn't a git clone, so it can't be updated.")
-    behind = {}
-    for repo in dict.fromkeys([HERE, config, *code_needed(add_ons).values()]):
+    repos, behind = [HERE, *code_needed(add_ons).values()], {}
+    if works("git", "-C", config, "ls-files", "--error-unmatch", "add-ons.txt"):  # it can be in a folder of its repo
+        repos.append(Path(git(config, "rev-parse", "--show-toplevel")))
+    for repo in dict.fromkeys(repos):
         if not (repo / ".git").exists() or not git(repo, "remote"):
             continue  # one of the tools in here, or a config that is only on this computer
         if git(repo, "status", "--porcelain", "--untracked-files=no"):
@@ -297,6 +312,8 @@ def pull(config, add_ons):
         ours, theirs = map(int, git(repo, "rev-list", "--left-right", "--count", "HEAD...@{upstream}").split())
         if ours and theirs:
             stop(f"{repo} and its remote each have commits the other doesn't.")
+        if theirs:  # stops at a file in the way that git doesn't know, and changes nothing
+            git(repo, "read-tree", "--dry-run", "-m", "-u", "HEAD", "@{upstream}")
         behind[repo] = theirs
     for repo, commits in behind.items():
         if commits:
@@ -371,9 +388,9 @@ def put(whole, crontab, record, updating):
         if not os.path.lexists(place):
             write(Path(place), text.encode(), executable, {})
     connect(whole, record)
-    for version in whole["version"].values():  # from here on it can fail, so everything above is in place by now
+    for version in whole["version"].values():
         update_t3(version, updating)
-    for tool in whole["tools"]:
+    for tool in whole["tools"]:  # this can fail, so everything above is in place by now
         run("uv", "tool", "install", "--reinstall", code_of(tool))
     start(whole["services"], whole["restart"] + (whole["services"] if updating else []))  # they keep running their old code
     for command in whole["install"]:
@@ -425,17 +442,18 @@ def connect(whole, record):
         before = made[name]["before"] if name in made else {name: settings[name]} if name in settings else {}
         made[name] = {"before": before, "value": value}
         new[name] = value
+    theme, themed = new.pop(THEME, None), settings.get(THEME)
+    new |= {THEME: themed} if themed else {}  # `t3 theme` changes this one, and tells open windows to switch
     if new != settings:
         T3.mkdir(parents=True, exist_ok=True)
         if settings:
             shutil.copy2(T3 / "settings.json", T3 / f"settings.json.before-ian-stack-{int(time.time())}")
-        if (theme := new.get(THEME)) != settings.get(THEME):
-            run("t3", "theme", *(["set", theme] if theme else ["clear"]))  # it also tells open windows to switch
-            new = {name: value for name, value in new.items() if THEME not in name}
-            new |= {name: value for name, value in t3_settings().items() if THEME in name}
         file = T3 / "settings.json.new"
         file.write_text(json.dumps(new, indent=2))
         file.replace(T3 / "settings.json")
+    if theme != themed and not tried("t3", "theme", *(["set", theme] if theme else ["clear"])):
+        made.pop(THEME, None)
+        made |= {name: was for name, was in record["settings"].items() if name == THEME}  # as it was, to try again
     record["setups"], record["settings"] = whole["setups"], made
 
 
@@ -451,8 +469,8 @@ def update_t3(version, updating):
     channel = version in CHANNELS
     if not fits(t3_versions()[0], version) or (channel and updating):
         in_a_chat = "T3CODE_THREAD_ID" in os.environ  # a restart would end it
-        run("t3", "update", *(["--channel", version] if channel else [version]), "--allow-downgrade",
-            stdin=subprocess.DEVNULL if in_a_chat else None)  # fmt: skip
+        tried("t3", "update", *(["--channel", version] if channel else [version]), "--allow-downgrade",
+              stdin=subprocess.DEVNULL if in_a_chat else None)  # fmt: skip
 
 
 def fits(installed, version):
