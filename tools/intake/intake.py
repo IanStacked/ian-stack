@@ -361,9 +361,12 @@ def install():
 
 
 def uninstall():
+    if not (AGENT if sys.platform == "darwin" else UNITS / "intake.timer").exists():
+        print("It wasn't installed.")
+        return
     if sys.platform == "darwin":
-        AGENT.unlink(missing_ok=True)
         launchctl("bootout", f"gui/{os.getuid()}/{AGENT.stem}", check=True)
+        AGENT.unlink()
     else:
         systemctl("disable", "--now", "intake.timer")
         for name in unit_files():

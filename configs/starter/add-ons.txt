@@ -1,6 +1,5 @@
 # Built on Ian Stack: https://github.com/IanStacked/ian-stack
-# To update, run git pull in the ian-stack folder and in the tools' folders next to it, then ./install in ian-stack.
-# This list stays yours.
+# To update, run git pull and then ./install in the ian-stack folder. This list stays yours.
 
 # A config to start from. Each line is a folder in add-ons/. To turn one off, delete its line and run ./install.
 # A line that starts with # is off.

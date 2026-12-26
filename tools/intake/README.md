@@ -34,7 +34,7 @@ A wake doesn't have to remember anything or know what was already reported. Prin
 Two examples are in `examples/wakes`. They are off until you put them in `~/.config/intake/wakes`:
 
 - `site-down`: a list of addresses. Anything but a good answer is a problem. Copy it and change the list at the top.
-- `backups-late`: asks [backups](https://github.com/IanStacked/backups) for its status. Link it with `ln -s "$PWD/examples/wakes/backups-late" ~/.config/intake/wakes/`, and it finds a `backups` folder next to this one, or in `~/code`. If yours is somewhere else, copy the file and write the path in it. `BACKUPS_BIN` can name it too, but the timer doesn't see what you set in your shell.
+- `backups-late`: asks [backups](../backups) for its status. Link it with `ln -s "$PWD/examples/wakes/backups-late" ~/.config/intake/wakes/`, and it finds a `backups` folder next to this one, or in `~/code`. If yours is somewhere else, copy the file and write the path in it. `BACKUPS_BIN` can name it too, but the timer doesn't see what you set in your shell.
 
 ## How it works
 
@@ -92,7 +92,7 @@ model = "claude-opus-5-6"
 - Turning a wake off ends its problems, so they are reported as resolved.
 - If this computer loses its internet connection, `site-down` reports every site.
 - The chat's agent can do whatever your agents can do in that project. Marking a report as not instructions makes a trick by a stranger less likely to work, not impossible.
-- The opening message tells the agent to hand a fix to the [Factory](https://github.com/IanStacked/factory). If you don't use it, change that message in `words.py`.
+- The opening message tells the agent to hand a fix to the [Factory](../factory). If you don't use it, change that message in `words.py`.
 
 ## The code
 

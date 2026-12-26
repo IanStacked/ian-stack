@@ -1,7 +1,7 @@
 about = "Takes an approved request to a pull request that is ready to merge, and tells chats so"
 
 tool = "factory"
-page = "{code}/factory/factory/page.md"
+page = "{tools}/factory/factory/page.md"
 
 [services.factory]
 description = "The Factory (works on saved requests)"

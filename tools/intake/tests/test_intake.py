@@ -486,6 +486,7 @@ class Commands(World):
             self.assertIn(f'ExecStart=/usr/bin/env python3 "{ROOT}/intake.py" run', service)
             self.assertIn(f'Environment="PATH={self.fake}:/usr/bin:/bin"', service)
             intake.uninstall()
+            intake.uninstall()  # nothing left to undo, and that is fine
         self.assertEqual(list(intake.UNITS.iterdir()), [])
         self.assertEqual((self.fake / "systemctl.log").read_text().splitlines(), [
             "--user daemon-reload", "--user enable --now intake.timer",
@@ -525,6 +526,7 @@ state.write_text(after[now])
                 "StartInterval": 60,
                 "StandardErrorPath": str(self.home / "Library/Logs/intake.log"),
             })  # fmt: skip
+            intake.uninstall()
             intake.uninstall()
         self.assertFalse(intake.AGENT.exists())
         out, look, start = f"bootout {job}", f"print {job}", f"bootstrap {domain} {intake.AGENT}"

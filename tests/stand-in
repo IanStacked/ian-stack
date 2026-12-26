@@ -5,7 +5,6 @@ What they do is kept in $STATE: `calls` has every command, `active` a file for e
 """
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -80,7 +79,8 @@ def gh(what, do, name, place):
 
 
 def clone(repo, place):
-    shutil.copytree(Path(__file__).resolve().parent / "tools" / Path(repo).name, place)
+    Path(place).mkdir()
+    (Path(place) / "README.md").write_text(f"Made up: {repo}")
 
 
 programs = {"systemctl": systemctl, "launchctl": launchctl, "crontab": crontab, "uv": uv, "git": git, "gh": gh}

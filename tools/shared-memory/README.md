@@ -53,7 +53,7 @@ Any other tool can run `shared-memory check-in --chat ID --folder FOLDER`, which
 
 Each program in `~/.config/shared-memory/add-ons` adds what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER`, `SHARED_MEMORY_CHAT` and `SHARED_MEMORY_SINCE`, the time of the chat's last check-in in seconds, or of 24 hours ago on its first. All run at once and are stopped after 2 seconds. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
 
-`add-ons/what-changed` in this repo prints the commits made since that time. It is off until it is copied there.
+`add-ons/what-changed` in this folder prints the commits made since that time. It is off until it is copied there.
 
 ## Deleting and leaving out
 

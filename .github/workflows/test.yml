@@ -10,7 +10,20 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [".", tools/factory, tools/shared-memory, tools/intake, tools/backups]
+        os: [ubuntu-latest]
+        include:
+          - {folder: tools/intake, python: "3.11"}  # the oldest it says it works with
+          - {folder: tools/backups, os: macos-latest}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - run: python3 -m unittest discover tests
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python || '3.12' }}
+          enable-cache: false
+      - run: uv run --no-project --with pytest python -m pytest -q tests
+        working-directory: ${{ matrix.folder }}

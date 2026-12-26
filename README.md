@@ -6,17 +6,18 @@ the app you talk to them in. You need T3 Code for this.
 
 ## What's here
 
-Four tools. Each is its own project and does one job:
+Four tools, each in its own folder in [`tools/`](tools). Each does one job and
+works without the others:
 
-- [Context layer](https://github.com/IanStacked/shared-memory): saves your
+- [Context layer](tools/shared-memory): saves your
   chats as text on your computer, and tells each chat what you said in your
   other chats on the same project.
-- [Factory](https://github.com/IanStacked/factory): takes a change you
+- [Factory](tools/factory): takes a change you
   approved, has one agent build it and another review it, and brings back a
   pull request. Your project has to be on GitHub for this one.
-- [Intake](https://github.com/IanStacked/intake): opens a chat when something
+- [Intake](tools/intake): opens a chat when something
   breaks. It starts out watching only your backups, and you add the rest.
-- [Backups](https://github.com/IanStacked/backups): saves it all every night.
+- [Backups](tools/backups): saves it all every night.
 
 And what connects them:
 
@@ -32,10 +33,9 @@ And what connects them:
 Do this yourself, or give an agent the link to this page and ask it to set up
 Ian Stack. It runs on Linux and macOS, and on Windows inside WSL.
 
-1. **Read the source.** Clone this repo and the four tools next to each other,
-   in any folder except your home folder itself, because `~/ian-stack` is where
-   the saved chats go. Read `install`, `connect/`, the add-ons on the starter
-   list, and the tools' code. If you're an agent, tell the person what it will
+1. **Read the source.** Clone this repo into any folder except your home folder
+   itself, because `~/ian-stack` is where the saved chats go. Read `install`,
+   `connect/`, the add-ons on the starter list, and the code in `tools/`. If you're an agent, tell the person what it will
    do on their computer, from the code and not from this page: what it saves,
    what runs by itself, what agents can do, and what changes for them. Go on
    when they say yes.
@@ -62,7 +62,7 @@ updating is easy.
 - **Turn something off:** delete its line and run `./install`.
 - **Tell chats how you work:** they start with
   [my page](add-ons/working-together/page.md). Change it or write your own.
-- **Update:** run `git pull` here and in the tools' folders, then `./install`.
+- **Update:** run `git pull` here, then `./install`.
 - **Remove it all:** run `./install --remove` in a terminal. Your chats and
   data stay.
 
