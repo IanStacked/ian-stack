@@ -287,6 +287,23 @@ class Nights(BackupTest):
         self.assertEqual(self.nights(), ["2026-01-20"])
         self.assertEqual((self.restore(data) / "things/a.txt").read_text(), "one")
 
+    def test_something_optional_is_skipped_only_until_it_has_been_saved(self):
+        other, record = self.top / "other", self.top / "last-run.json"
+        data = self.list(f'[[save]]\nname = "other"\npath = "{other}"\noptional = true')
+        failed, text = self.quietly(backups.run, data, record)
+        self.assertFalse(failed)
+        self.assertIn(f"other: skipped, because {other} isn't there", text)
+        wrong, text = self.quietly(backups.status, data, record, datetime.now())
+        self.assertFalse(wrong)
+        self.assertIn("other: skipped", text)
+        self.assertEqual(os.listdir(self.restore(data)), ["things"])
+
+        self.write("../other/file.txt", "x")
+        self.save(data, day=400)
+        shutil.rmtree(other)
+        with self.assertRaisesRegex(backups.Problem, "^other: .* does not exist"):
+            self.save(data, day=401)
+
     def test_what_the_list_names_must_not_vanish_during_the_copy(self):
         real = backups.rsync
         cases = (("/a.txt", "", "a.txt"), ("", 'only = ["sub"]', "sub"), ("", 'only = ["a.txt"]', "a.txt"), ("", "", "."))
@@ -492,7 +509,7 @@ class TheList(BackupTest):
                 self.list(extra, places)
 
     def test_mistakes_are_refused(self):
-        for line in ('leave-out = ["x"]', 'leave_out = "x"', "only = []", 'only = ["../x"]', 'only = ["."]'):
+        for line in ('leave-out = ["x"]', 'leave_out = "x"', "only = []", 'only = ["../x"]', 'only = ["."]', 'optional = "yes"'):
             with self.subTest(line), self.assertRaises(backups.Problem):
                 self.list(line)
         with self.assertRaises(backups.Problem):
