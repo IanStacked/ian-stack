@@ -1,6 +1,8 @@
 """End to end on made-up chats: every test fills a folder through the command line and reads the files."""
+import contextlib
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import time
@@ -23,6 +25,7 @@ class World:
     def __init__(self, tmp, monkeypatch, capsys):
         self.tmp, self.chats, self.folder, self.capsys = tmp, tmp / "profile" / "projects", tmp / "data/chats", capsys
         self.t3 = tmp / "t3" / "statev2.sqlite"
+        self.new = False                            # else the folder is one filled before folders had a start
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp / "config"))
 
     def say(self, chat, at, kind, content, sub=None, **more):
@@ -52,6 +55,12 @@ class World:
         self.say(chat, at + 1, "user", [{"type": "tool_result", "tool_use_id": use, "content": printed}], **more)
 
     def fill(self, *more, fails=False):
+        place = self.tmp / "data/read-so-far.db"
+        if not self.new and not place.exists():
+            place.parent.mkdir(exist_ok=True)
+            place.touch(0o600)
+            with contextlib.closing(sqlite3.connect(place)) as db:
+                db.execute("PRAGMA user_version = 1")
         done = cli.main(["--data", str(self.tmp / "data"), "--chats", str(self.chats), "--t3", str(self.t3), *more,
                          "fill"])
         assert bool(done) == fails
@@ -177,6 +186,39 @@ def test_deleted_chats_do_not_come_back_even_when_they_go_on(world):
     world.person("dddd4444", NOW + 5, "a new chat")
     out = world.fill()
     assert "a new chat" in out and len(world.files()) == 1
+
+
+def test_a_new_folder_keeps_only_what_is_said_from_its_first_filling_on(world):
+    world.new = True
+    now = int(time.time())
+    for chat in ("aaaa1111", "bbbb2222"):
+        world.person(chat, NOW, f"old words in {chat}")
+    world.say("bbbb2222", NOW, "user", 5)           # not in a form known here, and never opened
+    os.utime(world.chats / "-made-up/bbbb2222.jsonl", (NOW, NOW))
+    world.thread("t-1")
+    world.item("t-1", NOW, "user_message", text="old words in T3")
+    assert world.fill() == ""
+    world.agent("aaaa1111", now + 60, "a late answer")
+    world.item("t-1", now + 60, "assistant_message", text="a late answer in T3")
+    assert world.fill() == ""                       # no person has typed since the start
+    world.person("aaaa1111", now + 61, "add rye")
+    world.item("t-1", now + 61, "user_message", text="add oats")
+    world.person("cccc3333", now + 62, "add spelt")
+    out = world.fill()
+    assert len(world.files()) == 3 and "old words" not in out
+    assert all(t in out for t in ("a late answer\n", "a late answer in T3\n", "add rye", "add oats", "add spelt"))
+    assert world.fill() == out
+
+
+def test_a_folder_starts_again_when_what_was_read_so_far_is_deleted(world):
+    world.person("aaaa1111", NOW, "add rye")
+    out = world.fill()
+    for left in (world.tmp / "data").glob("read-so-far.db*"):
+        left.unlink()
+    world.new = True
+    assert world.fill() == out
+    world.person("aaaa1111", int(time.time()) + 60, "and oats")
+    assert world.fill().count("add rye") == 1 and len(world.files()) == 2
 
 
 def test_a_left_out_profile_is_not_read(world):
@@ -499,8 +541,6 @@ def test_add_ons_show_under_their_names_and_a_slow_or_broken_one_holds_nothing_u
                        ("quiet", "true"), ("slow", "sleep 30 & sleep 30"), ("off", "echo never")):
         (place / name).write_text(f"#!/bin/sh\n{does}\n")
         (place / name).chmod(0o644 if name == "off" else 0o755)
-    world.person("aaaa1111", NOW, "hello")
-    world.fill()
     began = time.monotonic()
     out = check(world, "--chat", "me", "--folder", "/code/bakery")
     assert time.monotonic() - began < 3

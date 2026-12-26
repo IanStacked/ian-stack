@@ -41,8 +41,8 @@ def main(argv=None):
     p.add_argument("--t3", type=Path, default=Path.home() / ".t3/userdata/statev2.sqlite", metavar="FILE",
                    help="T3 Code's store, read if it is there (default: %(default)s)")
     do = p.add_subparsers(dest="do", required=True, metavar="COMMAND")
-    do.add_parser("fill", help="adds what was said since the last time; prints how many chats that was and "
-                               "what was read")
+    do.add_parser("fill", help="adds what was said since the last time, and the first time starts from now; "
+                               "prints how many chats that was and what was read")
     c = do.add_parser("check-in", help="prints what the person said in their other chats on a project since their "
                                        "last message in this one, word for word; prints nothing when that is nothing",
                       description="Prints what the person said in their other chats on a project since their last "
@@ -93,11 +93,9 @@ def _check_in(a, readers):
     if asked:
         chats = Chats(a.data, readers, wait=2)
         try:
-            # The first filling takes minutes and is not for a message to wait on.
-            if chats.begun():
-                if chats.ours:
-                    chats.fill()
-                text = check_in(chats, *asked, settings() / "add-ons")
+            if chats.ours:
+                chats.fill()
+            text = check_in(chats, *asked, settings() / "add-ons")
         finally:
             chats.close()
     text = hooks.answer(hook, text) if hook else text

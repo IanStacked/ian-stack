@@ -2,8 +2,8 @@
 
 A reader is an object with:
   places                 what it reads, to show a person
-  grown(states)          (source, chat id) of each source that gained something; `states` holds what
-                         `read` last returned for each source
+  grown(states, start)   (source, chat id) of each source that gained something; `states` holds what
+                         `read` last returned for each source, and one not touched since `start` is passed over
   read(source, state)    (records, state): what the source gained since `state`; {} is its beginning
 
 Either raises Unreadable when what it finds is not in a form it knows. Any other error from `read` counts

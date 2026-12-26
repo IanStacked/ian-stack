@@ -2,6 +2,8 @@
 
 What has been read so far is kept beside the folder, not in it, so a deleted chat is known to be
 deleted: its file was written once and is gone.
+
+The folder starts at the moment of its first filling. What was said before then is never added.
 """
 import fcntl
 import hashlib
@@ -64,24 +66,28 @@ class Chats:
         self.db.close()
         os.close(self.lock)
 
-    def begun(self):
-        """Whether a filling has been through everything once."""
-        return bool(self.db.execute("PRAGMA user_version").fetchone()[0])
+    def _start(self):
+        """When the first filling began, in seconds; 1, so everything counts, in a folder older than this rule."""
+        start = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if not start:
+            start = int(time.time())
+            self.db.execute(f"PRAGMA user_version = {start}")
+        return start
 
     def fill(self):
         """Add what was said since last time. Returns how many chats gained something."""
+        self.start = self._start()
         states = {source: json.loads(state) for source, state in self.db.execute("SELECT source, state FROM sources")}
         gained = 0
         for reader in self.readers:
             grown = {}
             try:
-                for source, chat in reader.grown(states):
+                for source, chat in reader.grown(states, self.start):
                     grown.setdefault(chat, []).append(source)
             except Unreadable as e:
                 self.problems.append(str(e))
             gained += self._take_in(reader, grown, states)
         self._say_problems()
-        self.db.execute("PRAGMA user_version = 1")
         return gained
 
     def _take_in(self, reader, grown, states):
@@ -105,7 +111,7 @@ class Chats:
                 unwritten.append((chat, typed, reached))
                 continue
             self._save(chat, reached)
-        # Every opening is counted by now, so a first filling sees which ones repeat.
+        # Every opening is counted by now, so one filling sees which ones repeat.
         for chat, typed, reached in unwritten:
             if not all(self._programs(opening) for opening in typed):
                 before = {s: {} for s, in self.db.execute("SELECT source FROM sources WHERE chat = ?", (chat,))}
@@ -119,13 +125,12 @@ class Chats:
             self._save(chat, reached)
         return gained
 
-    @staticmethod
-    def _read(reader, sources, states):
+    def _read(self, reader, sources, states):
         records, reached = [], {}
         for source in sources:
             try:
                 new, reached[source] = reader.read(source, states.get(source, {}))
-                records += [_writable(r) for r in new]
+                records += [_writable(r) for r in new if not 0 < r.time < self.start]
             except OSError:
                 pass                                # the harness deleted it just now
             except Unreadable:
@@ -144,7 +149,7 @@ class Chats:
                                                  (opening,)).fetchone()[0] >= SAME
 
     def _write(self, chat, records):
-        """Start a chat's file, from the beginning of the chat."""
+        """Start a chat's file, with all that was said in it since the folder's start."""
         first = next(r for r in records if isinstance(r, Message))
         id = re.sub(r"[^\w-]", "-", chat)
         head = f"chat {chat}\nfolder {first.folder}\n"

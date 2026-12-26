@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 from pathlib import Path
 
 from . import Message, Note, Unreadable
@@ -42,7 +43,7 @@ class T3:
             raise Unreadable(f"T3 Code's store {self.store} is not in a form known here "
                              f"({type(e).__name__}: {e})") from e
 
-    def grown(self, states):
+    def grown(self, states, start):
         if not self.places:
             return
         ours = int(re.search(r"\d*$", self.store.stem)[0] or 0)
@@ -54,8 +55,9 @@ class T3:
                                  f"JOIN {P}threads t USING (thread_id) WHERE t.deleted_at IS NULL "
                                  "GROUP BY i.thread_id").fetchall()
             left = self._left_out_threads(db)
+        start = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(start))
         for thread, updated in threads:
-            if thread not in left and updated > states.get(f"t3:{thread}", {}).get("since", ""):
+            if thread not in left and updated > start and updated > states.get(f"t3:{thread}", {}).get("since", ""):
                 yield f"t3:{thread}", thread
 
     def _left_out_threads(self, db):
