@@ -156,6 +156,20 @@ def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_di
     assert world.settled == ["reviewer-thread", "reviewer-thread", "builder-thread"]
 
 
+def test_the_reviewer_gets_the_builders_newest_claim_to_verify(world):
+    def built(name, text):
+        return lambda: {**build(world, name)(), "text": text}
+
+    world.results = [built("one.py", "Saw the new test fail first."), CLEAN, built("two.py", "Ran it for real."), CLEAN]
+    world.move(3)
+    world.decide("fix", "Tighten it.")
+    world.move(2)
+    _, review, _, recheck = world.sent
+    for message, claim in ((review, "Saw the new test fail first."), (recheck, "Ran it for real.")):
+        assert f"do not take on trust:\n\n<builder_claim>\n{claim}\n</builder_claim>" in message
+    assert "Saw the new test" not in recheck
+
+
 def test_ship_without_fix_opens_pr_with_dismissed_findings_and_notes(world):
     found = {"breaks": ["edge case"], "can_go": [], "summary": "Checked."}
     world.results = [build(world), found]

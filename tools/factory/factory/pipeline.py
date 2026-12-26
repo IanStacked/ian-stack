@@ -177,7 +177,7 @@ def check(task, result):
     if task["pr"] and commit == task["reviewed_commit"]:
         return ask_chat(task, f"The builder made no new commits. It said:\n\n{result['text']}")
     tests = run_tests(task, task["tests"] or result["tests"])
-    report = review(task, tests)
+    report = review(task, tests, result["text"])
     task = store.get(task["id"])
     round_num = sum(s["kind"] == "from reviewer" for s in store.steps(task["id"]))
     diff_stat = github.diff_stat(folder, f"origin/{task['base']}")
@@ -263,7 +263,7 @@ def format_findings(breaks, can_go):
     return "\n\n".join(parts)
 
 
-def review(task, tests):
+def review(task, tests, builder_text):
     commit = github.head(task["worktree"])
     existing = task["review_thread"] or t3.find(task["repo"], review_title(task))
     review_worktree = task["review_worktree"] or (t3.folder(existing) if existing else "")
@@ -274,11 +274,11 @@ def review(task, tests):
         new = {"thread": existing}
         if recheck:
             fix = last_step(task, "answer")
-            message = words.recheck(fix["text"] if fix else "", task["reviewed_commit"], tests)
+            message = words.recheck(fix["text"] if fix else "", task["reviewed_commit"], tests, builder_text)
         else:  # first review was interrupted after T3 created its thread and branch
-            message = words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests)
+            message = words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests, builder_text)
     else:
-        message = store.pages() + words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests)
+        message = store.pages() + words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests, builder_text)
         branch = f"{branch_of(task)}-review"
         # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
         new = {
