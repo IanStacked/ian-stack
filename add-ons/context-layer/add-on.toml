@@ -1,10 +1,9 @@
 about = "Saves chats as plain text, and tells each chat what you said in your other chats on the project"
 
 tool = "shared-memory"
-message = "{home}/ian-stack/bin/shared-memory check-in || exit 1"
+message = "{home}/.local/bin/shared-memory --data {home}/ian-stack/data check-in || exit 1"
 cron = "* * * * * {home}/.local/bin/shared-memory --data {home}/ian-stack/data fill >/dev/null"
 install = ["mkdir", "-p", "-m", "700", "{home}/ian-stack/data"]  # the saved chats, which stay when this is turned off
 
-[files]
-"{home}/ian-stack/bin/shared-memory" = "shared-memory"
+[starters]
 "{home}/.config/shared-memory/leave-out" = "leave-out"  # keeps the Naked chats out of all of it

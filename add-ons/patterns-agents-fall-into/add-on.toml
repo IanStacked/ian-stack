@@ -4,4 +4,3 @@ page = "page.md"
 
 [links]
 "{home}/.local/share/factory/pages/2-patterns-agents-fall-into.md" = "page.md"  # the Factory's agents read it too
-"{home}/ian-stack/pages/2-patterns-agents-fall-into.md" = "page.md"  # and the context page shows it

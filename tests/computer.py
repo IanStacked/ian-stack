@@ -9,25 +9,26 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-STAND_INS = ("systemctl", "crontab", "uv", "gh", "git", "rsync", "t3", "claude", "codex")
-REAL = ("cat", "sh", "bash", "env", "basename", "mkdir", "rm", "test")  # nothing else is on the PATH
+STAND_INS = ("crontab", "uv", "gh", "git", "rsync", "t3", "claude", "codex")
+REAL = ("cat", "sh", "bash", "env", "basename", "mkdir", "rm", "test", "cp", "mv", "chmod", "id")  # nothing else is on the PATH
 
 
 class Computer:
-    def __init__(self, folder):
+    def __init__(self, folder, platform="linux"):
         self.home, self.state, self.programs = folder / "home", folder / "state", folder / "programs"
-        self.repo = self.home / "dev/github.com/IanStacked/ian-stack"
+        self.repo = self.home / "code/ian-stack"
         self.record = self.home / "ian-stack/installed.json"
         self.settings = self.home / ".t3/userdata/settings.json"
         for new in (self.home, self.state / "active", self.programs):
             new.mkdir(parents=True)
         (self.state / "calls").touch()
-        for name in STAND_INS:
+        for name in (*STAND_INS, "launchctl" if platform == "darwin" else "systemctl"):
             (self.programs / name).symlink_to(HERE / "stand-in")
         for name in REAL:
             (self.programs / name).symlink_to(shutil.which(name))
         (self.programs / "python3").symlink_to(sys.executable)
-        self.env = {"HOME": str(self.home), "PATH": str(self.programs), "STATE": str(self.state), "PYTHONDONTWRITEBYTECODE": "1"}
+        self.env = {"HOME": str(self.home), "PATH": str(self.programs), "STATE": str(self.state), "PYTHONDONTWRITEBYTECODE": "1",
+                    "PYTHONPATH": str(HERE / "platform"), "PLATFORM": platform}  # fmt: skip
 
     def bring(self, tree=REPO):
         """Put this version of the repo on the computer, in place of what is there."""
@@ -74,7 +75,7 @@ class Computer:
         """{place: what is there}, without the repos and install's record. A link counts as what it leads to."""
         found = {"crontab": self.crontab(), "running": self.running()}
         for folder, folders, files in os.walk(self.home):
-            if Path(folder) == self.home / "dev/github.com":
+            if Path(folder) == self.home / "code":
                 folders.clear()
             for name in (*files, *(f for f in folders if (Path(folder) / f).is_symlink())):
                 path = Path(folder) / name

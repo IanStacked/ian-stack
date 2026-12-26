@@ -1,7 +1,0 @@
-about = "The data page: what a merged change costs and how long it takes, on port 3791"
-
-repo = "agent-data"
-services = ["agent-data.service"]
-
-[links]
-"{home}/.config/systemd/user/agent-data.service" = "{code}/agent-data/agent-data.service"

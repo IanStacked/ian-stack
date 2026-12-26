@@ -4,7 +4,8 @@
   ./install [CONFIG]          puts the add-ons on its list in place, takes away the ones that came off, then checks
   ./install [CONFIG] --check  only checks
 
-CONFIG is a folder in configs/. Without it, it is the last one used, or the only one there is.
+CONFIG is the name of a folder in configs/, or the path of one of your own. Without it, it is the last one used, or the
+only one there is.
 
 It works out everything first and writes nothing until that is done, so a config that is wrong changes nothing.
 """
@@ -12,6 +13,7 @@ It works out everything first and writes nothing until that is done, so a config
 import hashlib
 import json
 import os
+import plistlib
 import shlex
 import shutil
 import subprocess
@@ -22,9 +24,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
-CODE = HOME / "dev/github.com/IanStacked"
+CODE = HERE.parent  # the tools' repos are next to this one
+MAC = sys.platform == "darwin"
 SETUPS = HOME / ".config/t3-setups"
-UNITS = HOME / ".config/systemd/user"
+UNITS = HOME / ("Library/LaunchAgents" if MAC else ".config/systemd/user")  # a service is named after its file here
 T3 = HOME / ".t3/userdata"
 GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexdigest()  # how T3 Code names it
 RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
@@ -70,16 +73,22 @@ def mark(content):
 # Working out what belongs in place
 
 
+def find(config):
+    """The config's folder: one in configs/ by its name, or any other by its path."""
+    for folder in (HERE / "configs" / config, Path(config).expanduser().resolve()):
+        if (folder / "add-ons.txt").is_file():
+            return folder
+    stop(f"There is no config {config}: {folder / 'add-ons.txt'} isn't there.")
+
+
 def read(config):
-    """{name: what its add-on.toml says}, in the order of the config's list."""
-    file = HERE / "configs" / config / "add-ons.txt"
-    if not file.is_file():
-        stop(f"There is no config {config}: {file} isn't there.")
+    """{name: what its add-on.toml says}, in the order of the config's list. Its own add-ons come before the ones here."""
+    file = config / "add-ons.txt"
     names = [name for line in file.read_text().splitlines() if (name := line.split("#")[0].strip())]
     add_ons = {}
     for name in names:
-        folder = HERE / "add-ons" / name
-        if not folder.is_dir():
+        folder = next((f for f in (config / "add-ons" / name, HERE / "add-ons" / name) if f.is_dir()), None)
+        if not folder:
             stop(f"{file} names {name}, and there is no add-on {name}.")
         try:
             add_ons[name] = a = tomllib.loads(filled(folder / "add-on.toml", folder))
@@ -97,6 +106,22 @@ def repos(add_ons):
     return [a[key] for a in add_ons.values() for key in ("repo", "tool") if key in a]
 
 
+def service_file(name, command, description="", env={}, restart=False):
+    """(file name, text) of a service that starts by itself, and again when it fails, for this computer's system."""
+    if MAC:
+        label, log = f"com.ianstacked.{name}", str(HOME / f"Library/Logs/com.ianstacked.{name}.log")
+        says = {"Label": label, "ProgramArguments": command, "EnvironmentVariables": env, "WorkingDirectory": str(HOME),
+                "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "StandardOutPath": log, "StandardErrorPath": log}  # fmt: skip
+        return f"{label}.plist", plistlib.dumps(says).decode()
+    quoted = lambda text: '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+    return f"{name}.service", "\n".join([
+        "[Unit]", f"Description={(description or name).replace('%', '%%')}", "",
+        "[Service]", *(f"Environment={quoted(f'{key}={value}')}" for key, value in env.items()), "WorkingDirectory=%h",
+        f"ExecStart={' '.join(quoted(word).replace('$', '$$') for word in command)}", "Restart=on-failure", "RestartSec=5", "",
+        "[Install]", "WantedBy=default.target", "",
+    ])  # fmt: skip
+
+
 def part(a):
     """What one add-on brings, with every file read."""
     folder = a["folder"]
@@ -105,22 +130,29 @@ def part(a):
     commands = {key: [a[key]] if key in a else [] for key in ("install", "uninstall")}
     links = {where: str(folder / target) for where, target in place("links").items()}
     for target in map(Path, links.values()):  # what a tool makes when it runs can come later
-        if not target.exists() and (target.is_relative_to(HERE) or target.is_relative_to(CODE)):
+        if not target.exists() and (target.is_relative_to(folder) or target.is_relative_to(CODE)):
             raise FileNotFoundError(f"it links to {target}, which isn't there")
     setups = {id: merged(base_setups()[own["like"]], own) for id, own in a.get("setups", {}).items()}
     for setup in setups.values():
         del setup["like"]
+    files = {where: content(name) for where, name in place("files").items()}
+    services, restart = a.get("services", []), a.get("restart", [])
+    if isinstance(services, dict):  # what each one runs, and not the names of files that the add-on brings
+        made = {name: service_file(name, **says) for name, says in services.items()}
+        files |= {str(UNITS / file): [text, False] for file, text in made.values()}
+        restart = restart + [file for name, (file, _) in made.items() if services[name].get("restart")]
+        services = [file for file, _ in made.values()]
     return {
         "pages": [content(a["page"])[0].strip()] if "page" in a else [],
         "message": {"the command that runs with each message": a["message"].strip()} if "message" in a else {},
         "claude": [a["claude"]] if "claude" in a else [],
         "environment": {name: str(value) for name, value in a.get("environment", {}).items()},
         "setups": setups,
-        "files": {where: content(name) for where, name in place("files").items()},
+        "files": files,
         "links": links,
         "starters": {where: content(name) for where, name in place("starters").items()},
-        "services": list(a.get("services", [])),
-        "restart": list(a.get("restart", [])),
+        "services": services,
+        "restart": restart,
         "tools": [a["tool"]] if "tool" in a else [],
         "cron": a.get("cron", "").splitlines(),
         "programs": a.get("programs", []) + [command[0] for both in commands.values() for command in both],
@@ -189,21 +221,28 @@ def chat_files(whole):
 
 
 def missing_programs(whole):
-    needed = ["t3", "claude", "codex", *whole["programs"]]
-    needed += [program for program, kind in {"uv": "tools", "crontab": "cron", "systemctl": "services"}.items() if whole[kind]]
+    needed = ["t3", "claude", "codex", "launchctl" if MAC else "systemctl", *whole["programs"]]
+    needed += [program for program, kind in {"uv": "tools", "crontab": "cron"}.items() if whole[kind]]
     return [program for program in dict.fromkeys(needed) if not shutil.which(program)]
 
 
+def fetch(repo):
+    """Plain git is enough for a public repo. GitHub's command line can also get a private one."""
+    done = subprocess.run(["git", "clone", f"https://github.com/IanStacked/{repo}.git", str(CODE / repo)],
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, capture_output=True, text=True)  # fmt: skip
+    if done.returncode and not works("gh", "repo", "clone", f"IanStacked/{repo}", CODE / repo):
+        stop(f"{repo} can't be fetched: {done.stderr.strip()}\nIf it is private, sign in first: gh auth login")
+
+
 def install(config, add_ons):
-    home = (CODE / "ian-stack").resolve()
-    if HERE != home:  # links and services would lead into this copy, and break when it is deleted
-        stop(f"This is a copy of the repo in {HERE}. Only the one in {home} can be installed.")
-    if repos(add_ons) and not works("gh", "auth", "status"):
-        stop("GitHub's command line has to be installed and signed in first: gh auth login")
+    for folder in (HERE, config):  # links and services would lead into this copy, and break when it is deleted
+        if (folder / ".git").is_file():
+            stop(f"{folder} is a git worktree. Install from the repo it belongs to.")
+    if HERE == RECORD.parent.resolve():
+        stop(f"{HERE} is where your saved chats go. Move this repo somewhere else, such as ~/code/ian-stack.")
     for repo in repos(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
         if not (CODE / repo).exists():
-            CODE.mkdir(parents=True, exist_ok=True)
-            run("gh", "repo", "clone", f"IanStacked/{repo}", CODE / repo)
+            fetch(repo)
     whole, record = plan(add_ons), recorded()
     if missing := missing_programs(whole):
         stop(f"Install these first: {', '.join(missing)}. The README says how.")
@@ -211,7 +250,7 @@ def install(config, add_ons):
     crontab = cron() if whole["cron"] or record["cron"] else []
 
     # From here on things change.
-    record["config"] = config
+    record["config"] = str(config)
     for kind in ("tools", "services", "cron", "uninstall"):
         record[kind] += [thing for thing in whole[kind] if thing not in record[kind]]
     try:
@@ -233,11 +272,7 @@ def put(whole, crontab, record):
     connect(whole["setups"], record["setups"])
     for tool in whole["tools"]:  # this can fail, so everything above is in place by now
         run("uv", "tool", "install", "--reinstall", CODE / tool)
-    if whole["services"]:
-        run("systemctl", "--user", "daemon-reload")
-        run("systemctl", "--user", "enable", "--now", *whole["services"])
-    if whole["restart"]:
-        run("systemctl", "--user", "restart", *whole["restart"])
+    start(whole["services"], whole["restart"])
     for command in whole["install"]:
         run(*command)
     lines = [line for line in crontab if line in whole["cron"] or line not in record["cron"]]
@@ -294,27 +329,70 @@ def take_away(whole, record):
     for command in off("uninstall"):
         if works(*command):
             record["uninstall"].remove(command)
-    stopped = off("services")
-    for service in stopped:
-        if not works("systemctl", "--user", "cat", service) or works("systemctl", "--user", "disable", "--now", service):
+    stopping = off("services")
+    for service in stopping:
+        if stopped(service):
             record["services"].remove(service)
-    running = [str(UNITS / service) for service in off("services")]  # these couldn't be stopped, so their files stay
+    still = [str(UNITS / service) for service in off("services")]  # these couldn't be stopped, so their files stay
     for place in off("links"):
-        if place not in running:
+        if place not in still:
             if os.path.islink(place) and os.readlink(place) == record["links"][place]:
                 os.unlink(place)
             del record["links"][place]
     for place in off("files"):
-        if place not in running:
+        if place not in still:
             path = Path(place)
-            if path.is_file() and not path.is_symlink() and mark(path.read_bytes()) == record["files"][place]:
+            ours = path.is_file() and not path.is_symlink() and mark(path.read_bytes()) == record["files"][place]
+            if ours and place not in whole["starters"]:  # what became a starter is the person's from now on
                 path.unlink()
             del record["files"][place]
-    if stopped:
+    if stopping and not MAC:
         run("systemctl", "--user", "daemon-reload")
     for tool in off("tools"):
         if not (HOME / ".local/bin" / tool).exists() or works("uv", "tool", "uninstall", tool):
             record["tools"].remove(tool)
+
+
+# Services, with systemd on Linux and launchd on a Mac
+
+
+def target(service):
+    return f"gui/{os.getuid()}/{service.removesuffix('.plist')}"
+
+
+def start(services, restart):
+    if MAC:
+        for service in dict.fromkeys(services + restart):
+            if service in restart:
+                stopped(service)
+            if not works("launchctl", "print", target(service)):
+                run("launchctl", "bootstrap", f"gui/{os.getuid()}", UNITS / service)
+            run("launchctl", "kickstart", target(service))
+        return
+    if services:
+        run("systemctl", "--user", "daemon-reload")
+        run("systemctl", "--user", "enable", "--now", *services)
+    if restart:
+        run("systemctl", "--user", "restart", *restart)
+
+
+def stopped(service):
+    """Stop it, now and for good. Says whether that worked."""
+    if not MAC:
+        return not works("systemctl", "--user", "cat", service) or works("systemctl", "--user", "disable", "--now", service)
+    works("launchctl", "bootout", target(service))
+    for _ in range(100):  # launchd answers before the service has ended
+        if not works("launchctl", "print", target(service)):
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def running(service):
+    if not MAC:
+        return works("systemctl", "--user", "is-active", service)
+    done = subprocess.run(["launchctl", "print", target(service)], capture_output=True, text=True)
+    return "state = running" in done.stdout
 
 
 # What is there now
@@ -376,7 +454,7 @@ def not_yet(a):
         *(f"{place} doesn't lead to {target}" for place, target in own["links"].items()
           if not Path(place).exists() or Path(place).resolve() != Path(target).resolve()),
         *(f"{place} isn't there" for place in own["starters"] if not Path(place).exists()),
-        *(f"{service} isn't running" for service in own["services"] if not works("systemctl", "--user", "is-active", service)),
+        *(f"{service} isn't running" for service in own["services"] if not running(service)),
         *(f"the crontab doesn't have: {line}" for line in own["cron"] if line not in cron()),
         *(name for name, command in a.get("checks", {}).items() if not works(*command)),
     ]  # fmt: skip
@@ -387,9 +465,10 @@ def main():
     if len(names) > 1 or any(name.startswith("-") for name in names):
         sys.exit(__doc__)
     there = sorted(file.parent.name for file in HERE.glob("configs/*/add-ons.txt"))
-    config = Path(names[0]).name if names else recorded()["config"] or (there[0] if len(there) == 1 else "")
-    if not config:
+    chosen = names[0] if names else recorded()["config"] or (there[0] if len(there) == 1 else "")
+    if not chosen:
         sys.exit(f"Which config? ./install NAME, with one of: {', '.join(there)}")
+    config = find(chosen)
     add_ons = read(config)
     if "--check" not in sys.argv:
         install(config, add_ons)

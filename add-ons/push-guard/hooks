@@ -1,0 +1,20 @@
+#!/bin/sh
+# hooks FOLDER [remove]   puts guard.sh in FOLDER under the name of every hook git runs in a checkout, or removes it
+# Git looks for all hooks in one folder, so the guard stands in for each and then runs the project's own.
+set -e
+folder=$1
+
+if [ -d "$folder" ]; then chmod 755 "$folder"; fi
+if [ "$2" = remove ]; then
+    rm -rf "$folder"
+    exit
+fi
+mkdir -p "$folder"
+for hook in applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg \
+    post-commit pre-rebase post-checkout post-merge pre-push pre-auto-gc post-rewrite sendemail-validate \
+    post-index-change reference-transaction; do
+    cp -f "${0%/*}/guard.sh" "$folder/new"
+    chmod 555 "$folder/new"
+    mv -f "$folder/new" "$folder/$hook" # in one go, because a chat may be using it
+done
+chmod 555 "$folder" # tools that install hooks write to the folder git names, and this one is for every project
