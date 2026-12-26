@@ -1,6 +1,6 @@
 # Ian Stack
 
-One way to work with AI agents, in parts you can turn on and off. Point an agent here to understand the whole stack, or to set it up on a new computer.
+One way to work with AI agents, in parts you can turn on and off. Point an agent here to understand the whole stack, or to [set it up on a new computer](#set-up-a-new-computer).
 
 It has three parts:
 
@@ -191,7 +191,19 @@ GitHub runs them on every pull request, and again on main after each merge. They
 
 It needs Linux with systemd, or macOS. On Windows, do all of it inside [WSL](https://learn.microsoft.com/windows/wsl/install), which is Linux, with [systemd on](https://learn.microsoft.com/windows/wsl/systemd). An agent can do all of this except the sign-ins and choosing how other devices reach T3 Code.
 
-1. Install git, rsync, cron, Python 3.12 or newer, [the GitHub command line](https://cli.github.com), [uv](https://docs.astral.sh/uv/), [Claude Code](https://code.claude.com/docs) and [Codex](https://github.com/openai/codex). Gemini is optional, and T3 Code can install it. macOS has rsync and cron already, but its own Python is too old.
+**If you are an agent setting this up for someone,** ask them these first. Then do the steps, and stop only for what is theirs to do.
+
+- Which do they use: Claude, ChatGPT, Gemini? One is enough.
+- Which of [the add-ons](#the-add-ons) in the starter do they want? Say in a line each what they do.
+- Which models should the Factory build and review with, if they want the Factory?
+- Where should their own config go? `~/my-config` is fine.
+- How do they like to work with agents? The starter's first three pages are Ian's answer. Show them, and ask what they would keep, change or leave out.
+
+If they already have a config of their own, get that and skip the questions.
+
+1. Install git, rsync, cron, Python 3.12 or newer, [the GitHub command line](https://cli.github.com), and [uv](https://docs.astral.sh/uv/). macOS has cron already, but its own Python is too old, and its own rsync fails the night's backup when a busy database keeps changing: `brew install python rsync`.
+
+   Then the ones the person uses: [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) for ChatGPT, or Gemini, which T3 Code can install. T3 Code lists a setup for all three either way, and one works once its program is there and signed in.
 2. Install T3 Code and keep it running:
    ```
    curl -fsSL https://t3.codes/install.sh | sh
@@ -199,19 +211,25 @@ It needs Linux with systemd, or macOS. On Windows, do all of it inside [WSL](htt
    t3 up
    ```
    `t3 up` asks how other devices may reach it. That is the person's choice. Keep `~/.local/bin` on the PATH for good, in `~/.profile`, or `~/.zprofile` on a Mac.
-3. The person signs in: `gh auth login`, `claude`, and `codex login`. For a second Claude account: `CLAUDE_CONFIG_DIR=~/.claude-b claude`. Gemini signs in inside T3 Code. Then tell git who they are: `git config --global user.name` and `user.email`.
-4. Get this repo and run it. The tools' repos are put next to it, so give it a folder where that is fine. Only `~/ian-stack` itself can't be it, because the saved chats go there.
+3. The person signs in: `gh auth login`, and `claude` or `codex login` for the ones they use. For a second Claude account: `CLAUDE_CONFIG_DIR=~/.claude-b claude`. Gemini signs in inside T3 Code. Then tell git who they are: `git config --global user.name` and `user.email`.
+4. Get this repo. The tools' repos are put next to it, so give it a folder where that is fine. Only `~/ian-stack` itself can't be it, because the saved chats go there.
    ```
    git clone https://github.com/IanStacked/ian-stack.git ~/code/ian-stack
-   ~/code/ian-stack/install starter
    ```
-5. On Linux, run `loginctl enable-linger`, so everything keeps running when nobody is signed in. On a Mac it runs while you are signed in.
-6. Choose the Factory's models, as [above](#the-add-ons).
-7. Open T3 Code, start a chat with Claude under **IS** (Ian Stack; a blue badge is the second account), and ask it how Ian works. It should know.
+   If you were given a copy of the folders instead, put them next to each other, named `ian-stack`, `factory`, `shared-memory`, `intake` and `backups`. `install` uses a tool's folder that is already there, and only fetches one that isn't.
+5. Make their config, as [above](#make-your-own-config), and put it in place. Take the lines they don't want off the list. For each page of Ian's they want in their own words, copy its folder from `add-ons/` to `~/my-config/add-ons/` and rewrite the `page.md` there, not the one here. Let them read every line of it first, because it is what every chat will be told.
+   ```
+   mkdir ~/my-config
+   cp ~/code/ian-stack/configs/starter/add-ons.txt ~/my-config/
+   ~/code/ian-stack/install ~/my-config
+   ```
+6. On Linux, run `loginctl enable-linger`, so everything keeps running when nobody is signed in. On a Mac it runs while you are signed in.
+7. With the Factory, write the models they chose in its settings, as [above](#the-add-ons).
+8. Open T3 Code, start a chat under **IS** (Ian Stack, with Claude, ChatGPT or Gemini), and ask it how you like to work. It should know what your pages say.
 
 `./install` ends with a list of checks, and `./install --check` shows it again. "The last backup is good" says NOT YET until the first night, or until `~/code/backups/backups.py run`.
 
-To bring the old chats back too, copy the newest dated folder from a backup drive before step 4: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
+To bring the old chats back too, copy the newest dated folder from a backup drive before step 5: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
 
 Before copying a restored SQLite database over the live one, stop the program that uses it and move aside any leftover `-wal` and `-shm` files beside it, or they can corrupt the restored one.
 
