@@ -1,6 +1,6 @@
 # shared-memory
 
-Past agent chats are kept as plain text files on this computer, one file per chat, named by the date it started. Each message shows who wrote it and when, word for word, and which model wrote it where that is known. Commits and pull requests a chat made are noted where they happened. Command output is left out.
+Agent chats are kept as plain text files on this computer, one file per chat, named by the date it started. Each message shows who wrote it and when, word for word, and which model wrote it where that is known. Commits and pull requests a chat made are noted where they happened. Command output is left out.
 
 Works with any model and in any repo. Our own checks run on our side, and anything a repo or GitHub adds is extra.
 
@@ -14,7 +14,7 @@ From this checkout with `python3 -m shared_memory`, or anywhere after `uv tool i
 shared-memory fill
 ```
 
-It adds what was said since the last time to `~/.local/share/shared-memory/chats`. The first run reads every transcript, two to four minutes for 30,000 of them. A later run reads only what is new and takes a second or two, so the computer's own scheduler can run it every minute, as this line in `crontab -e` does. Removing the line stops it.
+It adds what was said since the last time to `~/.local/share/shared-memory/chats`. The first run is the start: what was said before it is never added, and a chat that was already going is kept from there on. A run reads only what is new and takes a second or two, so the computer's own scheduler can run it every minute, as this line in `crontab -e` does. Removing the line stops it.
 
 ```
 * * * * * /path/to/shared-memory fill >/dev/null
@@ -46,7 +46,7 @@ Any other tool can run `shared-memory check-in --chat ID --folder FOLDER`, which
 
 - A project is a repo: its worktrees and clones count as one, by what `origin` is called. Outside git it is the folder.
 - Each chat has its own mark for how far it has been told, so nothing comes twice. In T3 Code the mark belongs to the thread and stays when the thread changes model. A chat's first check-in has no mark to go by: it prints what was said in the last 24 hours, under a heading that says so, and sets the mark. That goes for a brand-new chat and for one that was already going when the check-in was connected. A message an agent sent gets nothing and does not move it.
-- It first adds what is new to the chat files. Until `shared-memory fill` has run once it prints nothing.
+- It first adds what is new to the chat files, as `shared-memory fill` does.
 - All of it stays under 9,500 bytes. When not everything fits, the agents' messages are shortened first, keeping their ends, then the person's oldest are left out and listed with their files. One of theirs is cut only if it cannot fit alone. Claude Code takes 10,000 characters and Codex some 10,000 bytes.
 
 ### Add-ons
@@ -105,7 +105,7 @@ If something cannot be read, such as T3 Code's store after an update changed it,
 - `readers/commits.py` works out what a commit or pull request command made.
 - `check_in.py` puts the check-in's text together. `hooks.py` is the part that knows the agent tools, and `projects.py` works out which project a folder belongs to.
 - `page.py` is the page.
-- `chats.py` writes the folder. Beside it, `read-so-far.db` holds how far each chat was read, which chats have a file, where in it each message is, how far each chat has been told, and fingerprints of long openings. Deleting it starts over: chats that were deleted come back.
+- `chats.py` writes the folder. Beside it, `read-so-far.db` holds when the first run was, how far each chat was read, which chats have a file, where in it each message is, how far each chat has been told, and fingerprints of long openings. Deleting it makes the next run a first run: the files stay, nothing said before that run is added, and a chat that goes on, even one whose file was deleted, gets a new file from there on.
 
 ## Test
 

@@ -28,15 +28,17 @@ class Claude:
             homes.add(Path(os.environ["CLAUDE_CONFIG_DIR"]))
         return sorted(h / "projects" for h in homes if (h / "projects").is_dir())
 
-    def grown(self, states):
+    def grown(self, states, start):
         for folder in self.places:
             for base, inside, names in os.walk(folder):
                 inside[:] = [d for d in inside if os.path.join(base, d) not in self.left_out]
                 for name in names:
                     path = os.path.join(base, name)
                     try:
-                        if not name.endswith(".jsonl") or \
-                                os.path.getsize(path) <= states.get(path, {}).get("offset", 0):
+                        if not name.endswith(".jsonl"):
+                            continue
+                        about = os.stat(path)
+                        if about.st_mtime < start or about.st_size <= states.get(path, {}).get("offset", 0):
                             continue
                     except OSError:
                         continue                    # deleted since it was listed
