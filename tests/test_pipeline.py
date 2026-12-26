@@ -698,6 +698,29 @@ def test_a_test_run_ends_with_everything_it_started(running, monkeypatch, last, 
     assert gone() and not pipeline.test_runs
 
 
+@pytest.mark.parametrize("command, limit", [("true", 1), ("exit 3", 1), ("sleep 60", 0.001)])
+def test_a_test_run_records_when_its_process_ran(running, monkeypatch, command, limit):
+    task, _ = running
+    monkeypatch.setattr(pipeline, "TEST_TIMEOUT_MINUTES", limit)
+    checks, stops = [], []
+    check_open, stop_group = store.check_open, pipeline.stop_group
+    monkeypatch.setattr(store, "check_open", lambda task_id: (checks.append(time.time()), check_open(task_id)))
+    monkeypatch.setattr(pipeline, "stop_group", lambda process: (stop_group(process), stops.append(time.time())))
+    pipeline.run_tests(task, command)
+    data = store.steps(task["id"])[-1]["data"]
+    assert checks[0] <= data["started_at"] < data["finished_at"]
+    if command == "sleep 60":
+        assert data["finished_at"] >= stops[0]
+    else:
+        assert data["finished_at"] <= checks[-1]
+
+
+def test_no_test_run_has_no_times(running):
+    task, _ = running
+    pipeline.run_tests(task, "")
+    assert store.steps(task["id"])[-1]["data"] == {"command": "", "passed": None}
+
+
 def test_a_stop_ends_the_test_runs_and_does_not_call_them_failed(running, tmp_path):
     task, gone = running
     thread = threading.Thread(target=pipeline.run_tests, args=(task, "echo $$ > new; mv new group; sleep 60 & sleep 60"))

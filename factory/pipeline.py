@@ -197,6 +197,7 @@ def run_tests(task, command):
     ending = ""
     with tempfile.TemporaryFile("w+", errors="replace") as file:
         with test_runs_lock:
+            started_at = time.time()
             process = subprocess.Popen(
                 ["bash", "-lc", command], cwd=task["worktree"], start_new_session=True,
                 stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT,
@@ -207,18 +208,24 @@ def run_tests(task, command):
             while process.returncode is None and not ending:
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     process.wait(timeout=1)
+                finished_at = time.time()
                 store.check_open(task["id"])
                 if process.returncode is None and time.monotonic() > until:
                     ending = f"FAILED, stopped at the {TEST_TIMEOUT_MINUTES}-minute limit"
         finally:
             with test_runs_lock:
                 stop_group(process)  # also what the tests left running
+                if ending:  # it ran until stopped here
+                    finished_at = time.time()
                 test_runs.remove(process)
         file.seek(0)
         output = file.read()
     ending = ending or ("passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}")
     text = f"`{command}` {ending}\n\n{output[-20000:].strip()}"
-    store.step(task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending)
+    store.step(
+        task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending,
+        started_at=started_at, finished_at=finished_at,
+    )  # fmt: skip
     return text
 
 
