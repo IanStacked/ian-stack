@@ -3,6 +3,7 @@
 
   ./install [CONFIG]          puts the add-ons on its list in place, takes away the ones that came off, then checks
   ./install [CONFIG] --check  only checks
+  ./install --remove          takes away everything it put in place, and lists what is still there
 
 CONFIG is the name of a folder in configs/, or the path of one of your own. Without it, it is the last one used, or the
 only one there is.
@@ -31,7 +32,17 @@ UNITS = HOME / ("Library/LaunchAgents" if MAC else ".config/systemd/user")  # a 
 T3 = HOME / ".t3/userdata"
 GEMINI = T3 / "providers/antigravity" / hashlib.sha256(b"ian-stack-gemini").hexdigest()  # how T3 Code names it
 RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
-# What an add-on.toml can say. The README tells what each one does.
+KEPT = {  # what the tools saved and the person set, which --remove leaves
+    "~/ian-stack/data": "your saved chats",
+    "~/backups/nights": "your backups, unless you chose another place",
+    "~/.config/backups": "what is backed up, and where to",
+    "~/.config/shared-memory": "which chats aren't saved",
+    "~/.local/share/factory": "the Factory's record and settings",
+    "~/.config/intake": "Intake's settings, and checks of your own",
+    "~/.local/share/intake": "Intake's record",
+    str(GEMINI): "Gemini under IS, with its sign-in",
+}
+# What an add-on.toml can say. ADD-ONS.md tells what each one does.
 IN_CHATS = {"page", "message", "claude", "environment", "setups"}
 KEYS = IN_CHATS | {"about", "needs", "programs", "repo", "tool", "files", "links", "starters", "services", "restart",
                    "cron", "install", "uninstall", "checks"}  # fmt: skip
@@ -245,12 +256,15 @@ def install(config, add_ons):
             fetch(repo)
     whole, record = plan(add_ons), recorded()
     if missing := missing_programs(whole):
-        stop(f"Install these first: {', '.join(missing)}. The README says how.")
-    t3_settings()  # if these or the crontab can't be read, that ends it here too
-    crontab = cron() if whole["cron"] or record["cron"] else []
-
-    # From here on things change.
+        stop(f"Install these first: {', '.join(missing)}. SETUP.md says how.")
     record["config"] = str(config)
+    change(whole, record)
+
+
+def change(whole, record):
+    """Make what is in place the same as `whole`."""
+    t3_settings()  # if these or the crontab can't be read, that ends it before anything changes
+    crontab = cron() if whole["cron"] or record["cron"] else []
     for kind in ("tools", "services", "cron", "uninstall"):
         record[kind] += [thing for thing in whole[kind] if thing not in record[kind]]
     try:
@@ -259,6 +273,30 @@ def install(config, add_ons):
     finally:
         RECORD.parent.mkdir(parents=True, exist_ok=True)
         RECORD.write_text(json.dumps(record, indent=1) + "\n")
+
+
+def remove():
+    """Take away everything, as if all of it came off the list. Says whether that worked."""
+    record, there = recorded(), t3_settings().get("providerInstances", {})
+    config, places = record["config"], [*record["files"], *record["links"]]
+    # Also a setup that was changed since, because it can't start without the files.
+    record["setups"] = {id: there[id] for id in record["setups"] if id in there}
+    change(part({"folder": HERE}), record)
+    left = in_record(record)
+    if left:
+        print("NOT YET These couldn't be taken away. Run it again once that is solved:", *left, sep="\n  ")
+    else:
+        RECORD.unlink()
+        print("Everything install put in place is gone.")
+    print("\nStill there, because it is yours. Delete what you don't want to keep:")
+    changed = {place: "changed since install put it there" for place in places if place not in left}
+    code = {HERE: "the code", **{CODE / tool: "the code" for tool in ("shared-memory", "factory", "intake", "backups")}}
+    for place, what in {**KEPT, **changed, **({config: "your config"} if config and not Path(config).is_relative_to(HERE) else {}), **code}.items():
+        if os.path.lexists(Path(place).expanduser()):
+            print(f"  {place}  {what}")
+    for copy in sorted({copy for place in [*places, T3 / "settings.json"] for copy in Path(place).parent.glob("*.before-ian-stack-*")}):
+        print(f"  {copy}  a copy from before install changed it")
+    return not left
 
 
 def put(whole, crontab, record):
@@ -428,16 +466,21 @@ def check(add_ons):
     }
     for name, a in add_ons.items():
         results[f"{name}: {a.get('about', '')}"] = not_yet(a) + (["see what chats start with, above"] if chats and a.keys() & IN_CHATS else [])
-    results["What came off the list is gone"] = [
-        thing if isinstance(thing, str) else shlex.join(thing)
-        for kind in ("files", "links", "setups", "services", "tools", "cron", "uninstall")
-        for thing in record[kind] if thing not in whole[kind]
-    ]  # fmt: skip
+    results["What came off the list is gone"] = in_record(record, whole)
     for name, problems in results.items():
         print("NOT YET" if problems else "ok     ", name)
         for problem in problems:
             print("          -", problem)
     return not any(results.values())
+
+
+def in_record(record, whole={}):
+    """What install put in place and that isn't part of `whole`."""
+    return [
+        thing if isinstance(thing, str) else shlex.join(thing)
+        for kind in ("files", "links", "setups", "services", "tools", "cron", "uninstall")
+        for thing in record[kind] if thing not in whole.get(kind, [])
+    ]  # fmt: skip
 
 
 def in_place(place, text):
@@ -461,6 +504,8 @@ def not_yet(a):
 
 
 def main():
+    if sys.argv[1:] == ["--remove"]:
+        sys.exit(0 if remove() else 1)
     names = [arg for arg in sys.argv[1:] if arg != "--check"]
     if len(names) > 1 or any(name.startswith("-") for name in names):
         sys.exit(__doc__)

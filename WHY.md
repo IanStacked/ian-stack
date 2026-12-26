@@ -1,12 +1,12 @@
 # Why Ian Stack is built this way
 
-What each piece does is in the [README](README.md). This is why it is that way, so you don't have to work it out again. If you are an agent setting this up for someone, treat these as choices already made, and spend the person's time on what is theirs to choose.
+What each piece does is in the [README](README.md). This is why it is that way, so you don't have to work it out again.
 
 ## It sits on top of T3 Code
 
 [T3 Code](https://t3.codes) is the app you talk to agents in, and Ian Stack needs it. It doesn't replace T3 Code or compete with it. Some of the tools here, such as Backups, can also be used on their own.
 
-Ian Stack doesn't build again what T3 Code already does. It adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. The Factory runs its agents as T3 Code chats, and Intake opens its chats there.
+Ian Stack uses what T3 Code does well and adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. Only the Factory covers some of the same ground, for [the reasons below](#why-not-t3-codes-own-subagents). It runs its agents as T3 Code chats, and Intake opens its chats there.
 
 **To see everything T3 Code can do, with Ian Stack on top, look at T3 Code itself before you build anything new:** [its own site and docs](https://t3.codes), or the live tools it gives agents.
 
@@ -27,6 +27,21 @@ A chat is where you think and decide. If it also writes the code, that fills up 
 So the chat hands over what you agreed. A builder works in its own copy of the project, where it can't get in the way of yours, and gets your conversation too, not only a summary of it. Then a reviewer that had no part in the building looks at the change.
 
 The reviewer advises, and the chat decides. It used to be that a change went back to the builder until a reviewer passed it. Now the chat that knows what you wanted chooses what is worth fixing, and the pull request shows what was left alone. You decide on the merge.
+
+### Why not T3 Code's own subagents?
+
+They are good, and for research or a quick second opinion a chat should just use them. They run in parallel, on any model, each in its own copy of the project if the chat asks for that. One can review what another built, and T3 Code can watch a pull request and wake the chat until it is merged.
+
+But the chat has to arrange all of that each time, and to remember to. In the Factory it is fixed:
+
+- **The builder and the reviewer get the conversation itself.** A subagent starts from what the chat writes for it, so what the chat got wrong or left out is lost. The Factory's agents can see what you said, and are told that your words count over the chat's brief.
+- **The project's tests and a fresh review happen every time,** for every change, before there is a pull request.
+- **What the reviewer found and the chat left alone is on the pull request,** so you see it before you merge.
+- **It keeps watching after the merge,** until the checks that run then are done, such as a deploy. T3 Code's own watching ends at the merge.
+
+You could build much of this yourself as a T3 Code workflow. The Factory is that, made already.
+
+Two things from Ian's own use decided it. Several builds can go on at once without filling the chat where the deciding happens. And in a look at 19 merged tasks on December 25, 2026, the fresh reviewer had caught something the builder missed in 13.
 
 ## Memory is plain text
 
