@@ -45,12 +45,21 @@ This folder is your own copy of the project, on the branch {branch}, started fro
 
 Your result has four parts:
 - status: `done`, or `question` if something needs an answer from the chat that asked. Your own question tool, if you have one, reaches nobody.
-- text: with `done`, what changed and what the person should know about it. With `question`, the question and what is needed to answer it.
+- text: with `done`, what changed, how you proved the changed behavior works (for any new test, how you confirmed it fails when the behavior breaks), and what stayed unverified. Temporary proof does not have to stay in the repo - a permanent test earns its keep by catching a realistic break from the outside, not by mirroring internal calls or mocks. With `question`, the question and what is needed to answer it.
 - title: the pull request's title. Empty with a question.
 - tests: the command that runs the project's own tests from this folder. Empty if it has none."""
 
 
-def review(brief, conversation, base, tests):
+def _claim(builder_text):
+    if not builder_text.strip():
+        return ""
+    return (
+        "What the builder claims it changed and proved - verify against the diff, do not take on trust:\n\n"
+        f"<builder_claim>\n{builder_text}\n</builder_claim>\n\n"
+    )
+
+
+def review(brief, conversation, base, tests, builder_text):
     if conversation:
         context = (
             "Below is the conversation where the work was agreed, the chat's brief, and the project's test results on "
@@ -67,15 +76,15 @@ def review(brief, conversation, base, tests):
 {tests}
 </tests>
 
-Your result has three parts:
+{_claim(builder_text)}Your result has three parts:
 - breaks: concrete failures in normal use, data loss or secret leaks reachable by someone outside this computer, or missed parts of what the person agreed to. For each, give where it is, the case you ran or traced, and whether you ran it. Someone who already has access to the person's own computer is not an attacker, and limits the person already accepted in the conversation are settled. Empty if none.
-- can_go: code, checks or abstractions in this diff that could be removed or simplified while keeping what the person asked for, with the simpler version. Empty if none.
+- can_go: code, checks, abstractions, or tests in this diff that could be removed or simplified while keeping what the person asked for, with the simpler version. Flag any new test that would still pass if the behavior it claims to pin broke, pins internal mocks instead of outside behavior, or repeats what existing checks already catch. Empty if none.
 - summary: what you checked and what you found. It is shown on the pull request.
 
 Your own question tool, if you have one, reaches nobody."""
 
 
-def recheck(directive, since_commit, tests):
+def recheck(directive, since_commit, tests, builder_text):
     return f"""The chat that asked for this work read your earlier report and sent this directive to the builder:
 
 <directive>
@@ -88,7 +97,7 @@ def recheck(directive, since_commit, tests):
 {tests}
 </tests>
 
-Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
+{_claim(builder_text)}Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
 
 
 def _bullet(items):
