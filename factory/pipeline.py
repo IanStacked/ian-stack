@@ -483,7 +483,7 @@ def left_behind(task, pr):
 
 
 def after_merge(task):
-    """Wait for what GitHub runs on the merge commit, then tell the chat how it went."""
+    """Wait for what GitHub runs on the merge commit, then tell the chat if something needs attention."""
     pr = github.look(task["pr"])
     commit = pr["mergeCommit"]["oid"]
     checks = github.checks_on(task["pr"], commit)
@@ -496,8 +496,10 @@ def after_merge(task):
         if github.checks_on(task["pr"], commit) != checks:
             return
     failed = [c for c in checks if c["failed"]]
-    outcome = words.after_merge(task["pr"], checks, failed, running, AFTER_MERGE_MAX_MINUTES) + left_behind(task, pr)
-    tell_chat(task, outcome)
+    left = left_behind(task, pr)
+    outcome = words.after_merge(task["pr"], checks, failed, running, AFTER_MERGE_MAX_MINUTES) + left
+    if failed or running or left:
+        tell_chat(task, outcome)
     store.step(task["id"], "after merge", outcome, passed=False if failed else None)
     store.update(task["id"], state="merged")
 

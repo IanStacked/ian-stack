@@ -15,9 +15,9 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
    - `factory ship <task> "<notes>"` pushes the branch and opens (or updates) the pull request. Any reviewer findings raised during review are shown on the pull request beside the chat's notes, so the person sees what was left alone and why before merging.
 6. Once the pull request is open, the Factory looks at it every minute. Comments, failed checks and conflicts are sent to the chat that asked, which decides whether to send a directive with `factory fix`. Commits somebody else pushed to the branch meanwhile are merged in, tested and reviewed before pushing. A check that finished in any way but passed, neutral or skipped, such as cancelled, counts as failed, and only the newest run of each check counts. This lasts until the pull request is merged or closed, also while the task waits for the chat.
 7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
-8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. Then the chat is told that they passed, or which failed. If nothing starts within ten minutes, or something still runs after two hours, it is told that instead, and the task ends.
+8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. The chat is told only if one failed or still runs after two hours, so it can be settled once the pull request is merged. If they all pass, or nothing starts within ten minutes, the task ends without a message. `factory show <task>` has the result either way.
 
-If the builder has commits that never got to the pull request before it was merged or closed, the message about the ending names the branch and the commit.
+If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
 
 A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does an error that stops a task three times in a row. Other tasks keep going.
 
