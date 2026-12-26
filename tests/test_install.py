@@ -185,6 +185,54 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install())
         self.assertNotIn("intake.timer", self.computer.running())
 
+    # Taking out everything
+
+    def test_remove_takes_out_everything_and_lists_what_stays(self):
+        for platform in ("linux", "darwin"):
+            with self.subTest(platform):
+                self.computer = self.new(platform=platform)
+                own = {"codex": {"driver": "codex"}}
+                self.computer.put(".t3/userdata/settings.json", json.dumps({"theme": "dark", "providerInstances": own}))
+                (self.computer.state / "crontab").write_text("0 1 * * * mine\n")
+                saved = self.computer.put("ian-stack/data/chats/one.txt", "saved")
+                before = comparable(self.computer.everything())
+                self.computer.put("my-config/add-ons.txt", "\n".join(ALL))
+                self.works(self.computer.install("my-config"))
+                settings = json.loads(self.computer.settings.read_text())
+                settings["providerInstances"]["ian-stack-gemini"]["enabled"] = False  # turned off by the person
+                self.computer.settings.write_text(json.dumps(settings))
+                config = self.computer.home / "my-config/add-ons.txt"
+                config.write_text("nothing-here\n")  # the config isn't needed, so a wrong one is no problem
+                done = self.computer.install("--remove")
+                self.works(done)
+                after = comparable(self.computer.everything())
+                self.assertEqual(after.pop("my-config/add-ons.txt"), ("a file", "nothing-here\n", False))
+                self.assertEqual({p: w for p, w in after.items() if p not in STAYS}, before)
+                self.assertFalse(self.computer.record.exists())
+                for place in (saved.parents[1], config.parent, self.computer.repo, self.computer.home / "code/factory"):
+                    self.assertTrue(place.exists())
+                    self.assertIn(str(place).replace(f"{self.computer.home}/ian-stack", "~/ian-stack"), done.stdout)
+                for place in ("~/.config/backups", "~/.config/shared-memory", "settings.json.before-ian-stack-"):
+                    self.assertIn(place, done.stdout)
+                self.works(self.computer.install("--remove"))  # again, with nothing left to do
+                self.assertEqual({p: w for p, w in comparable(self.computer.everything()).items() if p in after}, after)
+
+    def test_remove_says_what_it_could_not_take_out_and_what_was_changed(self):
+        self.works(self.computer.install("all"))
+        page = self.computer.put(".config/t3-setups/ian-stack.md", "changed by hand")
+        program = self.computer.home / "code/intake/intake.py"
+        program.chmod(0o644)
+        done = self.computer.install("--remove")
+        self.assertEqual(done.returncode, 1)
+        self.assertRegex(done.stdout, "NOT YET .*\n.*intake.py uninstall")
+        self.assertIn(f"{page}  changed since", done.stdout)
+        self.assertEqual(page.read_text(), "changed by hand")
+        self.assertEqual(self.computer.setups(), {})
+        program.chmod(0o755)
+        self.works(self.computer.install("--remove"))
+        self.assertEqual(self.computer.running(), [])
+        self.assertFalse(self.computer.record.exists())
+
     # What is the person's own
 
     def test_a_persons_own_things_survive(self):
