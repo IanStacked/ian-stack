@@ -367,22 +367,23 @@ def fails_to_tell(world, monkeypatch, times):
     monkeypatch.setattr(t3, "tell", tell)
 
 
-@pytest.mark.parametrize("checks, minutes, news", [
-    ([check("test"), check("deploy")], 1, f"The pull request was merged, and everything GitHub ran on it afterwards passed: {PR}"),
-    ([check("test"), check("deploy", "failure", failed=True)], 1,
+@pytest.mark.parametrize("checks, minutes, told, news", [
+    ([check("test"), check("deploy")], 1, False, f"The pull request was merged, and everything GitHub ran on it afterwards passed: {PR}"),
+    ([check("test"), check("deploy", "failure", failed=True)], 1, True,
      "The pull request was merged, and this failed afterwards:\n\n- deploy (failure): https://ci/deploy"),
-    ([], 11, f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {PR}"),
-    ([check("test"), check("deploy", "queued", running=True)], 121,
+    ([], 11, False, f"The pull request was merged. GitHub ran nothing on it afterwards, so whether it works live is not checked: {PR}"),
+    ([check("test"), check("deploy", "queued", running=True)], 121, True,
      "The pull request was merged. This was still running when the 120-minute wait ended:\n\n- deploy (queued): https://ci/deploy"),
-    ([check("test", "failure", failed=True), check("deploy", "queued", running=True)], 121,
+    ([check("test", "failure", failed=True), check("deploy", "queued", running=True)], 121, True,
      "The pull request was merged, and this failed afterwards:\n\n- test (failure): https://ci/test"
      "\n\nThis was still running when the 120-minute wait ended:\n\n- deploy (queued): https://ci/deploy"),
 ])  # fmt: skip
-def test_the_chat_is_told_what_github_ran_after_the_merge(world, monkeypatch, checks, minutes, news):
+def test_the_chat_is_told_after_the_merge_only_if_something_went_wrong(world, monkeypatch, checks, minutes, told, news):
     ends(world, "MERGED", checks, minutes)
     fails_to_tell(world, monkeypatch, 2)
     pipeline.run(world.task)
-    assert world.told == [said(world, news)] and store.get(world.task)["state"] == "merged"
+    assert world.told == ([said(world, news)] if told else []) and store.get(world.task)["state"] == "merged"
+    assert pipeline.last_step(store.get(world.task), "after merge")["text"] == news
     assert world.kinds().count("merged") == world.kinds().count("after merge") == 1
 
 
