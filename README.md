@@ -223,6 +223,7 @@ If they already have a config of their own, get that and skip the questions.
    cp ~/code/ian-stack/configs/starter/add-ons.txt ~/my-config/
    ~/code/ian-stack/install ~/my-config
    ```
+   If they keep Backups without the Factory or the context layer, remove the matching `[[save]]` block (`factory` or `saved-chats`) from `~/.config/backups/list.toml` after install, or every night fails on what isn't there.
 6. On Linux, run `loginctl enable-linger`, so everything keeps running when nobody is signed in. On a Mac it runs while you are signed in.
 7. With the Factory, write the models they chose in its settings, as [above](#the-add-ons).
 8. Open T3 Code, start a chat under **IS** (Ian Stack, with Claude, ChatGPT or Gemini), and ask it how you like to work. It should know what your pages say.
