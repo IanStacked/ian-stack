@@ -3,6 +3,7 @@
 
   ./install [CONFIG]          puts the add-ons on its list in place, takes away the ones that came off, then checks
   ./install [CONFIG] --check  only checks
+  ./install [CONFIG] --update pulls this repo, the config's and those of other tools first, and restarts what keeps running
   ./install --remove          takes away everything it put in place, and lists what is still there
 
 CONFIG is the name of a folder in configs/, or the path of one of your own. Without it, it is the last one used, or the
@@ -15,6 +16,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -46,7 +48,9 @@ KEPT = {  # what the tools saved and the person set, which --remove leaves
 # What an add-on.toml can say. ADD-ONS.md tells what each one does.
 IN_CHATS = {"page", "message", "claude", "environment", "setups"}
 KEYS = IN_CHATS | {"about", "needs", "programs", "repo", "tool", "files", "links", "starters", "services", "restart",
-                   "cron", "install", "uninstall", "checks"}  # fmt: skip
+                   "cron", "install", "uninstall", "checks", "t3"}  # fmt: skip
+CHANNELS = ("stable", "nightly", "preview")
+THEME = "defaultTheme"  # the setting that `t3 theme` writes
 
 
 def run(*command, **options):
@@ -119,10 +123,13 @@ def code_of(tool):
     return TOOLS / tool if (TOOLS / tool).is_dir() else CODE / tool
 
 
+def code_needed(add_ons):
+    """{name: folder} of the tools and repos that the add-ons name."""
+    return {a[key]: code_of(a[key]) for a in add_ons.values() for key in ("repo", "tool") if key in a}
+
+
 def missing_code(add_ons):
-    """The repos next to this one that the add-ons need and that aren't there."""
-    named = [a[key] for a in add_ons.values() for key in ("repo", "tool") if key in a]
-    return [name for name in dict.fromkeys(named) if not code_of(name).exists()]
+    return [name for name, folder in code_needed(add_ons).items() if not folder.exists()]
 
 
 def service_file(name, command, description="", env={}, restart=False):
@@ -141,6 +148,18 @@ def service_file(name, command, description="", env={}, restart=False):
     ])  # fmt: skip
 
 
+def t3_part(folder, version="", theme="", settings={}):
+    """(version, settings, files) of an add-on's [t3]."""
+    if version and version not in CHANNELS and not re.fullmatch(r"\d+\.\d+\.\d+(-[\w.-]+)?", version):
+        raise ValueError(f"T3 Code's version is a number such as 0.1.18, or one of {', '.join(CHANNELS)}, and not {version}")
+    if own := {"providerInstances", THEME, f"{THEME}SetAt"} & settings.keys():
+        raise ValueError(f"[t3.settings] can't have {', '.join(own)}: setups go in [setups.ID], and the theme in theme")
+    if not theme.endswith(".json"):
+        return version, settings | ({THEME: theme} if theme else {}), {}
+    file = folder / theme
+    return version, settings | {THEME: file.stem}, {str(T3 / "themes" / file.name): [filled(file, folder), False]}
+
+
 def part(a):
     """What one add-on brings, with every file read."""
     folder = a["folder"]
@@ -154,7 +173,8 @@ def part(a):
     setups = {id: merged(base_setups()[own["like"]], own) for id, own in a.get("setups", {}).items()}
     for setup in setups.values():
         del setup["like"]
-    files = {where: content(name) for where, name in place("files").items()}
+    version, settings, theme = t3_part(folder, **a.get("t3", {}))
+    files = {where: content(name) for where, name in place("files").items()} | theme
     services, restart = a.get("services", []), a.get("restart", [])
     if isinstance(services, dict):  # what each one runs, and not the names of files that the add-on brings
         made = {name: service_file(name, **says) for name, says in services.items()}
@@ -167,6 +187,8 @@ def part(a):
         "claude": [a["claude"]] if "claude" in a else [],
         "environment": {name: str(value) for name, value in a.get("environment", {}).items()},
         "setups": setups,
+        "version": {"T3 Code's version": version} if version else {},
+        "settings": settings,
         "files": files,
         "links": links,
         "starters": {where: content(name) for where, name in place("starters").items()},
@@ -253,22 +275,57 @@ def fetch(repo):
         stop(f"{repo} can't be fetched: {done.stderr.strip()}\nIf it is private, sign in first: gh auth login")
 
 
-def install(config, add_ons):
+def can_be_used(config):
     for folder in (HERE, config):  # links and services would lead into this copy, and break when it is deleted
         if (folder / ".git").is_file():
             stop(f"{folder} is a git worktree. Install from the repo it belongs to.")
     if HERE == RECORD.parent.resolve():
         stop(f"{HERE} is where your saved chats go. Move this repo somewhere else, such as ~/code/ian-stack.")
+
+
+def pull(config, add_ons):
+    """Get the newest of this repo, the config's and those of other tools, or of none. Says whether this one changed."""
+    if not (HERE / ".git").exists():
+        stop(f"{HERE} isn't a git clone, so it can't be updated.")
+    behind = {}
+    for repo in dict.fromkeys([HERE, config, *code_needed(add_ons).values()]):
+        if not (repo / ".git").exists() or not git(repo, "remote"):
+            continue  # one of the tools in here, or a config that is only on this computer
+        if git(repo, "status", "--porcelain", "--untracked-files=no"):
+            stop(f"{repo} has changes that aren't committed.")
+        git(repo, "fetch", "--quiet")
+        ours, theirs = map(int, git(repo, "rev-list", "--left-right", "--count", "HEAD...@{upstream}").split())
+        if ours and theirs:
+            stop(f"{repo} and its remote each have commits the other doesn't.")
+        behind[repo] = theirs
+    for repo, commits in behind.items():
+        if commits:
+            git(repo, "merge", "--ff-only", "--quiet", "@{upstream}")
+        print(f"{repo}: {commits or 'no'} new commit{'' if commits == 1 else 's'}", flush=True)
+    return bool(behind.get(HERE))
+
+
+def git(repo, *args):
+    # GitHub's command line signs in to a private repo, also when git itself wasn't set up for that.
+    sign_in = ["-c", "credential.https://github.com.helper=!gh auth git-credential"] if shutil.which("gh") else []
+    done = subprocess.run(["git", "-C", str(repo), *sign_in, *args], env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                          capture_output=True, text=True)  # fmt: skip
+    if done.returncode:
+        stop(f"{repo} can't be updated: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def install(config, add_ons, updating=False):
     for repo in missing_code(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
         fetch(repo)
     whole, record = plan(add_ons), recorded()
     if missing := missing_programs(whole):
         stop(f"Install these first: {', '.join(missing)}. Step 2 in README.md lists all it needs.")
     record["config"] = str(config)
-    change(whole, record)
+    change(whole, record, updating)
 
 
-def change(whole, record):
+def change(whole, record, updating=False):
     """Make what is in place the same as `whole`."""
     t3_settings()  # if these or the crontab can't be read, that ends it before anything changes
     crontab = cron() if whole["cron"] or record["cron"] else []
@@ -276,7 +333,7 @@ def change(whole, record):
         record[kind] += [thing for thing in whole[kind] if thing not in record[kind]]
     try:
         take_away(whole, record)  # first, so a file can become a link in the same place, or a link a file
-        put(whole, crontab, record)
+        put(whole, crontab, record, updating)
     finally:
         RECORD.parent.mkdir(parents=True, exist_ok=True)
         RECORD.write_text(json.dumps(record, indent=1) + "\n")
@@ -305,7 +362,7 @@ def remove():
     return not left
 
 
-def put(whole, crontab, record):
+def put(whole, crontab, record, updating):
     for place, (text, executable) in whole["files"].items():
         write(Path(place), text.encode(), executable, record["files"])
     for place, target in whole["links"].items():
@@ -313,10 +370,12 @@ def put(whole, crontab, record):
     for place, (text, executable) in whole["starters"].items():
         if not os.path.lexists(place):
             write(Path(place), text.encode(), executable, {})
-    connect(whole["setups"], record["setups"])
-    for tool in whole["tools"]:  # this can fail, so everything above is in place by now
+    connect(whole, record)
+    for version in whole["version"].values():  # from here on it can fail, so everything above is in place by now
+        update_t3(version, updating)
+    for tool in whole["tools"]:
         run("uv", "tool", "install", "--reinstall", code_of(tool))
-    start(whole["services"], whole["restart"])
+    start(whole["services"], whole["restart"] + (whole["services"] if updating else []))  # they keep running their old code
     for command in whole["install"]:
         run(*command)
     lines = [line for line in crontab if line in whole["cron"] or line not in record["cron"]]
@@ -351,20 +410,54 @@ def link(path, target, made):
         made[str(path)] = target
 
 
-def connect(setups, made):
-    """Put the setups in T3 Code's settings, and take out those that install made and that came off the list."""
-    settings = t3_settings()
+def connect(whole, record):
+    """Put the setups and settings in T3 Code's settings, and undo those that install made and that came off the list."""
+    settings, made = t3_settings(), dict(record["settings"])
     there = settings.get("providerInstances", {})
-    now = {id: setup for id, setup in there.items() if made.get(id) != setup} | setups
-    if now != there:
+    setups = {id: setup for id, setup in there.items() if record["setups"].get(id) != setup} | whole["setups"]
+    new = {**settings, "providerInstances": setups}
+    for name in made.keys() - whole["settings"].keys():
+        was = made.pop(name)
+        if says(settings.get(name), was["value"]):  # otherwise the person changed it since
+            new.pop(name, None)
+            new |= was["before"]
+    for name, value in whole["settings"].items():
+        before = made[name]["before"] if name in made else {name: settings[name]} if name in settings else {}
+        made[name] = {"before": before, "value": value}
+        new[name] = value
+    if new != settings:
         T3.mkdir(parents=True, exist_ok=True)
         if settings:
             shutil.copy2(T3 / "settings.json", T3 / f"settings.json.before-ian-stack-{int(time.time())}")
-        new = T3 / "settings.json.new"
-        new.write_text(json.dumps({**settings, "providerInstances": now}, indent=2))
-        new.replace(T3 / "settings.json")
-    made.clear()
-    made.update(setups)
+        if (theme := new.get(THEME)) != settings.get(THEME):
+            run("t3", "theme", *(["set", theme] if theme else ["clear"]))  # it also tells open windows to switch
+            new = {name: value for name, value in new.items() if THEME not in name}
+            new |= {name: value for name, value in t3_settings().items() if THEME in name}
+        file = T3 / "settings.json.new"
+        file.write_text(json.dumps(new, indent=2))
+        file.replace(T3 / "settings.json")
+    record["setups"], record["settings"] = whole["setups"], made
+
+
+def says(there, value):
+    """Whether a setting in T3 Code's file has this value. It leaves out whatever is the same as its default."""
+    if isinstance(there, dict) and isinstance(value, dict):
+        return there.keys() <= value.keys() and all(says(there.get(key), what) for key, what in value.items())
+    return there is None or there == value
+
+
+def update_t3(version, updating):
+    """`t3 update` asks before it restarts T3 Code. Without a terminal it leaves that to the person."""
+    channel = version in CHANNELS
+    if not fits(t3_versions()[0], version) or (channel and updating):
+        in_a_chat = "T3CODE_THREAD_ID" in os.environ  # a restart would end it
+        run("t3", "update", *(["--channel", version] if channel else [version]), "--allow-downgrade",
+            stdin=subprocess.DEVNULL if in_a_chat else None)  # fmt: skip
+
+
+def fits(installed, version):
+    channel = next((name for name in CHANNELS if f"-{name}." in installed), "stable")
+    return version in (installed, channel)
 
 
 def take_away(whole, record):
@@ -443,7 +536,8 @@ def running(service):
 
 
 def recorded():
-    empty = {"config": "", "files": {}, "links": {}, "setups": {}, "services": [], "tools": [], "cron": [], "uninstall": []}
+    empty = {"config": "", "files": {}, "links": {}, "setups": {}, "settings": {}, "services": [], "tools": [],
+             "cron": [], "uninstall": []}  # fmt: skip
     return empty | (json.loads(RECORD.read_text()) if RECORD.exists() else {})
 
 
@@ -456,6 +550,18 @@ def cron():
 
 def t3_settings():
     return json.loads((T3 / "settings.json").read_text()) if (T3 / "settings.json").exists() else {}
+
+
+def t3_versions():
+    """The T3 Code that is installed, and the one that is running, if any. That one stays the same until it restarts."""
+    says = subprocess.run(["t3", "--version"], capture_output=True, text=True).stdout.split() if shutil.which("t3") else []
+    try:
+        server = json.loads((T3 / "server-runtime.json").read_text())
+        os.kill(server["pid"], 0)  # only looks whether it is there
+        started = server["serverVersion"]
+    except (OSError, ValueError, KeyError):
+        started = ""
+    return says[-1].removeprefix("v") if says else "", started
 
 
 # Checking
@@ -484,7 +590,7 @@ def in_record(record, whole={}):
     """What install put in place and that isn't part of `whole`."""
     return [
         thing if isinstance(thing, str) else shlex.join(thing)
-        for kind in ("files", "links", "setups", "services", "tools", "cron", "uninstall")
+        for kind in ("files", "links", "setups", "settings", "services", "tools", "cron", "uninstall")
         for thing in record[kind] if thing not in whole.get(kind, [])
     ]  # fmt: skip
 
@@ -495,13 +601,16 @@ def in_place(place, text):
 
 def not_yet(a):
     """What of this add-on isn't in place."""
-    own = part(a)
+    own, settings, made = part(a), t3_settings(), recorded()["settings"]
     return [
         *(f"{CODE / repo} isn't there" for repo in missing_code({"": a})),
         *(f"{tool} isn't installed" for tool in own["tools"] if not (HOME / ".local/bin" / tool).exists()),
         *(f"{place} isn't up to date" for place, (text, _) in own["files"].items() if not in_place(place, text)),
         *(f"{place} doesn't lead to {target}" for place, target in own["links"].items()
           if not Path(place).exists() or Path(place).resolve() != Path(target).resolve()),
+        *(f"{name} in T3 Code's settings isn't up to date" for name, value in own["settings"].items()
+          if made.get(name, {}).get("value") != value or not says(settings.get(name), value)),
+        *(problem for version in own["version"].values() for problem in version_problems(version)),
         *(f"{place} isn't there" for place in own["starters"] if not Path(place).exists()),
         *(f"{service} isn't running" for service in own["services"] if not running(service)),
         *(f"the crontab doesn't have: {line}" for line in own["cron"] if line not in cron()),
@@ -509,11 +618,20 @@ def not_yet(a):
     ]  # fmt: skip
 
 
+def version_problems(version):
+    installed, started = t3_versions()
+    if not fits(installed, version):
+        yield f"T3 Code is {installed or 'not there'}, and not {version}"
+    if started not in ("", installed):
+        yield f"T3 Code still runs {started}. Restart it when no chat is busy: t3 service restart, or the way you started it"
+
+
 def main():
-    if sys.argv[1:] == ["--remove"]:
+    names = [arg for arg in sys.argv[1:] if not arg.startswith("-")]
+    options = [arg for arg in sys.argv[1:] if arg.startswith("-")]
+    if options == ["--remove"] and not names:
         sys.exit(0 if remove() else 1)
-    names = [arg for arg in sys.argv[1:] if arg != "--check"]
-    if len(names) > 1 or any(name.startswith("-") for name in names):
+    if len(names) > 1 or options not in ([], ["--check"], ["--update"]):
         sys.exit(__doc__)
     there = sorted(file.parent.name for file in HERE.glob("configs/*/add-ons.txt"))
     chosen = names[0] if names else recorded()["config"] or (there[0] if len(there) == 1 else "")
@@ -521,8 +639,13 @@ def main():
         sys.exit(f"Which config? ./install NAME, with one of: {', '.join(there)}")
     config = find(chosen)
     add_ons = read(config)
-    if "--check" not in sys.argv:
-        install(config, add_ons)
+    if options != ["--check"]:
+        can_be_used(config)
+        if options == ["--update"]:
+            if pull(config, add_ons):  # go on with the new version of this program
+                os.execv(sys.executable, [sys.executable, str(HERE / "install"), *sys.argv[1:]])
+            add_ons = read(config)
+        install(config, add_ons, updating=options == ["--update"])
     sys.exit(0 if check(add_ons) else 1)
 
 

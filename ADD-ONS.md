@@ -70,11 +70,41 @@ On Linux, `loginctl disable-linger` undoes the one thing setup did outside of `i
 
 ## Update
 
-Run `git pull` here, then `./install` right away, because files that moved leave links that lead nowhere until then. If your config uses tools from other repos, those are next to this one: pull them first.
+Run `./install --update`. It pulls this repo, your config if that is a repo with a remote, and the repos of other tools your config uses. Then it installs, and restarts the services on your list, such as the Factory, so they use the new code. The Factory picks up its tasks where they were.
 
-**If you set this up before December 27, 2026,** the four tools were repos next to this one. Do the same, and `./install` switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
+If one of the repos has changes that aren't committed, or commits that its remote doesn't have while the remote has new ones, it says which, and no repo or anything in place has changed.
 
-A running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
+It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
+
+**If you set this up before December 27, 2026,** the four tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
+
+After a plain `./install`, a running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
+
+## T3 Code's version, theme and settings
+
+An add-on in your config can hold these too, so another computer gets the same T3 Code:
+
+```toml
+about = "My T3 Code"
+
+[t3]
+version = "nightly"
+theme = "night.json"
+
+[t3.settings]
+sidebarAutoSettleOnMerge = true
+idleCompaction = {enabled = true}
+```
+
+All of it is optional, and the starter has none of it.
+
+- **`version`** is an exact one, such as `"0.1.18"`, or a channel: `"stable"`, `"nightly"` or `"preview"`. An exact one is what you get, also if that is older. With a channel, `./install` only acts if T3 Code is on another one, and `./install --update` gets the newest.
+- **`theme`** is the name of one that T3 Code has, such as `"ember"`, or a theme file in the add-on's folder.
+- **`[t3.settings]`** has keys from the top level of `~/.t3/userdata/settings.json`, each with its whole value. Change something in T3 Code and look there for what it is called. T3 Code leaves out what is the same as its default, so `./install --check` counts a setting that is missing as right once install has set it.
+
+Restarting T3 Code interrupts the chats that are busy. In a terminal it asks first. From inside a chat it never restarts: the new version is ready, and the check says NOT YET until you run `t3 service restart`. If you start T3 Code in a way of your own, and not with `t3 service install` or `t3 up`, restart it that way, and make sure that doesn't name an older version.
+
+When it comes off the list, the theme and settings go back to what they were before, except those you changed since. T3 Code stays at the version it has.
 
 ## Settings outside your config
 
@@ -128,6 +158,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
 | `[environment]` | Environment variables for chats |
 | `[setups.ID]` | Another setup in T3 Code, `like` one of the base's, with what is different |
+| `[t3]` | T3 Code's [version, theme and settings](#t3-codes-version-theme-and-settings) |
 | `repo`, `tool` | One of Ian's repos to fetch next to this one, if it isn't in `tools/` here. A `tool` is also installed as a command, again on every install |
 | `[services.NAME]` | A program to keep running, as above |
 | `services`, `restart` | The same for services you bring your own file for: lists of file names, to keep running and to restart on every install. The files go in `{home}/.config/systemd/user/`, or `{home}/Library/LaunchAgents/` on a Mac, by `[files]` or `[links]` |
@@ -171,11 +202,11 @@ Each tool has its own tests too. This runs all five, one after the other:
 (for folder in . tools/*; do (cd $folder && uv run --no-project --with pytest python -m pytest -q tests) || exit 1; done)
 ```
 
-GitHub runs all of them on every pull request, and again on main after each merge. The ones here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
+GitHub runs all of them on every pull request, and again on main after each merge. The ones here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. The macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
 
 ## Restore a computer
 
-[Set it up](README.md#set-it-up) with your own config in place of the starter. To bring the old chats back too, copy from the newest dated folder on a backup drive before you install: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
+[Set it up](README.md#set-it-up) with the command for a config of your own. To bring the old chats back too, copy from the newest dated folder on a backup drive before you install: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
 
 Before copying a restored SQLite database over the live one, stop the program that uses it and move aside any leftover `-wal` and `-shm` files beside it, or they can corrupt the restored one.
 

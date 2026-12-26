@@ -30,8 +30,30 @@ And what connects them:
 
 ## Set it up
 
-Do this yourself, or give an agent the link to this page and ask it to set up
-Ian Stack. It runs on Linux and macOS, and on Windows inside WSL.
+On a new Linux or macOS computer, or on Windows inside WSL, one command does it:
+
+```
+curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap.sh | sh
+```
+
+[`bootstrap.sh`](bootstrap.sh) gets T3 Code and `uv` if they are missing,
+clones this repo to `~/code/ian-stack`, makes your config in `~/my-config` from
+the starter list, and runs `./install`. If something else is missing, it says
+what and stops. It never uses sudo. At the end it lists what only you can do,
+such as signing in. From then on your chats are saved and backed up on this
+computer, and the Factory and Intake run in the background.
+
+If you already have a config in a repo of your own, name it. For a private one,
+sign in first with `gh auth login`:
+
+```
+curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap.sh | sh -s -- YOU/YOUR-CONFIG
+```
+
+## Or step by step
+
+This way you can read everything before it runs. Do this yourself, or give an
+agent the link to this page and ask it to set up Ian Stack.
 
 1. **Read the source.** Clone this repo into any folder except your home folder
    itself, because `~/ian-stack` is where the saved chats go. Read `install`,
@@ -62,11 +84,13 @@ updating is easy.
 - **Turn something off:** delete its line and run `./install`.
 - **Tell chats how you work:** they start with
   [my page](add-ons/working-together/page.md). Change it or write your own.
-- **Update:** run `git pull` here, then `./install`.
+- **Update:** run `./install --update`. It gets the newest of everything here and
+  in your config.
 - **Remove it all:** run `./install --remove` in a terminal. Your chats and
   data stay.
 
-[ADD-ONS.md](ADD-ONS.md) shows how to do each of these, and how to make your
-own add-ons. [WHY.md](WHY.md) says why it's built this way.
+[ADD-ONS.md](ADD-ONS.md) shows how to do each of these, how to keep T3 Code's
+version, theme and settings in your config, and how to make your own add-ons.
+[WHY.md](WHY.md) says why it's built this way.
 
 [MIT license](LICENSE).
