@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-STAND_INS = ("crontab", "uv", "gh", "git", "rsync", "t3", "claude", "codex")
+STAND_INS = ("crontab", "uv", "gh", "git", "rsync", "t3")  # no claude or codex: nobody has to have both
 REAL = ("cat", "sh", "bash", "env", "basename", "mkdir", "rm", "test", "cp", "mv", "chmod", "id")  # nothing else is on the PATH
 
 

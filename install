@@ -221,7 +221,7 @@ def chat_files(whole):
 
 
 def missing_programs(whole):
-    needed = ["t3", "claude", "codex", "launchctl" if MAC else "systemctl", *whole["programs"]]
+    needed = ["t3", "launchctl" if MAC else "systemctl", *whole["programs"]]
     needed += [program for program, kind in {"uv": "tools", "crontab": "cron"}.items() if whole[kind]]
     return [program for program in dict.fromkeys(needed) if not shutil.which(program)]
 

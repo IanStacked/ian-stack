@@ -521,10 +521,21 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.computer.everything(), before)
 
     def test_a_missing_program_changes_nothing(self):
-        (self.computer.programs / "rsync").unlink()
-        before = self.computer.everything()
-        self.assertIn("Install these first: rsync", self.computer.install("all").stderr)
-        self.assertEqual(self.computer.everything(), before)
+        for program in ("t3", "rsync"):  # one for the base, and one for an add-on
+            with self.subTest(program):
+                self.computer = self.new()
+                (self.computer.programs / program).unlink()
+                before = self.computer.everything()
+                self.assertIn(f"Install these first: {program}.", self.computer.install("all").stderr)
+                self.assertEqual(self.computer.everything(), before)
+
+    def test_claude_and_codex_are_each_optional(self):
+        for there in ((), ("claude",), ("codex",)):
+            with self.subTest(there):
+                self.computer = self.new()
+                for program in there:
+                    (self.computer.programs / program).symlink_to(self.computer.programs / "t3")
+                self.works(self.computer.install("all"))
 
     # Checking
 
