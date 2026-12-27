@@ -48,9 +48,7 @@ In T3 Code a chat is the thread, whichever model it is on. A message an agent se
 
 ### Add-ons
 
-Each program in `~/.config/shared-memory/add-ons` runs with each message, and the chat gets what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER`, `SHARED_MEMORY_CHAT` and `SHARED_MEMORY_SINCE`, the time of the chat's last check-in in seconds, or of 24 hours ago on its first. All run at once and are stopped after 2 seconds. What one prints is cut at 1,500 characters, and an add-on that would take the total over 4,000 bytes shows only `[no room]`. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
-
-`add-ons/what-changed` in this folder prints the commits made since that time. It is off until it is copied there.
+Each program in `~/.config/shared-memory/add-ons` runs with each message, and the chat gets what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER` and `SHARED_MEMORY_CHAT`, the chat's id. All run at once and are stopped after 2 seconds. What one prints is cut at 1,500 characters, and an add-on that would take the total over 4,000 bytes shows only `[no room]`. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
 
 ## Deleting and leaving out
 
@@ -92,7 +90,7 @@ If something cannot be read, such as T3 Code's store after an update changed it,
 - `readers/` has one reader per place chats are kept. `readers/__init__.py` says what a reader provides.
 - `readers/commits.py` works out what a commit or pull request command made.
 - `check_in.py` runs the add-ons. `hooks.py` is the part that knows the agent tools.
-- `chats.py` writes the folder. Beside it, `read-so-far.db` holds when the first run was, how far each chat was read, which chats have a file, when each chat's last check-in was, and fingerprints of long openings. Deleting it makes the next run a first run: the files stay, nothing said before that run is added, and a chat that goes on, even one whose file was deleted, gets a new file from there on.
+- `chats.py` writes the folder. Beside it, `read-so-far.db` holds when the first run was, how far each chat was read, which chats have a file, and fingerprints of long openings. Deleting it makes the next run a first run: the files stay, nothing said before that run is added, and a chat that goes on, even one whose file was deleted, gets a new file from there on.
 
 ## Test
 

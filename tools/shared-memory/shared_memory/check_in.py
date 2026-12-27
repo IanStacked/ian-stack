@@ -6,28 +6,16 @@ import subprocess
 import tempfile
 import time
 
-from .chats import database
-
 ADD_ON, ADD_ONS, SECONDS = 1500, 4000, 2
-DAY = 86400
 
 
-def check_in(data, chat, folder, add_ons):
-    """The text for `chat`, or "" when no add-on has any. Notes when this was, for the chat's next one."""
-    now = time.time()
-    with contextlib.closing(database(data)) as db, db:
-        last = db.execute("SELECT time FROM seen WHERE chat = ?", (chat,)).fetchone()
-        db.execute("INSERT OR REPLACE INTO seen (chat, time) VALUES (?, ?)", (chat, now))
-    return _add_ons(add_ons, chat, folder, last[0] if last else now - DAY)
-
-
-def _add_ons(place, chat, folder, since):
+def check_in(chat, folder, place):
     """What each program in the person's add-ons folder prints, under its name. All run at once, for 2 seconds."""
     try:
         programs = sorted(p for p in place.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.name[0] != ".")
     except OSError:
         return ""
-    about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder, "SHARED_MEMORY_SINCE": str(int(since))}
+    about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder}
     running, out = [], ""
     for program in programs:
         printed = tempfile.TemporaryFile()

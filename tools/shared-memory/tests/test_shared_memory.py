@@ -423,35 +423,6 @@ def add_on(world, name, does, mode=0o755):
     (place / name).chmod(mode)
 
 
-def test_an_add_on_is_told_when_the_chats_last_check_in_was(world):
-    add_on(world, "since", "echo $SHARED_MEMORY_SINCE")
-    def since(chat):
-        return int(check(world, "--chat", chat, "--folder", "/code/bakery").split()[-1])
-    began = int(time.time())
-    assert began - 86400 <= since("me") <= time.time() - 86400
-    assert began <= since("me") <= time.time()
-    assert since("you") < began
-
-
-def test_what_was_kept_before_the_check_in_stopped_telling_of_other_chats_still_works(world):
-    add_on(world, "since", "echo $SHARED_MEMORY_SINCE")
-    world.person("aaaa1111", NOW, "add rye")
-    before = world.fill()
-    with contextlib.closing(sqlite3.connect(world.tmp / "data/read-so-far.db")) as db:
-        db.executescript(f"""
-            DROP TABLE seen;
-            CREATE TABLE seen (chat TEXT PRIMARY KEY, upto INTEGER, time REAL);
-            INSERT INTO seen VALUES ('aaaa1111', 1, {NOW});
-            CREATE TABLE said (id INTEGER PRIMARY KEY, chat TEXT, who TEXT, project TEXT, time REAL,
-                               start INTEGER, stop INTEGER);
-            INSERT INTO said VALUES (1, 'aaaa1111', 'person', '/code/bakery', {NOW}, 0, 9);""")
-    assert str(NOW) in check(world, "--chat", "aaaa1111")
-    assert str(NOW) not in check(world, "--chat", "aaaa1111")
-    world.person("aaaa1111", NOW + 5, "and oats")
-    after = world.fill()
-    assert after.startswith(before) and after.count("add rye") == after.count("and oats") == 1
-
-
 def session(world, thread, native):
     with world.t3_store() as db:
         db.execute(f"CREATE TABLE IF NOT EXISTS {P}provider_threads (thread_id, payload_json)")

@@ -20,26 +20,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (source TEXT PRIMARY KEY, chat TEXT, state TEXT);
 CREATE INDEX IF NOT EXISTS sources_chat ON sources (chat);
 CREATE TABLE IF NOT EXISTS chats (chat TEXT PRIMARY KEY, file TEXT, name TEXT);
-CREATE TABLE IF NOT EXISTS seen (chat TEXT PRIMARY KEY, time REAL);
 CREATE TABLE IF NOT EXISTS openings (opening TEXT, chat TEXT, PRIMARY KEY (opening, chat)) WITHOUT ROWID;
 """
 # Programs also type into chats, and a harness marks that as a person's typing. A person seldom
 # opens a long message with the same words in three chats; a program does.
 LONG, OPENING, SAME = 100, 60, 3
 PROBLEMS = "0-NOT-UP-TO-DATE.txt"
-
-
-def database(data):
-    """What is kept beside the folder."""
-    data = Path(data).expanduser()
-    data.mkdir(parents=True, exist_ok=True, mode=0o700)
-    place = data / "read-so-far.db"
-    os.close(os.open(place, os.O_CREAT, 0o600))
-    db = sqlite3.connect(place)
-    db.execute("PRAGMA journal_mode = WAL")
-    db.execute("PRAGMA synchronous = NORMAL")
-    db.executescript(SCHEMA)
-    return db
 
 
 class Chats:
@@ -50,7 +36,12 @@ class Chats:
         self.folder.chmod(0o700)
         self.lock = os.open(data / "read-so-far.lock", os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(self.lock, fcntl.LOCK_EX)       # one filling at a time; the next waits its turn
-        self.db = database(data)
+        place = data / "read-so-far.db"
+        os.close(os.open(place, os.O_CREAT, 0o600))
+        self.db = sqlite3.connect(place)
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.execute("PRAGMA synchronous = NORMAL")
+        self.db.executescript(SCHEMA)
 
     def close(self):
         self.db.close()

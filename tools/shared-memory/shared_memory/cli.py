@@ -67,7 +67,7 @@ def main(argv=None):
 def _check_in(a, readers):
     hook = None if a.chat else json.load(sys.stdin)
     asked = hooks.asked(hook, readers, left_out()) if hook else (a.chat, a.folder)
-    text = check_in(a.data, *asked, settings() / "add-ons") if asked else ""
+    text = check_in(*asked, settings() / "add-ons") if asked else ""
     text = hooks.answer(hook, text) if hook else text
     if text:
         print(text)
