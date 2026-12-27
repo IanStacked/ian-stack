@@ -390,26 +390,23 @@ def sftp(other, *commands, folder=None):
     return re.findall(r"^(\d{4}-\d\d-\d\d_\d{6})\.tar\.gz\r?$", result.stdout.decode(errors="replace"), re.MULTILINE)
 
 
-def send_night(other, night, keep):
-    """Send a night as one file, unless it or a newer one is there. Returns the newest night there."""
-    there = sftp(other)
-    if max(there, default="") < night.name:
-        archive = night.parent / SENDING
-        old = set(there) - set(names_to_keep([*there, night.name], keep))
-        try:
-            with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
-                tar.add(night, night.name)
-            # It gets its dated name once all of it is there. The - lets the rest go on if an old one can't be deleted.
-            there = sftp(
-                other,
-                f"put -f {SENDING}",
-                f"rename {SENDING} {night.name}.tar.gz",
-                *(f"-rm {name}.tar.gz" for name in sorted(old)),
-                folder=night.parent,
-            )
-        finally:
-            archive.unlink(missing_ok=True)
-    return max(there)
+def send_night(other, night, there, keep):
+    """Send a night as one file, and delete the nights there that are past the last `keep`."""
+    archive = night.parent / SENDING
+    old = set(there) - set(names_to_keep([*there, night.name], keep))
+    try:
+        with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
+            tar.add(night, night.name)
+        # It gets its dated name once all of it is there. The - lets the rest go on if an old one can't be deleted.
+        sftp(
+            other,
+            f"put -f {SENDING}",
+            f"rename {SENDING} {night.name}.tar.gz",
+            *(f"-rm {name}.tar.gz" for name in sorted(old)),
+            folder=night.parent,
+        )
+    finally:
+        archive.unlink(missing_ok=True)
 
 
 def read_record(file):
@@ -429,7 +426,11 @@ def send(data, list_file, record_file):
             name, problem = send_name(other), None
             newest = before.get(name, {}).get("night")
             try:
-                newest = send_night(other, night, data["keep"])
+                there = sftp(other)
+                newest = max(there, default=None)
+                if not newest or newest < night.name:
+                    send_night(other, night, there, data["keep"])
+                    newest = night.name
             except (Problem, OSError) as error:
                 problem = str(error)
             record[name] = {"time": f"{datetime.now():%Y-%m-%d %H:%M}", "night": newest, "problem": problem}
@@ -506,7 +507,7 @@ def send_status(data, record_file, now):
         night = last.get("night")
         late = not night or now - night_time(night) > SEND_LATE
         print(f"{send_name(other)}: {'PROBLEM' if late else 'good'}")
-        print(f"  last night there: {night_time(night):%Y-%m-%d %H:%M}" if night else "  no night has arrived there yet")
+        print(f"  last night there: {night_time(night):%Y-%m-%d %H:%M}" if night else "  no night is there")
         if night and late:
             print(f"  late: that is more than {SEND_LATE.days} days old")
         if last.get("problem"):

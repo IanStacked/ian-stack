@@ -664,10 +664,18 @@ class Send(BackupTest):
         self.line.write_text("breaks")
         self.assertTrue(self.command("send")[0])
         self.assertEqual(self.sent(), ["sending.tar.gz"])
-        self.assertIn("PROBLEM\n  no night has arrived", self.about_the_other())
+        self.assertIn("PROBLEM\n  no night is there", self.about_the_other())
         self.line.write_text("on")
         self.assertFalse(self.command("send")[0])
         self.assertEqual(self.sent(), ["2026-01-20_030000.tar.gz"])
+
+    def test_status_knows_a_night_is_gone_there_even_if_sending_it_again_fails(self):
+        self.save(self.list())
+        self.command("send")
+        (self.there / self.sent()[0]).unlink()
+        self.line.write_text("breaks")
+        self.assertTrue(self.command("send")[0])
+        self.assertIn("PROBLEM\n  no night is there", self.about_the_other())
 
     def test_sent_again_if_it_is_gone_there_but_not_when_a_newer_one_is(self):
         second = self.top / "second"
