@@ -11,6 +11,11 @@ folder = "~/backups"
 folder = "/mnt/second-drive/backups"
 drive = "/mnt/second-drive"
 
+# Another computer that gets the last good night over SSH, as one file. See "Another computer" in the README.
+[[send]]
+to = "me@my-pc"
+folder = "/D:/Backups"
+
 # A whole folder, except what "leave_out" matches.
 [[save]]
 name = "notes"

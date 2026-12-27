@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Saves a list of folders every night to more than one place, and restores them. See README.md."""
+"""Saves a list of folders every night to more than one place, sends them to another computer, and restores them. See README.md."""
 
 import argparse
 import fcntl
@@ -13,6 +13,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 import tomllib
 import traceback
@@ -23,10 +24,13 @@ from pathlib import Path
 DEFAULT_LIST = Path.home() / ".config/backups/list.toml"
 TIMER_MARKER = "Made by the backups program. Its uninstall command removes this file."
 MAC_JOB = "com.ianstacked.backups"
+MAC_SEND_JOB = "com.ianstacked.backups-send"
 UNFINISHED = "unfinished"
 MARKER = ".made-by-backups"  # only a folder holding this file is ever cleaned up
 NIGHT = "%Y-%m-%d_%H%M%S"
 LATE = timedelta(hours=26)
+SEND_LATE = timedelta(days=3)  # longer, because the other computer may be off for a day
+SENDING = "sending.tar.gz"
 UNLOAD_WAIT = 10  # seconds to wait for launchd to let go of the timer
 LOCK_WAIT = 30  # seconds to wait for a database someone holds locked
 SQLITE_HEADER = b"SQLite format 3\0"
@@ -75,7 +79,7 @@ def read_list(file):
         extra = set(table) - needed - optional
         check(not extra, f"{where} has an unknown setting: {', '.join(sorted(extra))}")
 
-    check_keys(data, {"keep", "place", "save"}, set(), "the list")
+    check_keys(data, {"keep", "place", "save"}, {"send"}, "the list")
     check(type(data["keep"]) is int and data["keep"] > 0, "keep must be a number of nights, 1 or more")
     for key in ("place", "save"):
         check(isinstance(data[key], list) and data[key], f"{key} must be written as [[{key}]]")
@@ -86,6 +90,11 @@ def read_list(file):
         if "drive" in place:
             place["drive"] = full_path(place["drive"], "drive")
             check(place["drive"] in place["folder"].parents, f"{place['folder']} is not inside {place['drive']}")
+
+    check(isinstance(data.setdefault("send", []), list), "send must be written as [[send]]")
+    for other in data["send"]:
+        check_keys(other, {"to", "folder"}, set(), "send")
+        check(is_strings([other["to"], other["folder"]]), "send: to and folder must be text in quotes")
 
     for item in data["save"]:
         check_keys(item, {"name", "path"}, {"only", "leave_out", "optional"}, "save")
@@ -104,7 +113,11 @@ def read_list(file):
             for place in data["place"]:
                 check(not place["folder"].resolve().is_relative_to(saved.resolve()), f"{name} would save the backups themselves")
 
-    for values, what in (([i["name"] for i in data["save"]], "name"), ([p["folder"] for p in data["place"]], "place")):
+    for values, what in (
+        ([i["name"] for i in data["save"]], "name"),
+        ([p["folder"] for p in data["place"]], "place"),
+        ([send_name(other) for other in data["send"]], "send"),
+    ):
         check(len(set(values)) == len(values), f"the same {what} is in the list twice")
     return data
 
@@ -268,6 +281,22 @@ def good_nights(folder):
     return sorted(p for p in folder.iterdir() if re.fullmatch(r"\d{4}-\d\d-\d\d_\d{6}", p.name) and p.is_dir())
 
 
+def all_good_nights(data):
+    nights = []
+    for place in data["place"]:
+        try:
+            check_drive(place)
+            nights += good_nights(place["folder"])
+        except (Problem, OSError) as error:
+            print(f"Can't look in {place['folder']}: {error}", file=sys.stderr)
+    return nights
+
+
+def names_to_keep(names, keep):
+    """The newest night of each date, for the last `keep` dates."""
+    return list({name[:10]: name for name in sorted(names)}.values())[-keep:]
+
+
 def has_files(folder):
     return any(path.is_symlink() or not path.is_dir() or has_files(path) for path in folder.iterdir())
 
@@ -316,10 +345,9 @@ def save_night(place, items, keep, now):
         os.sync()  # the files must be on the disk before the name says they are
         unfinished.rename(folder / now.strftime(NIGHT))
 
-        newest_of_each_date = {night.name[:10]: night for night in good_nights(folder)}
-        kept = list(newest_of_each_date.values())[-keep:]
+        kept = names_to_keep([night.name for night in good_nights(folder)], keep)
         for night in good_nights(folder):
-            if night not in kept:
+            if night.name not in kept:
                 night.rename(unfinished)  # so a half-deleted night never looks whole
                 shutil.rmtree(unfinished)
     return "\n".join(skipped)
@@ -344,6 +372,75 @@ def run(data, record_file):
     return any(result["problem"] for result in record.values())
 
 
+# Sending to another computer
+
+
+def send_name(other):
+    return f"{other['to']}:{other['folder']}"
+
+
+def sftp(other, *commands, folder=None):
+    """Run sftp commands in the folder on the other computer. Returns the nights that are there afterwards."""
+    there = re.sub(r'(["\\])', r"\\\1", other["folder"])
+    batch = "\n".join([f'cd "{there}"', *commands, "ls -1"]) + "\n"
+    options = ["-b", "-", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15"]
+    result = subprocess.run(["sftp", *options, other["to"]], input=batch.encode(), cwd=folder, capture_output=True)
+    said = result.stderr.decode(errors="replace").strip().splitlines()
+    check(result.returncode == 0, "; ".join(said[-3:]) or f"sftp stopped with code {result.returncode}")
+    return re.findall(r"^(\d{4}-\d\d-\d\d_\d{6})\.tar\.gz\r?$", result.stdout.decode(errors="replace"), re.MULTILINE)
+
+
+def send_night(other, night, there, keep):
+    """Send a night as one file, and delete the nights there that are past the last `keep`."""
+    archive = night.parent / SENDING
+    old = set(there) - set(names_to_keep([*there, night.name], keep))
+    try:
+        with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
+            tar.add(night, night.name)
+        # It gets its dated name once all of it is there. The - lets the rest go on if an old one can't be deleted.
+        sftp(
+            other,
+            f"put -f {SENDING}",
+            f"rename {SENDING} {night.name}.tar.gz",
+            *(f"-rm {name}.tar.gz" for name in sorted(old)),
+            folder=night.parent,
+        )
+    finally:
+        archive.unlink(missing_ok=True)
+
+
+def read_record(file):
+    return json.loads(file.read_text()) if file.exists() else {}
+
+
+def send(data, list_file, record_file):
+    if not data["send"]:
+        print("The list has no [[send]], so there is nowhere to send to.")
+        return False
+    with only_one_run(list_file):
+        nights = all_good_nights(data)
+        check(nights, "There is no good night to send yet")
+        night = max(nights, key=lambda n: n.name)
+        before, record = read_record(record_file), {}
+        for other in data["send"]:
+            name, problem = send_name(other), None
+            newest = before.get(name, {}).get("night")
+            try:
+                there = sftp(other)
+                newest = max(there, default=None)
+                if not newest or newest < night.name:
+                    send_night(other, night, there, data["keep"])
+                    newest = night.name
+            except (Problem, OSError) as error:
+                problem = str(error)
+            record[name] = {"time": f"{datetime.now():%Y-%m-%d %H:%M}", "night": newest, "problem": problem}
+            print(f"{name}: {'NOT SENT' if problem else f'has {newest}'}")
+            if problem:
+                print(indent(problem))
+        record_file.write_text(json.dumps(record, indent=2) + "\n")
+    return any(result["problem"] for result in record.values())
+
+
 # State
 
 
@@ -351,8 +448,8 @@ def indent(text):
     return "\n".join(f"  {line}" for line in text.splitlines())
 
 
-def night_time(night):
-    return datetime.strptime(night.name, NIGHT)
+def night_time(name):
+    return datetime.strptime(name, NIGHT)
 
 
 def place_state(place, last_run, now, waiting):
@@ -367,13 +464,13 @@ def place_state(place, last_run, now, waiting):
         nights = good_nights(folder)
         if nights:
             size = subprocess.run(["du", "-sk", folder], capture_output=True, text=True).stdout.split()[0]
-            facts.append(f"last good night: {night_time(nights[-1]):%Y-%m-%d %H:%M}")
+            facts.append(f"last good night: {night_time(nights[-1].name):%Y-%m-%d %H:%M}")
             facts.append(f"nights kept: {len(nights)}, taking {int(size) / 1024:.1f} MB together")
         if not nights and not last_run and waiting:
             facts.append("nothing is saved yet; the first backup runs at 03:00")
         elif not nights:
             problems.append("no good night yet")
-        elif now - night_time(nights[-1]) > LATE:
+        elif now - night_time(nights[-1].name) > LATE:
             problems.append("late: the last good night is more than a day old")
         if (folder / UNFINISHED).exists():
             try:
@@ -388,7 +485,7 @@ def place_state(place, last_run, now, waiting):
 
 
 def status(data, record_file, now):
-    record = json.loads(record_file.read_text()) if record_file.exists() else {}
+    record = read_record(record_file)
     # Every run writes the record, and so does the first install. A place missing from it has waited since then.
     installed = any(os.path.lexists(path) for path in timer_files(""))
     waiting = installed and record_file.exists() and now - datetime.fromtimestamp(record_file.stat().st_mtime) <= LATE
@@ -399,6 +496,23 @@ def status(data, record_file, now):
         for line in facts + problems:
             print(indent(line))
         wrong = wrong or bool(problems)
+    return wrong
+
+
+def send_status(data, record_file, now):
+    """What each other computer had when it was last reached. Not reaching it is only a problem once it is late."""
+    record, wrong = read_record(record_file), False
+    for other in data["send"]:
+        last = record.get(send_name(other), {})
+        night = last.get("night")
+        late = not night or now - night_time(night) > SEND_LATE
+        print(f"{send_name(other)}: {'PROBLEM' if late else 'good'}")
+        print(f"  last night there: {night_time(night):%Y-%m-%d %H:%M}" if night else "  no night is there")
+        if night and late:
+            print(f"  late: that is more than {SEND_LATE.days} days old")
+        if last.get("problem"):
+            print(f"  the last try, at {last['time']}, didn't work:\n{indent(indent(last['problem']))}")
+        wrong = wrong or late
     return wrong
 
 
@@ -414,14 +528,7 @@ def restore(data, target, wanted_night, name):
         inside = target.resolve().is_relative_to(place["folder"].resolve())
         check(not inside, f"{target} is inside the saved copies. Restore somewhere else.")
 
-    nights = []
-    for place in data["place"]:
-        try:
-            check_drive(place)
-            nights += good_nights(place["folder"])
-        except (Problem, OSError) as error:
-            print(f"Can't look in {place['folder']}: {error}", file=sys.stderr)
-    nights = [n for n in nights if wanted_night in (None, n.name, n.name[:10])]
+    nights = [n for n in all_good_nights(data) if wanted_night in (None, n.name, n.name[:10])]
     check(nights, f"There is no good night {wanted_night or 'yet'}")
     night = max(nights, key=lambda n: n.name)
     check(name is None or (name in os.listdir(night)), f"{night} has no '{name}'. It has: {', '.join(sorted(os.listdir(night)))}")
@@ -470,21 +577,49 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 """
+    # 1 is how it says that the other computer couldn't be reached, which is normal. `status` says when it is late.
+    send_service = f"""# {TIMER_MARKER}
+[Unit]
+Description=Send the last good night to other computers
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 {quoted(program)} --list {quoted(list_file)} send
+SuccessExitStatus=1
+"""
+    send_timer = f"""# {TIMER_MARKER}
+[Unit]
+Description=Send the last good night to other computers, every hour
+
+[Timer]
+OnCalendar=*-*-* *:20:00
+
+[Install]
+WantedBy=timers.target
+"""
     folder = Path.home() / ".config/systemd/user"
-    return {folder / "backups.service": service, folder / "backups.timer": timer}
+    return {
+        folder / "backups.service": service,
+        folder / "backups.timer": timer,
+        folder / "backups-send.service": send_service,
+        folder / "backups-send.timer": send_timer,
+    }
 
 
 def launchd_files(list_file):
-    job = {
-        "Label": MAC_JOB,
-        # The full path to Python, because launchd would only find the older one that comes with macOS.
-        "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "--list", str(list_file), "run"],
-        # So that an rsync installed with Homebrew is found before the one that comes with macOS.
-        "EnvironmentVariables": {"PATH": os.environ["PATH"]},
-        "StartCalendarInterval": {"Hour": 3, "Minute": 0},
-    }
-    text = plistlib.dumps(job).decode().replace("<plist", f"<!-- {TIMER_MARKER} -->\n<plist", 1)
-    return {Path.home() / f"Library/LaunchAgents/{MAC_JOB}.plist": text}
+    files = {}
+    for label, does, when in ((MAC_JOB, "run", {"Hour": 3, "Minute": 0}), (MAC_SEND_JOB, "send", {"Minute": 20})):
+        job = {
+            "Label": label,
+            # The full path to Python, because launchd would only find the older one that comes with macOS.
+            "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "--list", str(list_file), does],
+            # So that an rsync installed with Homebrew is found before the one that comes with macOS.
+            "EnvironmentVariables": {"PATH": os.environ["PATH"]},
+            "StartCalendarInterval": when,
+        }
+        text = plistlib.dumps(job).decode().replace("<plist", f"<!-- {TIMER_MARKER} -->\n<plist", 1)
+        files[Path.home() / f"Library/LaunchAgents/{label}.plist"] = text
+    return files
 
 
 def timer_files(list_file):
@@ -496,31 +631,35 @@ def command(*args):
     check(result.returncode == 0, f"{' '.join(args)}: {result.stderr.strip()}")
 
 
-def start_timer():
+def start_timers():
+    files = list(timer_files(""))
     if sys.platform == "darwin":
-        stop_timer([])  # launchd refuses a job it already has
-        (plist,) = launchd_files("")
-        command("launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist))
+        stop_timers(files)  # launchd refuses a job it already has
+        for plist in files:
+            command("launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist))
     else:
         command("systemctl", "--user", "daemon-reload")
-        command("systemctl", "--user", "enable", "--now", "backups.timer")
+        command("systemctl", "--user", "enable", "--now", *(path.name for path in files if path.suffix == ".timer"))
 
 
-def stop_timer(files):
+def stop_timers(files):
     if sys.platform == "darwin":
-        job = f"gui/{os.getuid()}/{MAC_JOB}"
+        for plist in files:
+            unload(f"gui/{os.getuid()}/{plist.stem}")
+    elif timers := [path.name for path in files if path.suffix == ".timer"]:
+        command("systemctl", "--user", "disable", "--now", *timers)
 
-        def loaded():
-            return subprocess.run(["launchctl", "print", job], capture_output=True).returncode == 0
 
-        if loaded():
-            command("launchctl", "bootout", job)
-            deadline = time.monotonic() + UNLOAD_WAIT
-            while loaded():  # bootout returns before launchd is done, and loading the job again then fails
-                check(time.monotonic() < deadline, f"launchd did not unload {job} in {UNLOAD_WAIT} seconds")
-                time.sleep(0.2)
-    elif any(path.name == "backups.timer" for path in files):
-        command("systemctl", "--user", "disable", "--now", "backups.timer")
+def unload(job):
+    def loaded():
+        return subprocess.run(["launchctl", "print", job], capture_output=True).returncode == 0
+
+    if loaded():
+        command("launchctl", "bootout", job)
+        deadline = time.monotonic() + UNLOAD_WAIT
+        while loaded():  # bootout returns before launchd is done, and loading the job again then fails
+            check(time.monotonic() < deadline, f"launchd did not unload {job} in {UNLOAD_WAIT} seconds")
+            time.sleep(0.2)
 
 
 def installed_files():
@@ -537,18 +676,18 @@ def install(list_file, record_file):
     for path, text in timer_files(list_file).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    start_timer()
+    start_timers()
     # `status` counts from the time of this file, so installing again must not change it.
     if not record_file.exists():
         record_file.write_text("{}\n")
     elif not installed_before:
         record_file.touch()
-    print("Installed. It runs every night at 03:00. To save now: ./backups.py run")
+    print("Installed. It saves every night at 03:00, and sends every hour if the list has a [[send]]. To save now: ./backups.py run")
 
 
 def uninstall():
     files = installed_files()
-    stop_timer(files)
+    stop_timers(files)
     for path in files:
         path.unlink()
     if sys.platform != "darwin":
@@ -561,7 +700,8 @@ def main():
     parser.add_argument("--list", type=Path, default=DEFAULT_LIST, help=f"the list to use (normally {DEFAULT_LIST})")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="save everything on the list now")
-    commands.add_parser("status", help="show the last good night in each place, and anything wrong")
+    commands.add_parser("status", help="show the last good night in each place and on each other computer, and anything wrong")
+    commands.add_parser("send", help="send the last good night to each other computer on the list")
     restoring = commands.add_parser("restore", help="copy a saved night into a new folder")
     restoring.add_argument("folder", type=Path, help="the new folder to make")
     restoring.add_argument("--night", help="a date such as 2026-01-31 (normally the latest)")
@@ -572,7 +712,7 @@ def main():
 
     os.umask(0o077)
     list_file = Path(os.path.abspath(args.list.expanduser()))
-    record_file = list_file.with_suffix(".last-run.json")
+    record_file, send_file = list_file.with_suffix(".last-run.json"), list_file.with_suffix(".last-send.json")
     try:
         if args.command == "uninstall":
             return uninstall()
@@ -580,7 +720,11 @@ def main():
         if args.command == "run":
             return run(data, record_file)
         if args.command == "status":
-            return status(data, record_file, datetime.now())
+            now = datetime.now()
+            wrong = status(data, record_file, now)
+            return send_status(data, send_file, now) or wrong
+        if args.command == "send":
+            return send(data, list_file, send_file)
         if args.command == "restore":
             return restore(data, args.folder, args.night, args.name)
         return install(list_file, record_file)

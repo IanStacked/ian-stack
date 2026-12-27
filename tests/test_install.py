@@ -382,7 +382,7 @@ class InstallTest(unittest.TestCase):
         never = comparable(self.computer.everything())
         self.works(self.computer.install("all"))
         self.works(self.computer.install())
-        names = [f"com.ianstacked.{name}.plist" for name in ("backups", "factory", "intake")]
+        names = [f"com.ianstacked.{name}.plist" for name in ("backups-send", "backups", "factory", "intake")]
         self.assertEqual(self.computer.running(), names)
         self.assertFalse((self.computer.home / ".config/systemd").exists())
         plist = plistlib.loads(self.computer.text("Library/LaunchAgents/com.ianstacked.factory.plist").encode())
@@ -390,7 +390,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(plist["ProgramArguments"], [f"{self.computer.home}/.local/bin/factory", "run"])
         self.assertEqual((plist["RunAtLoad"], plist["KeepAlive"]), (True, {"SuccessfulExit": False}))
         self.assertTrue(plist["EnvironmentVariables"]["PATH"].startswith(f"{self.computer.home}/.local/bin:"))
-        (self.computer.state / "active" / names[1]).unlink()
+        (self.computer.state / "active" / names[2]).unlink()
         self.assertIn("com.ianstacked.factory.plist isn't running", self.computer.install("--check").stdout)
         self.works(self.computer.install("empty"))
         self.assertEqual({p: w for p, w in comparable(self.computer.everything()).items() if p not in STAYS}, never)

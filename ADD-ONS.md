@@ -116,7 +116,7 @@ When it comes off the list, the theme and settings go back to what they were bef
 - **The model for the chats Intake opens**, in `~/.config/intake/settings.toml`. Use an IS setup: `ian-stack-claude-1`, `ian-stack-chatgpt` or `ian-stack-gemini`. Without this file T3 Code picks the model, and that can be one you don't have.
 - **Gemini's sign-in**, in T3 Code under Settings → Providers, where it is called Antigravity. After `./install`, sign in once more for the IS one.
 - **Who can reach T3 Code.** `t3 up` asks how your other devices may. If only this computer should, run `t3 service install` in its place, which also keeps T3 Code running.
-- **What is backed up, and to where**, in `~/.config/backups/list.toml`. It starts with one place on the same drive, so add a second one.
+- **What is backed up, and to where**, in `~/.config/backups/list.toml`. It starts with one place on the same drive, so add a second drive or another computer.
 - **One line to the phone** when Intake opens a chat: turn on `phone` in your list, with a Telegram bot in `~/.config/intake/telegram.toml`. Intake's `examples/phone` says what goes in it.
 - **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. If you add a plain setup of your own, add it there.
 
@@ -206,7 +206,7 @@ GitHub runs the same parts on every pull request, and again on main after each m
 
 ## Restore a computer
 
-[Set it up](README.md#set-it-up) with the command for a config of your own. To bring the old chats back too, copy from the newest dated folder on a backup drive before you install: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
+[Set it up](README.md#set-it-up) with the command for a config of your own. To bring the old chats back too, copy from the newest dated folder on a backup drive before you install, or [from the other computer](tools/backups/README.md#getting-it-back-from-the-other-computer) if you send your nights to one: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
 
 Before copying a restored SQLite database over the live one, stop the program that uses it and move aside any leftover `-wal` and `-shm` files beside it, or they can corrupt the restored one.
 
