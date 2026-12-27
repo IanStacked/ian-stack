@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""Moves main to a combination of waiting pull requests that passed the project's own ./check. See README.md.
+
+GitHub remembers who is in line: a pull request is when it has the label. Nothing else has to be saved, so Landing
+can be killed at any point and starts over from there.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+LABEL = "ready to land"  # a project uses Landing if it has this label, which is also how the Factory knows
+HOME = Path(os.environ.get("LANDING_HOME") or Path.home() / ".local/share/landing")  # a copy of each project, and what happened
+LOOK_SECONDS = 30
+LIMIT_MINUTES = 15  # for one run of ./check
+TRIES = 3  # errors in a row before the waiting pull requests hear of it
+
+errors, passed, said = {}, set(), {}  # errors in a row by project, commits that passed, the last line by project
+
+
+def run(*command, cwd=None, text=None):
+    done = subprocess.run(command, cwd=cwd, input=text, capture_output=True, text=True, timeout=600)
+    if done.returncode:
+        raise RuntimeError(f"{' '.join(command)}: {(done.stderr or done.stdout).strip()[-2000:]}")
+    return done.stdout.strip()
+
+
+def git(copy, *args):
+    return run("git", "-c", "core.hooksPath=/dev/null", *args, cwd=copy)  # a hook could be one that a check installed
+
+
+def name(copy):
+    return "/".join(copy.parts[-2:])
+
+
+def gh(copy, *args, text=None):
+    return run("gh", *args, "--repo", name(copy), text=text)
+
+
+def copies():
+    return [folder.parent for folder in sorted(HOME.glob("*/*/.git"))]
+
+
+def say(copy, text):
+    if said.get(copy) != text:
+        said[copy] = text
+        line = f"{datetime.now():%m-%d %H:%M} {name(copy)}: {text}"
+        print(line, flush=True)
+        with open(HOME / "log", "a") as log:
+            log.write(f"{line}\n")
+
+
+def opened(copy):
+    """Every open pull request, oldest first. All of them, because gh's filter on labels searches and can be behind."""
+    fields = "number,title,url,headRefOid,headRefName,baseRefName,isCrossRepository,labels"
+    prs = json.loads(gh(copy, "pr", "list", "--limit", "500", "--json", fields))
+    return sorted(prs, key=lambda pr: pr["number"])
+
+
+def in_line(copy):
+    return [pr for pr in opened(copy) if LABEL in [label["name"] for label in pr["labels"]]]
+
+
+def github_says(copy, pr):
+    """Why the checks that GitHub runs on a pull request keep it waiting, or ""."""
+    try:
+        found = {check["bucket"] for check in json.loads(gh(copy, "pr", "checks", str(pr["number"]), "--json", "bucket"))}
+    except RuntimeError as error:
+        if "no checks reported" in str(error):
+            return ""
+        raise
+    return "checks failed on GitHub" if found & {"fail", "cancel"} else "checks still run on GitHub" if "pending" in found else ""
+
+
+def numbers(prs):
+    return ", ".join(f"#{pr['number']}" for pr in prs)
+
+
+def turn(copy):
+    if not (prs := in_line(copy)):
+        return
+    try:
+        for pr in [pr for pr in prs if pr["isCrossRepository"]]:
+            send_back(copy, pr, "It comes from a fork, where somebody else can change it after your yes.")
+        land(copy, [pr for pr in prs if not pr["isCrossRepository"]])
+    except Exception as error:
+        errors[copy] = errors.get(copy, 0) + 1
+        if errors[copy] < TRIES:
+            raise
+        for pr in in_line(copy):
+            send_back(copy, pr, f"Nothing can land here now. The same step went wrong {TRIES} times in a row.", str(error))
+    errors[copy] = 0
+
+
+def land(copy, prs):
+    """Move main to these on top of it, if that passes. If it doesn't, try each alone, and send back the one that fails."""
+    main, group = combine(copy, prs)
+    if not group:
+        return
+    tip = git(copy, "rev-parse", "HEAD")
+    say(copy, f"checking {numbers(group)} on top of {main[:7]}")
+    log, hung = check(copy, tip)
+    if log and not hung:
+        log, hung = check(copy, tip)
+        if not log:
+            say(copy, f"{numbers(group)} failed once and then passed")
+    if log and len(group) > 1:
+        say(copy, f"{numbers(group)} can't land together, so one at a time")
+        for pr in group:
+            land(copy, [pr])
+        return
+    why = log and explain(copy, group[0], main, hung)
+    git(copy, "fetch", "--prune", "origin")
+    now = {(pr["number"], pr["headRefOid"]) for pr in in_line(copy)}
+    same = git(copy, "rev-parse", "origin/HEAD") == main and all((pr["number"], pr["headRefOid"]) in now for pr in group)
+    if not same or any(github_says(copy, pr) for pr in group):  # GitHub's checks can take a moment to appear
+        return say(copy, f"main or one of {numbers(group)} changed during the check, so it starts over")
+    if log:
+        return send_back(copy, group[0], why, log)
+    base = git(copy, "rev-parse", "--abbrev-ref", "origin/HEAD").removeprefix("origin/")
+    for pr in group:
+        if pr["baseRefName"] != base:  # before main moves, or GitHub keeps it open and refuses this
+            gh(copy, "pr", "edit", str(pr["number"]), "--base", base)
+    git(copy, "push", "origin", f"{tip}:refs/heads/{base}")  # git refuses if main has moved
+    say(copy, f"landed {numbers(group)}, {base} is now {tip[:7]}")
+
+
+def combine(copy, prs):
+    """Put pull requests on top of the newest main. Returns that main and the ones that are in."""
+    for lock in (copy / ".git").rglob("*.lock"):  # left by a git that was killed
+        lock.unlink()
+    others = [pr for pr in opened(copy) if not pr["isCrossRepository"]]
+    git(copy, "fetch", "--prune", "origin")
+    main = git(copy, "rev-parse", "origin/HEAD")
+    put(copy, main)
+    group, left = [], [pr for pr in prs if not github_says(copy, pr)]
+    waits = {}
+
+    def can_go(pr):
+        waits[pr["number"]] = built_on(copy, pr, others)
+        return not waits[pr["number"]]
+
+    while pr := next(filter(can_go, left), None):
+        left.remove(pr)
+        title = f"Merge pull request #{pr['number']} from {name(copy).split('/')[0]}/{pr['headRefName']}"
+        try:
+            git(copy, "merge", "--no-ff", "-m", title, "-m", pr["title"], pr["headRefOid"])
+            group.append(pr)
+        except RuntimeError:
+            files = git(copy, "diff", "--name-only", "--diff-filter=U").splitlines()
+            if not files:
+                raise
+            git(copy, "merge", "--abort")
+            if not group:  # else it clashes with another in line, and with main once that one has landed
+                listed, news = "\n".join(f"- {file}" for file in files), came_in(copy, pr, main, files)
+                send_back(copy, pr, f"It conflicts with main in:\n\n{listed}\n\nWhat changed those on main since this branch last had it:\n\n{news}")
+    if left:
+        say(copy, "waiting: " + ", ".join(f"#{pr['number']} for {waits[pr['number']]}" for pr in left))
+    return main, group
+
+
+def lacks(copy, *commits):
+    """Whether the combination so far misses any of these."""
+    return bool(git(copy, "rev-list", "-1", *commits, "--not", "HEAD"))
+
+
+def built_on(copy, pr, others):
+    """What this pull request has to wait for, or "": an open one with some of the same commits, or the branch it goes into.
+
+    Not if it is the base of that one, which then has all of it or goes into its branch. The branch alone wouldn't do,
+    because a push that failed halfway can leave the one on top aimed at main.
+    """
+    for other in others:
+        shared = git(copy, "merge-base", "--all", pr["headRefOid"], other["headRefOid"]).split()
+        base = pr["headRefOid"] in shared or other["baseRefName"] == pr["headRefName"]
+        if not base and lacks(copy, *shared):
+            return f"#{other['number']}"
+    return pr["baseRefName"] if lacks(copy, f"origin/{pr['baseRefName']}") else ""
+
+
+def put(copy, commit):
+    git(copy, "checkout", "--force", "--detach", commit)
+    git(copy, "clean", "-ffdx")
+
+
+def check(copy, commit):
+    """Run ./check on a commit. Returns its log and whether it was still running at the limit, or ("", False) if it passed."""
+    if commit in passed:
+        return "", False
+    put(copy, commit)
+    with tempfile.TemporaryFile("w+", errors="replace") as file:
+        output = {"stdin": subprocess.DEVNULL, "stdout": file, "stderr": subprocess.STDOUT}
+        process = subprocess.Popen(["bash", "-lc", "./check"], cwd=copy, start_new_session=True, **output)
+        try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(LIMIT_MINUTES * 60)
+        finally:
+            code = process.poll()
+            with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing left in it; a Mac says it the second way
+                os.killpg(process.pid, signal.SIGKILL)  # what left the group ends when Landing does, if systemd runs it
+            process.wait()
+        if code == 0:
+            passed.add(commit)
+            return "", False
+        file.seek(0)
+        return f"{file.read()}\n[{'still running, stopped' if code is None else f'exit {code}'}]", code is None
+
+
+def explain(copy, pr, main, hung):
+    """What was seen. Whoever fixes it works out the rest."""
+    if hung:
+        seen = f"was still running after {LIMIT_MINUTES} minutes and was stopped."
+    else:
+        seen = f"failed twice. Main alone {'failed too, the one time it was checked' if check(copy, main)[0] else 'passes'}."
+    return (f"With this change on top of main ({main[:7]}), `./check` {seen} Merging main into the branch gives what was checked."
+            f"\n\nWhat came into main since this branch last had it:\n\n{came_in(copy, pr, main) or 'Nothing.'}")  # fmt: skip
+
+
+def came_in(copy, pr, main, files=()):
+    """What main has and the branch doesn't, newest first. With files, only what changed those."""
+    start = git(copy, "merge-base", pr["headRefOid"], main)  # with the branch itself in its place, git can leave out a merge
+    return git(copy, "log", "--first-parent", "-20", "--format=- %h %s", f"{start}..{main}", "--", *files)
+
+
+def log_of(url):
+    return HOME / "logs" / "-".join(url.split("/")[-4:])
+
+
+def send_back(copy, pr, why, log=""):
+    """Say why on the pull request, then take it out of the line. In that order, so that it can't leave unheard.
+
+    The log stays on this computer, because the pull request can be public.
+    """
+    text = f"**Landing sent this back.** {why}"
+    if log:
+        log_of(pr["url"]).parent.mkdir(exist_ok=True)
+        log_of(pr["url"]).write_text(log)
+        text += f"\n\n`landing show {pr['url']}` prints the log, on the computer where Landing runs."
+    text += f"\n\nIt is out of the line now. The next `factory ship` puts it back, or `landing add {pr['url']}` if the Factory didn't build it."
+    gh(copy, "pr", "comment", str(pr["number"]), "--body-file", "-", text=text)
+    gh(copy, "pr", "edit", str(pr["number"]), "--remove-label", LABEL)
+    say(copy, f"sent back #{pr['number']}")
+
+
+# The command
+
+
+def copy_of(folder):
+    return HOME / run("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner", cwd=folder)
+
+
+def turn_on(args):
+    copy = copy_of(args.folder)
+    if not copy.exists():
+        run("gh", "repo", "clone", name(copy), str(copy))
+    if not os.access(copy / "check", os.X_OK):
+        shutil.rmtree(copy)
+        sys.exit(f"{name(copy)} has no ./check on its main branch, and that is what Landing runs.")
+    gh(copy, "label", "create", LABEL, "--force", "--color", "0e8a16", "--description", "Landing takes it to main once it passes ./check")
+    print(f"Landing is on for {name(copy)}.")
+
+
+def turn_off(args):
+    copy = copy_of(args.folder)
+    shutil.rmtree(copy, ignore_errors=True)
+    gh(copy, "label", "delete", LABEL, "--yes")
+    print(f"Landing is off for {name(copy)}, and nothing is in line there.")
+
+
+def add(args):
+    print(run("gh", "pr", "edit", args.pull_request, "--add-label", LABEL), "is in line.")
+
+
+def drop(args):
+    print(run("gh", "pr", "edit", args.pull_request, "--remove-label", LABEL), "is out of the line.")
+
+
+def show(args):
+    if args.pull_request:
+        log = log_of(run("gh", "pr", "view", args.pull_request, "--json", "url", "--jq", ".url"))
+        if not log.exists():
+            sys.exit("Landing has no log of that pull request.")
+        print(*log.read_text().splitlines()[-200:], f"\nThe whole log: {log}", sep="\n")
+        return
+    lately = (HOME / "log").read_text().splitlines() if (HOME / "log").exists() else []
+    for copy in copies():
+        print(f"{name(copy)}, in line:")
+        for pr in in_line(copy):
+            print(f"  #{pr['number']} {pr['title']} ({pr['headRefName']})", github_says(copy, pr))
+        print("lately:", *[line for line in lately if f" {name(copy)}: " in line][-10:], "", sep="\n  ")
+
+
+def work(args):
+    HOME.mkdir(parents=True, exist_ok=True)
+    lock = open(HOME / "running.lock", "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("Landing is already running.")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # so that a stop also ends the check
+    while True:
+        for copy in copies():
+            try:
+                turn(copy)
+            except Exception as error:  # noqa: BLE001 - whatever it is, the other projects go on
+                say(copy, f"trying again after an error: {error}")
+        time.sleep(LOOK_SECONDS)
+
+
+def main():
+    about = f"Takes finished pull requests to main once they pass ./check together. One is in line when it has the label `{LABEL}`."
+    parser = argparse.ArgumentParser(prog="landing", description=about)
+    commands = parser.add_subparsers(metavar="command", required=True)
+    for command, do, help in (
+        ("add", add, "puts a pull request in line"),
+        ("drop", drop, "takes one out of the line"),
+        ("show", show, "prints who is in line in each project and what happened lately, or why one was sent back"),
+        ("on", turn_on, "starts landing a project's pull requests, which is the person's choice to make"),
+        ("off", turn_off, "stops that"),
+        ("run", work, "lands what is in line until it is stopped"),
+    ):
+        p = commands.add_parser(command, help=help, description=f"{help[0].upper()}{help[1:]}.")
+        p.set_defaults(do=do)
+        if command in ("add", "drop", "show"):
+            help = "its address, or its number from inside the project"
+            p.add_argument("pull_request", nargs="?" if command == "show" else None, help=help)
+        if command in ("on", "off"):
+            p.add_argument("folder", nargs="?", default=".", help="a folder in the project (default: this one)")
+    args = parser.parse_args()
+    try:
+        args.do(args)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:  # git or GitHub said no, and this is what it said
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()

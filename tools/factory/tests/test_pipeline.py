@@ -39,7 +39,8 @@ def world(tmp_path, monkeypatch):
         def __init__(self):
             self.results, self.told, self.sent, self.replies, self.comments, self.bases = [], [], [], [], [], []
             self.settled, self.runs_on, self.pr_bodies = [], [], []
-            self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b",
+            self.lands = False
+            self.pr = {"state": "OPEN", "mergeable": "MERGEABLE", "running": False, "failed": [], "baseRefOid": "b", "in_line": False,
                        "mergedAt": datetime.now(timezone.utc).isoformat(), "mergeCommit": {"oid": "m"}}
             self.checks = [check("test")]
             self.copy = copy
@@ -105,6 +106,9 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(github, "comment", lambda url, text: w.replies.append(text))
     monkeypatch.setattr(github, "comments", lambda url: w.comments)
     monkeypatch.setattr(github, "checks_on", lambda url, commit: w.checks)
+    monkeypatch.setattr(github, "lands", lambda folder: w.lands)
+    monkeypatch.setattr(github, "join_line", lambda url: w.pr.update(in_line=True))
+    monkeypatch.setattr(github, "leave_line", lambda url: w.pr.update(in_line=False))
 
     def look(url):  # GitHub remembers the last commit when the branch is gone
         w.pr["headRefOid"] = (github.git(repo, "ls-remote", "origin", f"factory/{w.task}").split() or [w.pr.get("headRefOid")])[0]
@@ -350,6 +354,139 @@ def test_nothing_new_starts_on_a_task_before_its_old_step_is_over(world, monkeyp
     assert did == [*old, "new"]
 
 
+def ship(world, monkeypatch, *flags):
+    monkeypatch.setattr(sys, "argv", ["factory", "ship", *flags, world.task])
+    cli.main()
+
+
+def factory(monkeypatch, *command):
+    monkeypatch.setattr(sys, "argv", ["factory", *command])
+    cli.main()
+
+
+def test_with_landing_a_chat_says_ship_and_next_hears_that_it_landed(world, monkeypatch, capsys):
+    world.lands, world.results = True, [build(world), CLEAN]
+    world.move(3)
+    assert f"factory ship --hold {world.task}" in world.told[-1]
+    ship(world, monkeypatch)
+    assert "Landing takes it to main" in capsys.readouterr().out
+    world.move(3)
+    assert world.pr["in_line"]
+    world.pr["mergeable"] = "CONFLICTING"  # Landing's to tell, and it does so on the pull request
+    world.move(3)
+    world.pr["mergeable"] = "MERGEABLE"
+    world.move(3)
+    assert len(world.told) == 1
+    world.pr["state"] = "MERGED"
+    world.move()
+    assert len(world.told) == 2 and "It landed. The change is on main: " in world.told[-1]
+
+
+def test_what_landing_sends_back_goes_in_again_with_the_fix(world, monkeypatch):
+    world.lands, world.results = True, [build(world), CLEAN, build(world, "two.py"), CLEAN]
+    world.move(3)
+    ship(world, monkeypatch)
+    world.move(3)
+    world.pr["in_line"] = False
+    world.comments = [{"id": "1", "who": "ian", "where": "", "text": "Landing sent this back.", "trusted": True}]
+    world.move(4)
+    assert "sent this back" in world.told[-1] and len(world.told) == 2  # and not that it is ready
+    assert not world.pr["in_line"]
+    factory(monkeypatch, "fix", world.task, "Fix it.")
+    world.move(2)
+    ship(world, monkeypatch)
+    assert not world.pr["in_line"]
+    world.move(3)
+    assert world.pr["in_line"]
+
+
+def test_on_hold_nothing_lands_until_the_chat_ships_without_it(world, monkeypatch):
+    world.lands, world.results = True, [build(world), CLEAN, build(world, "two.py"), CLEAN]
+    world.move(3)
+    ship(world, monkeypatch, "--hold")
+    world.move(5)
+    assert store.get(world.task)["pr"] and not world.pr["in_line"]
+    assert "on hold" in world.told[-1] and f"factory ship {world.task}" in world.told[-1]
+    ship(world, monkeypatch)
+    world.move()
+    assert world.pr["in_line"]
+    factory(monkeypatch, "fix", world.task, "Make it blue.")
+    in_line, commit, push = [], world.results[0], github.push
+    world.results[0] = lambda: (in_line.append(world.pr["in_line"]), commit())[1]
+    world.move(2)
+    ship(world, monkeypatch, "--hold")
+    world.pr["in_line"] = True  # somebody put it there meanwhile
+    monkeypatch.setattr(github, "push", lambda *args: (in_line.append(world.pr["in_line"]), push(*args)))
+    world.move(3)
+    assert in_line == [False, False] and not world.pr["in_line"]  # while it was built, and when it was pushed
+
+
+@pytest.mark.parametrize("moves", [1, 2, 3])
+def test_hold_counts_at_any_moment_after_ship(world, monkeypatch, moves):
+    """1: the Factory is about to open the pull request. 2: it is open. 3: it is in line."""
+    world.lands, world.results = True, [build(world), CLEAN]
+    world.move(3)
+    ship(world, monkeypatch)
+    assert world.move(moves)["state"] == ("shipping" if moves == 1 else "following")
+    joined = []
+    monkeypatch.setattr(github, "join_line", lambda url: joined.append(url))
+    ship(world, monkeypatch, "--hold")
+    assert pipeline.spoken(world.task)  # so it doesn't wait for the next look
+    world.move(3)
+    assert not world.pr["in_line"] and not joined and store.get(world.task)["pr"]
+
+
+def test_what_a_chat_says_is_saved_when_github_cannot_be_reached(world, monkeypatch, capsys):
+    world.lands, world.results = True, [build(world), CLEAN]
+    world.move(3)
+    reached, look = github.lands, github.look
+    for name in ("lands", "look"):
+        monkeypatch.setattr(github, name, fails(RuntimeError("no internet")))
+    ship(world, monkeypatch)
+    ship(world, monkeypatch, "--hold")
+    assert "can't be reached" in capsys.readouterr().out
+    monkeypatch.setattr(github, "lands", reached)
+    monkeypatch.setattr(github, "look", look)
+    assert world.move(4)["pr"] and not world.pr["in_line"]
+    monkeypatch.setattr(github, "look", fails(RuntimeError("no internet")))
+    factory(monkeypatch, "fix", world.task, "Make it blue.")
+    assert store.get(world.task)["todo"] == "Make it blue."
+
+
+def test_a_chat_hears_once_when_nothing_happens_in_line(world, monkeypatch):
+    world.lands, world.results = True, [build(world), CLEAN]
+    world.move(3)
+    ship(world, monkeypatch)
+    world.move(5)
+    assert len(world.told) == 1
+    monkeypatch.setattr(pipeline, "IN_LINE_MINUTES", 0)
+    world.move(3)
+    assert len(world.told) == 2 and "landing show" in world.told[-1]
+
+
+def test_a_cancelled_task_does_not_land(world, monkeypatch):
+    world.lands, world.results = True, [build(world), CLEAN]
+    world.move(3)
+    ship(world, monkeypatch)
+    world.move(3)
+    assert world.pr["in_line"]
+    factory(monkeypatch, "cancel", world.task)
+    assert not world.pr["in_line"]
+
+
+def test_without_landing_ship_does_what_it_did(world, monkeypatch, capsys):
+    world.results = [build(world), CLEAN]
+    world.move(3)
+    assert "--hold" not in world.told[-1] and "Landing" not in world.told[-1]
+    ship(world, monkeypatch, "--hold")
+    assert capsys.readouterr().out == f"Shipping task {world.task}.\n"
+    world.move(5)
+    assert not world.pr["in_line"] and "ready to merge: " in world.told[-1]
+    with pytest.raises(SystemExit):
+        ship(world, monkeypatch)
+    assert "line" not in world.kinds()
+
+
 def test_a_strangers_comment_does_not_reach_the_chat(world):
     world.results = [build(world), CLEAN]
     world.ship_first()
@@ -578,7 +715,7 @@ def test_diff_stat_ignores_upstream_main_commits(world, tmp_path):
 
 def rollup(monkeypatch, checks, events=()):
     """What `look` makes of these checks, each (workflow, name, conclusion, started, run id)."""
-    pr = {"headRefOid": "h", "statusCheckRollup": [
+    pr = {"headRefOid": "h", "labels": [], "statusCheckRollup": [
         {"workflowName": w, "name": n, "status": "COMPLETED" if c else "QUEUED", "conclusion": c, "startedAt": at,
          "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/{i}"} for i, (w, n, c, at, run) in enumerate(checks)
     ]}  # fmt: skip
@@ -596,7 +733,7 @@ def test_only_passed_neutral_and_skipped_checks_are_ready(monkeypatch):
 
 def test_commit_statuses_count_too(monkeypatch):
     states = [{"context": s, "state": s, "targetUrl": "", "startedAt": "2026-01-01"} for s in ("SUCCESS", "ERROR", "PENDING")]
-    monkeypatch.setattr(github, "run", lambda *command: json.dumps({"headRefOid": "h", "statusCheckRollup": states}))
+    monkeypatch.setattr(github, "run", lambda *command: json.dumps({"headRefOid": "h", "labels": [], "statusCheckRollup": states}))
     seen = github.look(PR)
     assert seen["running"] and [c["name"] for c in seen["failed"]] == ["ERROR"]
 
@@ -624,7 +761,7 @@ def test_every_job_of_the_same_name_in_the_newest_run_counts(monkeypatch, other,
 def test_the_newest_run_of_another_services_check_counts(monkeypatch, turned):
     checks = [{"workflowName": "", "name": "scan", "conclusion": c, "startedAt": at, "detailsUrl": "https://scan"}
               for c, at in (("CANCELLED", "2026-01-01"), ("SUCCESS", "2026-01-02"))]  # fmt: skip
-    pr = {"headRefOid": "h", "statusCheckRollup": checks[::turned]}
+    pr = {"headRefOid": "h", "labels": [], "statusCheckRollup": checks[::turned]}
     monkeypatch.setattr(github, "run", lambda *command: json.dumps(pr if command[1] == "pr" else [{"workflow_runs": []}]))
     assert github.look(PR)["failed"] == []
 
@@ -881,7 +1018,7 @@ def test_a_stop_ends_the_test_runs_and_does_not_call_them_failed(running, tmp_pa
 
 
 def fails(error):
-    def agent():
+    def agent(*args):
         raise error
     return agent
 

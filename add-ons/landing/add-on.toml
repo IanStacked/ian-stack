@@ -1,0 +1,14 @@
+about = "Takes finished pull requests to main once they pass ./check together, in the projects where it was turned on"
+
+tool = "landing"
+page = "page.md"
+programs = ["gh"]
+
+[services.landing]
+description = "Landing (takes finished pull requests to main)"
+command = ["{home}/.local/bin/landing", "run"]
+restart = true
+env.PATH = "{home}/.local/bin:{home}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+[checks]
+"Landing can reach GitHub" = ["{home}/.local/bin/landing", "show"]

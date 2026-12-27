@@ -13,12 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ruff, ".", tools/factory, tools/shared-memory, tools/intake, tools/backups]
+        part: [ruff, ".", tools/factory, tools/landing, tools/shared-memory, tools/intake, tools/backups]
         os: [ubuntu-latest]
         include:
           - {part: tools/intake, python: "3.11"}  # the oldest it says it works with
           - {part: tools/backups, os: macos-latest}
           - {part: tools/factory, os: macos-latest}  # its guard runs in the Mac's own sh
+          - {part: tools/landing, os: macos-latest}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

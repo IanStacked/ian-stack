@@ -18,6 +18,8 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
 8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. The chat is told only if one failed or still runs after two hours, so it can be settled once the pull request is merged. If they all pass, or nothing starts within ten minutes, the task ends without a message. `factory show <task>` has the result either way.
 
+In a project where [Landing](../landing) is on, which the Factory knows by the label `ready to land`, step 7 is different. `factory ship` also puts that label on, so the pull request lands without another step. The chat hears that it landed, or what Landing wrote when it sent it back, and not that it is ready or has a conflict. If neither happens for an hour, it hears that too. `factory ship --hold` opens the pull request without the label, for a change the person has to see first. It works at any moment until the change has landed, also while the pull request is being opened or waits in line. After that, `factory ship <task>` puts it in. `factory fix` with words and `factory cancel` take it out.
+
 When other chats have builds in the same project, the review report ends with a list of them: those open now, and those merged since this one started. Each has its id, its chat's title, the start of its brief and where it stands. `factory start` prints the same list, and the message that a pull request is ready to merge has it too.
 
 If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
@@ -26,7 +28,7 @@ A question from the builder goes to the chat that asked, and that task waits for
 
 `factory fix` can name another builder or reviewer to carry on with. The same thread goes on with the new model, so the conversation and the work so far stay. After a reviewer failed, the tests run again and the review follows, without another turn of the builder.
 
-`factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. The T3 Code command line can't interrupt an agent that is already at work, so the chat gets the thread to stop with T3 Code's own tool. Nothing is done with that agent's result. The branch and an open pull request stay as they are.
+`factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. The T3 Code command line can't interrupt an agent that is already at work, so the chat gets the thread to stop with T3 Code's own tool. Nothing is done with that agent's result. The branch and an open pull request stay as they are, except that Landing doesn't take it any more.
 
 A test run is stopped after 30 minutes and counts as failed. When a test run ends for any reason, everything still in its process group is stopped too. A process that detached itself into its own session is not. A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
 
@@ -74,6 +76,7 @@ factory start --reviewer-effort medium "the brief"
 factory fix <task> "fix X, cut Y, leave Z alone"
 factory fix <task> --builder claudeAgent:claude-opus-5-6
 factory ship <task> "left Z alone because..."
+factory ship --hold <task> "new words for agents, to read first"
 factory cancel <task>
 factory show
 factory show <task>

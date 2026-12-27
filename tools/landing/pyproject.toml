@@ -1,0 +1,13 @@
+[project]
+name = "landing"
+version = "0.1.0"
+description = "Moves main to a combination of waiting pull requests that passed the project's own ./check."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+landing = "landing:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

@@ -8,6 +8,7 @@ import subprocess
 MARK = "<!-- from the Factory -->"  # how the Factory knows its own comments; it posts as the person
 PASSES = ("success", "neutral", "skipped")  # a check that finished any other way, such as cancelled, is not ready
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+LINE = "ready to land"  # the label that puts a pull request in line for Landing. A project uses Landing if it has it
 
 
 def run(*command, cwd=None, text=None, timeout=120):
@@ -112,6 +113,21 @@ def open_pull_request(folder, branch, base, title, body):
     return made.splitlines()[-1]
 
 
+def lands(folder):
+    """Whether the project uses Landing."""
+    return LINE in [label["name"] for label in json.loads(run("gh", "label", "list", "--limit", "1000", "--json", "name", cwd=folder))]
+
+
+def join_line(url):
+    run("gh", "pr", "edit", url, "--add-label", LINE)
+
+
+def leave_line(url):
+    pr = look(url)
+    if pr["state"] == "OPEN" and pr["in_line"]:
+        run("gh", "pr", "edit", url, "--remove-label", LINE)
+
+
 def merged_into(repo, branch):
     """The branch that this one's pull request was merged into, or "" if it hasn't been merged."""
     merged = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "baseRefName", cwd=repo))
@@ -134,9 +150,10 @@ def comment(url, text):
 
 
 def look(url):
-    """The pull request now: state, commits, conflict, checks, merge."""
-    fields = "state,mergeable,headRefOid,baseRefOid,statusCheckRollup,mergeCommit,mergedAt"
+    """The pull request now: state, commits, conflict, checks, merge, and whether it is in line for Landing."""
+    fields = "state,mergeable,headRefOid,baseRefOid,statusCheckRollup,mergeCommit,mergedAt,labels"
     pr = json.loads(run("gh", "pr", "view", url, "--json", fields))
+    pr["in_line"] = LINE in [label["name"] for label in pr["labels"]]
     checks = [
         {"name": c.get("name") or c["context"], "workflow": c.get("workflowName"), "started": c.get("startedAt") or "",
          "link": c.get("detailsUrl") or c.get("targetUrl") or "", "result": (c.get("conclusion") or c.get("state") or "").lower()}

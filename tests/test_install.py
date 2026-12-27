@@ -84,7 +84,7 @@ class InstallTest(unittest.TestCase):
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
         together = page("working-together")
         factory = (REPO / "tools/factory/factory/page.md").read_text()
-        chats = "\n".join([together, page("repo-layer"), factory, page("plan-limits"), page("context-layer")])
+        chats = "\n".join([together, page("repo-layer"), factory, page("plan-limits"), page("context-layer"), page("landing")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
@@ -335,7 +335,7 @@ class InstallTest(unittest.TestCase):
         (mine / ".git").write_text("gitdir: somewhere")
         self.assertIn("my-config is a git worktree", self.computer.install().stderr)
 
-    def test_the_four_tools_come_from_this_repo_and_others_go_next_to_it(self):
+    def test_the_tools_come_from_this_repo_and_others_go_next_to_it(self):
         self.computer.repo = self.computer.home / "elsewhere/stack"
         self.computer.bring()
         self.computer.add_on("another", 'tool = "another"')
@@ -344,7 +344,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual({folder.name for folder in self.computer.repo.parent.iterdir()}, {"stack", "another"})
         folders = {call.split()[-1] for call in self.computer.calls() if call.startswith("uv tool install")}
         repo = self.computer.repo.resolve()
-        self.assertEqual(folders, {str(repo / "tools/factory"), str(repo / "tools/shared-memory"), str(repo.parent / "another")})
+        self.assertEqual(folders, {*(str(repo / "tools" / tool) for tool in ("factory", "shared-memory", "landing")), str(repo.parent / "another")})
 
     def test_a_computer_where_each_tool_had_its_own_repo(self):
         """Before December 2026 the four tools were repos next to this one, and add-ons found them there."""
@@ -413,7 +413,7 @@ class InstallTest(unittest.TestCase):
         never = comparable(self.computer.everything())
         self.works(self.computer.install("all"))
         self.works(self.computer.install())
-        names = [f"com.ianstacked.{name}.plist" for name in ("backups-send", "backups", "factory", "intake")]
+        names = [f"com.ianstacked.{name}.plist" for name in ("backups-send", "backups", "factory", "intake", "landing")]
         self.assertEqual(self.computer.running(), names)
         self.assertFalse((self.computer.home / ".config/systemd").exists())
         plist = plistlib.loads(self.computer.text("Library/LaunchAgents/com.ianstacked.factory.plist").encode())

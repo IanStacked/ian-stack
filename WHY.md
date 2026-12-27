@@ -43,6 +43,22 @@ You could build much of this yourself as a T3 Code workflow. The Factory is that
 
 Two things from Ian's own use decided it. Several builds can go on at once without filling the chat where the deciding happens. And in a look at 19 merged tasks on December 25, 2026, the fresh reviewer had caught something the builder missed in 13.
 
+## Landing moves main, and agents don't
+
+On December 27, 2026, several chats each had several changes finished, and each chat had to work out by itself when to merge, in what order, and what to do when main had moved. Two changes to this repo that each passed their own tests went in within minutes, and together they broke main.
+
+So agents make changes, find out what is wrong and fix it, and everything mechanical belongs to the Factory and Landing. A chat says once that a change should go in. What it hears next is that it landed, or what broke.
+
+Uber does the same, and so does Bors, the merge bot that Rust used: check the exact combination that main will become, and only then move main. An earlier system of Ian's did it too. Three things from there shaped this one:
+
+- **Everything waiting is checked together.** When it went one at a time, each change was checked again whenever main moved, and once nothing landed for almost seven hours.
+- **It only lands.** Nearly every fix the earlier one needed was for something else it had taken on, such as approvals and deploys.
+- **A jam has to be heard.** Those seven hours were long because nobody was told.
+
+The line is a label on GitHub, and no other record of it is kept. So Landing works for any pull request, and after a crash nothing can disagree with GitHub. It sends a change back by taking the label off, so a later push never lands without somebody saying so again.
+
+GitHub has a merge queue of its own, but not for repos that belong to a person instead of an organization.
+
 ## Memory is plain text
 
 Each model's own memory works only for that model, and it is the model that chooses what to keep. Here every chat is saved word for word, whichever model it was with, as text files on your computer that you can read, search and delete.
@@ -55,11 +71,11 @@ Two earlier versions did more. One had a lookup tool with a word index. It went:
 
 Naked is our name for the setups T3 Code already had: the plain models, with nothing from here. They let you see what a model does by itself, so you can tell whether an add-on helps. That only works if nothing leaks in either direction, so they get no pages and no check-in, and their chats aren't saved with the others.
 
-## Four light tools and add-ons, not one big one
+## Light tools and add-ons, not one big one
 
-The context layer, the Factory, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
+The context layer, the Factory, Landing, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
 
-They were once four repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
+The first four were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 
 It stays small on purpose. A new tool has to be for something people keep running into, and that T3 Code or an add-on can't already do. What only you need goes in your own config.
 

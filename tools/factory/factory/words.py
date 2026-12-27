@@ -105,7 +105,14 @@ def _bullet(items):
     return "\n".join(f"- {item}" for item in items) if items else "None."
 
 
-def review_for_chat(task_id, round_num, diff_stat, tests, builder_text, breaks, can_go):
+SHIP = """`factory ship {task_id} "<notes>"` opens or updates the pull request, with every finding the reviewer raised, fixed or not, shown beside your notes."""
+
+SHIP_LANDS = """`factory ship {task_id} "<notes>"` opens or updates the pull request, with every finding the reviewer raised, fixed or not, shown beside your notes, and Landing takes it to main. This chat hears when it landed, or what broke.
+`factory ship --hold {task_id} "<notes>"` opens or updates it and leaves it there, for a change the person has to see first. After their yes, `factory ship {task_id}` lands it."""
+
+
+def review_for_chat(task_id, round_num, diff_stat, tests, builder_text, breaks, can_go, lands):
+    ships = SHIP_LANDS if lands else SHIP
     return f"""From the Factory, task {task_id} (round {round_num}). The reviewer advises; this chat decides what ships. A finding that adds more machinery than the problem is worth can be left alone, and several findings on one new piece often mean that piece can come out.
 
 Diff size: {diff_stat}
@@ -121,7 +128,7 @@ Can go:
 {_bullet(can_go)}
 
 `factory fix {task_id} "<words>"` sends your words to the builder.
-`factory ship {task_id} "<notes>"` opens or updates the pull request, with every finding the reviewer raised, fixed or not, shown beside your notes."""
+{ships.format(task_id=task_id)}"""
 
 
 def uncommitted(status):
@@ -215,8 +222,24 @@ Other chats are changing this project too. These builds of theirs are open now, 
 `factory show <id>` prints the full brief and every step so far."""
 
 
-def ready(url):
+def ready(task_id, url, lands):
+    if lands:
+        return f"The pull request is on hold, out of the line for Landing, and could land: {url}\n\n`factory ship {task_id}` puts it in line."
     return f"The pull request is ready to merge: {url}"
+
+
+def shipped(task_id, hold):
+    if hold:
+        return f" It is kept out of the line for Landing until `factory ship {task_id}`."
+    return f" Landing takes it to main, and this chat hears when it landed or what broke. `factory ship --hold {task_id}` keeps it out."
+
+
+def landed(url, branch):
+    return f"It landed. The change is on {branch}: {url}"
+
+
+def still_in_line(url, minutes):
+    return f"The pull request has been in line for {minutes} minutes and hasn't landed or been sent back: {url}\n\n`landing show` prints who is in line and what Landing did lately."
 
 
 def closed(url):
