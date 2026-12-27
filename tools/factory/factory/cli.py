@@ -189,7 +189,7 @@ def main():
 
     p = commands.add_parser("ship", description="Pushes the reviewed branch and opens or updates the pull request.")
     p.add_argument("task")
-    p.add_argument("notes", nargs="?", default="", help="notes for the pull request, including reasons for any open findings left alone, or - for stdin")
+    p.add_argument("notes", nargs="?", default="", help="notes for the pull request, including which findings were left alone and why, or - for stdin")
     p.set_defaults(do=ship)
 
     p = commands.add_parser("cancel", description="Ends a task at any point. Its branch, and its pull request if it has one, stay as they are.")
