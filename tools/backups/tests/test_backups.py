@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -624,7 +625,13 @@ class Send(BackupTest):
         shutil.rmtree(self.source)
 
         subprocess.run(["tar", "-xpzf", self.there / self.sent()[0], "-C", self.top], check=True)
-        subprocess.run(["diff", "-r", self.top / "saved-that-night", self.top / "2026-01-20_030000"], check=True)
+
+        def contents(folder):
+            """The Mac's tar writes é as e and an accent, which is the same name to a Mac."""
+            paths = {unicodedata.normalize("NFC", str(path.relative_to(folder))): path for path in folder.rglob("*")}
+            return {name: path.read_bytes() if path.is_file() else None for name, path in paths.items()}
+
+        self.assertEqual(contents(self.top / "2026-01-20_030000"), contents(self.top / "saved-that-night"))
         self.assertEqual((self.top / "2026-01-20_030000/things/deep/é b.txt").stat().st_mode & 0o777, 0o640)
 
     def test_keeps_as_many_nights_there_and_touches_nothing_else(self):
