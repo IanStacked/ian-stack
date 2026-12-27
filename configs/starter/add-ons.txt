@@ -7,6 +7,7 @@
 # What chats read, in this order. The first page is how Ian recommends working with agents. Keep it, or put your own in
 # your config: a changed copy of its folder, or a page under another name.
 working-together
+repo-layer
 factory
 plan-limits
 
