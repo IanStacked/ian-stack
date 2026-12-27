@@ -713,6 +713,29 @@ def test_a_build_on_another_builds_branch_goes_where_that_one_was_merged(world, 
     assert github.diff_stat(task["worktree"], f"origin/{task['base']}") == "+1/-0 code (1 file)"
 
 
+@pytest.mark.parametrize("order, lost", [("base first", True), ("build first", False), ("base still open", False)])
+def test_the_chat_hears_when_the_work_went_into_a_finished_branch(world, monkeypatch, order, lost):
+    repo = store.get(world.task)["repo"]
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    world.told.clear()
+    store.update(world.task, base="factory/first")
+    monkeypatch.setattr(github, "merged_into", lambda repo, branch: "" if order == "base still open" else "main")
+    sh(repo, "git checkout -q -b factory/first && git commit -q --allow-empty -m first")
+    base_lands = "git checkout -q main && git merge -q --no-ff --no-edit factory/first && git push -q origin main"
+    if order == "base first":
+        sh(repo, base_lands)
+    sh(repo, f"git checkout -q factory/first && git merge -q --squash factory/{world.task} && git commit -q -m build && git push -q origin factory/first")
+    if order == "build first":
+        sh(repo, base_lands)
+    sh(repo, "git update-ref refs/remotes/origin/main $(git rev-list --max-parents=0 main)")  # this checkout hasn't heard
+    world.pr |= {"state": "MERGED", "mergeCommit": {"oid": github.git(repo, "rev-parse", "factory/first")}}
+    pipeline.run(world.task)
+    news = f"The pull request was merged into factory/first, but that branch had already been merged into main, so this work has not reached main: {PR}"
+    assert world.told == ([said(world, news)] if lost else [])
+    assert (news in pipeline.last_step(store.get(world.task), "merged")["text"]) == lost
+
+
 def test_a_decision_is_taken_while_the_pull_request_is_watched(world):
     fix_in_review(world)
     assert world.move()["state"] == "waiting"

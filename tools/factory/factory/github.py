@@ -118,6 +118,12 @@ def merged_into(repo, branch):
     return merged[0]["baseRefName"] if merged else ""
 
 
+def missing(repo, commit, branch):
+    """Whether the branch on GitHub lacks this commit."""
+    git(repo, "fetch", "origin", branch, commit)
+    return bool(git(repo, "rev-list", "-1", commit, "--not", f"origin/{branch}"))
+
+
 def aim(url, base):
     owner, repo, _, number = url.split("/")[3:7]
     run("gh", "api", "-X", "PATCH", f"repos/{owner}/{repo}/pulls/{number}", "-f", f"base={base}")

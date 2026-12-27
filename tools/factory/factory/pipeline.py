@@ -376,11 +376,17 @@ def last_ship(task):
     return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") == "ship"), None)
 
 
-def follow_base(task):
-    """The task, going into the branch its base was merged into if its base was another build that has been merged."""
+def base_now(task):
+    """The task's base, or the branch that went into if it was another build that has been merged."""
     base = task["base"]
     while base.startswith("factory/") and (into := github.merged_into(task["repo"], base)):
         base = into
+    return base
+
+
+def follow_base(task):
+    """The task, going into the branch its base was merged into, if it was."""
+    base = base_now(task)
     if base == task["base"]:
         return task
     github.git(task["repo"], "fetch", "origin", base)
@@ -455,6 +461,10 @@ def follow(task):
         left = left_behind(task, pr)
         if state == "closed":
             tell_chat(task, words.closed(task["pr"]) + left)
+        elif (base := base_now(task)) != task["base"] and github.missing(task["repo"], pr["mergeCommit"]["oid"], base):
+            lost = words.merged_too_late(task["pr"], task["base"], base)
+            tell_chat(task, lost)
+            left = f" {lost}{left}"
         store.step(task["id"], state, f"The pull request was {state}.{left}")
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
