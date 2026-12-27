@@ -8,6 +8,7 @@
 # your config: a changed copy of its folder, or a page under another name.
 working-together
 factory
+plan-limits
 
 # How chats behave
 context-layer

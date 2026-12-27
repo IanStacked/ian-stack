@@ -82,8 +82,9 @@ class InstallTest(unittest.TestCase):
     def test_who_reads_which_page(self):
         self.works(self.computer.install("all"))
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
-        together, saved_chats = page("working-together"), page("context-layer")
-        chats = "\n".join([together, (REPO / "tools/factory/factory/page.md").read_text(), saved_chats])
+        together = page("working-together")
+        factory = (REPO / "tools/factory/factory/page.md").read_text()
+        chats = "\n".join([together, factory, page("plan-limits"), page("context-layer")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
