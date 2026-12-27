@@ -209,7 +209,7 @@ def others(task_id, builds):
     )  # fmt: skip
     return f"""
 
-Other chats are changing this project too. These builds of theirs are open now, or were merged after task {task_id} started, so it may not have been tried together with them:
+Other chats are changing this project too. These builds of theirs are open now, or were merged after task {task_id} started, so this build may not have been tried together with them:
 
 {listed}
 
