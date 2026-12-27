@@ -23,7 +23,7 @@ create table if not exists tasks (
   reviewer text not null,
   builder_effort text not null default '',   -- if empty, the model's built-in one is used
   reviewer_effort text not null default '',
-  base text not null,       -- the branch the pull request goes into
+  base text not null,       -- the branch the pull request goes into; changes when that is another build's and is merged
   tests text not null,      -- the test command, if given with the request
   thread text not null default '',
   worktree text not null default '',

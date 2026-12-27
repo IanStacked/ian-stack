@@ -357,6 +357,7 @@ def wait_for_chat(task):
         return time.sleep(2)
     if github.look(task["pr"])["state"] != "OPEN":  # follow() records the ending
         return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="following")
+    follow_base(task)
     for _ in range(max(1, POLL_SECONDS // 2)):  # until the next look, unless the chat decides first
         time.sleep(2)
         now = store.get(task["id"])
@@ -375,6 +376,21 @@ def last_ship(task):
     return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") == "ship"), None)
 
 
+def follow_base(task):
+    """The task, going into the branch its base was merged into if its base was another build that has been merged."""
+    base = task["base"]
+    while base.startswith("factory/") and (into := github.merged_into(task["repo"], base)):
+        base = into
+    if base == task["base"]:
+        return task
+    github.git(task["repo"], "fetch", "origin", base)
+    if task["pr"]:
+        github.aim(task["pr"], base)
+    store.update(task["id"], base=base)
+    store.step(task["id"], "note", f"{task['base']} has been merged, so the pull request goes into {base}.")
+    return store.get(task["id"])
+
+
 def deliver(task):
     """Push what the home chat chose to ship, then open or update the pull request."""
     built = last_step(task, "from builder")
@@ -386,6 +402,7 @@ def deliver(task):
         if github.look(task["pr"])["state"] != "OPEN":
             return store.update(task["id"], state="following")  # follow() records the ending
         github.take_pushed(task["worktree"], branch_of(task))
+    task = follow_base(task)
     if github.head(task["worktree"]) != approved:
         return check(task, built["data"])
     store.check_open(task["id"])
@@ -445,6 +462,8 @@ def follow(task):
                 github.drop_copy(task["repo"], task["review_worktree"], f"{branch_of(task)}-review")
             state = "checking"
         return store.update(task["id"], state=state)
+    if follow_base(task) != task:
+        return  # what `pr` says about conflicts was about the old base
 
     seen, news = json.loads(task["seen"]), []
 

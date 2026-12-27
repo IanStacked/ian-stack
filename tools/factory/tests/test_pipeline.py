@@ -667,6 +667,52 @@ def test_a_wait_ends_with_its_pull_request_and_unpushed_work_is_named(world, end
     assert commit in pipeline.last_step(task, ending.lower())["text"]
 
 
+@pytest.mark.parametrize("merged", ["before", "following", "waiting"])
+def test_a_build_on_another_builds_branch_goes_where_that_one_was_merged(world, monkeypatch, merged):
+    """GitHub is real up to the `gh` command, which is a stand-in that knows two merged builds, one on top of the other."""
+    repo, into, opened, aimed = store.get(world.task)["repo"], {}, [], []
+    sh(repo, "git checkout -q -b factory/first && git commit -q --allow-empty -m first && git push -q origin factory/first")
+    sh(repo, "git checkout -q -b factory/second && echo 2 > second.py && git add -A && git commit -q -m second && git push -q origin factory/second")
+    sh(repo, f"git worktree add -q -b factory/{world.task} {world.copy}")
+    store.update(world.task, base="factory/second", state="building", todo="Go", thread="builder-thread", worktree=str(world.copy))
+    real = github.run
+
+    def run(*command, **how):
+        if command[0] != "gh":
+            return real(*command, **how)
+        if command[1:3] == ("pr", "list"):
+            branch = into.get(command[command.index("--head") + 1])
+            return json.dumps([{"baseRefName": branch}] if branch else [])
+        assert command[1:5] == ("api", "-X", "PATCH", "repos/o/r/pulls/1")
+        aimed.append(command[-1])
+        return "{}"
+    monkeypatch.setattr(github, "run", run)
+    monkeypatch.setattr(github, "open_pull_request", lambda folder, branch, base, title, body: (opened.append(base), PR)[1])
+
+    def merge():
+        sh(repo, "git checkout -q main && git merge -q --no-ff --no-edit factory/second && git push -q origin main")
+        sh(repo, "git update-ref refs/remotes/origin/main main~1")  # it happened on GitHub, so this checkout hasn't heard
+        into.update({"factory/second": "factory/first", "factory/first": "main"})
+
+    world.results = [build(world), CLEAN]
+    world.move(2)
+    if merged == "before":
+        merge()
+    world.decide("ship")
+    world.move(3)
+    if merged != "before":
+        assert store.get(world.task)["base"] == "factory/second"
+        world.results = [{**BUILT, "status": "question", "text": "Blue?"}]
+        if merged == "waiting":
+            store.update(world.task, state="building", todo="Blue")
+            world.move(2)
+        merge()
+        world.move(2)
+    assert (opened, aimed) == ((["main"], []) if merged == "before" else (["factory/second"], ["base=main"]))
+    task = store.get(world.task)
+    assert github.diff_stat(task["worktree"], f"origin/{task['base']}") == "+1/-0 code (1 file)"
+
+
 def test_a_decision_is_taken_while_the_pull_request_is_watched(world):
     fix_in_review(world)
     assert world.move()["state"] == "waiting"
