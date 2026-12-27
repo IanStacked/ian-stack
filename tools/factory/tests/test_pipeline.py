@@ -91,7 +91,12 @@ def world(tmp_path, monkeypatch):
 
     monkeypatch.setattr(t3, "ask", ask)
     monkeypatch.setattr(t3, "folder", lambda thread: str(rcopy if thread == "reviewer-thread" else copy))
-    monkeypatch.setattr(t3, "find", lambda repo, title: ("reviewer-thread" if "review" in title else "builder-thread") if w.sent else "")
+
+    def find(repo, title):
+        if "review" in title:
+            return "reviewer-thread" if rcopy.exists() else ""
+        return "builder-thread" if w.sent else ""
+    monkeypatch.setattr(t3, "find", find)
     monkeypatch.setattr(t3, "wait_until_idle", lambda thread: None)
     monkeypatch.setattr(t3, "settle", w.settled.append)
     monkeypatch.setattr(t3, "tell", lambda chat, message: w.told.append(message))
@@ -701,7 +706,7 @@ def cancel(task):
     cli.cancel(type("Args", (), {"task": task}))
 
 
-@pytest.mark.parametrize("during", ["builder", "question", "tests", "reviewer", "push"])
+@pytest.mark.parametrize("during", ["builder", "builder stopped", "question", "tests", "reviewer", "reviewer stopped", "push"])
 def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, capsys, during):
     def then(result):
         def do():
@@ -709,7 +714,8 @@ def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, capsys, during):
             return result() if callable(result) else result
         return do
     ask = {**BUILT, "status": "question", "text": "Which?"}
-    world.results = {"builder": [then(build(world))], "question": [then(ask)], "tests": [build(world)],
+    stopped = then(fails(t3.RunFailed("interrupted")))
+    world.results = {"builder": [then(build(world))], "builder stopped": [stopped], "reviewer stopped": [build(world), stopped], "question": [then(ask)], "tests": [build(world)],
                      "reviewer": [build(world), then(CLEAN)], "push": [build(world), CLEAN]}[during]  # fmt: skip
     if during == "tests":
         class Runs(set):
@@ -728,8 +734,9 @@ def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, capsys, during):
     task = store.get(world.task)
     assert (task["state"], task["question"], task["pr"], world.told, world.results) == ("closed", "", "", [], [])
     assert not github.git(task["repo"], "ls-remote", "origin", f"factory/{world.task}")
-    assert world.settled[-1] == task["thread"] and "error" not in world.kinds()
-    at_work = {"builder": "builder-thread", "question": "builder-thread", "reviewer": "reviewer-thread"}.get(during)
+    started = {"builder-thread", "reviewer-thread"} if world.rcopy.exists() else {"builder-thread"}
+    assert set(world.settled) == started and "error" not in world.kinds()
+    at_work = {"builder": "builder-thread", "question": "builder-thread", "reviewer": "reviewer-thread"}.get(during.split()[0])
     says = f"Its agent may still be working. `t3_thread_interrupt` with thread `{at_work}` stops it."
     assert (says in capsys.readouterr().out) == bool(at_work)
 

@@ -62,8 +62,10 @@ def run(task_id):
                 ask_chat(task, str(error), kind="stopped")
             else:
                 wait_to_look()
-    if task["state"] == "closed" and task["thread"]:
-        t3.settle(task["thread"])
+    if task["state"] == "closed":
+        for role in ("builder", "reviewer"):
+            if thread := thread_of(task, role):
+                t3.settle(thread)
 
 
 def wait_to_look():
