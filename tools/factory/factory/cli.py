@@ -10,7 +10,7 @@ from . import github, guard, pipeline, store, t3, words as says
 
 HELP = """
 commands:
-  start    saves a brief and conversation snapshot and prints the task id
+  start    saves a brief and what the person wrote, and prints the task id
   fix      sends a directive or answer from the home chat to the builder
   ship     pushes the reviewed branch and opens or updates the pull request
   cancel   ends a task at any point; its branch and pull request stay as they are
@@ -49,9 +49,9 @@ def start(args):
     chosen = choose(args, "builder", saved) | choose(args, "reviewer", saved)
     repo = github.checkout_of(args.repo)
     base = args.base or github.default_branch(repo)
-    conversation = t3.conversation(args.chat) if args.chat else ""
+    said = t3.said(args.chat) if args.chat else ""
     task = store.add(
-        repo=repo, request=request, conversation=conversation, chat=args.chat, base=base, tests=args.tests, **chosen,
+        repo=repo, request=request, conversation=said, chat=args.chat, base=base, tests=args.tests, **chosen,
     )  # fmt: skip
     print(f"Task {task}. `factory show {task}` prints its steps.\n{who(chosen)}", end="", flush=True)
     print(pipeline.others(store.get(task)))
@@ -172,7 +172,7 @@ def main():
     )  # fmt: skip
     commands = parser.add_subparsers(prog="factory", metavar="", required=True, help=argparse.SUPPRESS)
 
-    p = commands.add_parser("start", description="Saves a brief and conversation snapshot, and prints its task id.")
+    p = commands.add_parser("start", description="Saves a brief and what the person wrote in the chat, and prints its task id.")
     p.add_argument("request", help="a short brief of what was agreed, or - to read it from stdin")
     model_flags(p, "the one in ~/.local/share/factory/settings.json", "the one saved for the default model")
     p.add_argument("--repo", default=".", help="a folder in the project (default: this one)")

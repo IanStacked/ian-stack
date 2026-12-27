@@ -2,7 +2,7 @@ The Factory takes an approved change to a pull request ready to merge, while thi
 
 A big goal can go to the Factory as several builds at once, while this chat keeps track of the whole and whether it holds together when someone uses it. Builds that touch the same files can still run together, because sorting out a merge conflict is usually much cheaper than waiting. A build only needs to wait for something it can't start without, and a first version of that is often enough.
 
-`factory start "<brief>"` sends this conversation and the brief to a builder in its own copy of the project, runs the project's tests, and runs a fresh reviewer. Because the builder gets the conversation too, the brief only needs to name what was agreed; loose absolutes like "never" or "nothing" in a brief tend to get built literally.
+`factory start "<brief>"` sends the brief and everything the person wrote in this chat to a builder in its own copy of the project, runs the project's tests, and runs a fresh reviewer. Because the builder gets the person's own words and can look up the rest of the chat, the brief only needs to name what was agreed; loose absolutes like "never" or "nothing" in a brief tend to get built literally.
 
 When the review finishes, the Factory sends this chat the diff size, test result, and the reviewer's findings: **Breaks** (failures in normal use) and **Can go** (code that could be cut or simplified). The reviewer advises; this chat decides what happens next:
 - `factory fix <task> "<words>"` sends your words to the builder (not the reviewer's list). After a fix, the same reviewer checks the fix diff.

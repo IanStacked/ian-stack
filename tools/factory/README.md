@@ -6,10 +6,10 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 
 ## How it works
 
-1. A chat hands over a short brief with `factory start`. The Factory also snapshots the chat's conversation from T3 Code so the builder and reviewer see what the person actually said.
+1. A chat hands over a short brief with `factory start`. The Factory also saves what the person wrote in that chat, so the builder and reviewer see their own words. The agent's replies are left out, because in a long chat they crowd out the person's, and the command that prints the whole chat is given instead.
 2. One agent, the builder, works on it in its own copy of the project, on its own branch.
 3. The Factory runs the project's own tests there. The builder says which command that is, unless the task came with one.
-4. A fresh advisory reviewer gets the conversation, the brief, the change and the test results, and reports **Breaks** (concrete failures in normal use) and **Can go** (code that could be cut or simplified). The reviewer has no veto.
+4. A fresh advisory reviewer gets the person's messages, the brief, the change and the test results, and reports **Breaks** (concrete failures in normal use) and **Can go** (code that could be cut or simplified). The reviewer has no veto.
 5. The Factory sends the diff size, test result, builder's note and reviewer's findings straight to the chat that asked. That chat decides:
    - `factory fix <task> "<words>"` sends its own directive to the builder. After the fix, tests re-run and the same reviewer checks only the fix diff for regressions, then reports back to the chat.
    - `factory ship <task> "<notes>"` pushes the branch and opens (or updates) the pull request. Any reviewer findings raised during review are shown on the pull request beside the chat's notes, so the person sees what was left alone and why before merging.

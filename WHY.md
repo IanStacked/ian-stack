@@ -24,7 +24,7 @@ There is no scheduler here, because T3 Code has one. Which to use:
 
 A chat is where you think and decide. If it also writes the code, that fills up with building, and the agent that made the change is the one judging it.
 
-So the chat hands over what you agreed. A builder works in its own copy of the project, where it can't get in the way of yours, and gets your conversation too, not only a summary of it. Then a reviewer that had no part in the building looks at the change.
+So the chat hands over what you agreed. A builder works in its own copy of the project, where it can't get in the way of yours, and gets your own words too, not only a summary of them. Then a reviewer that had no part in the building looks at the change.
 
 The reviewer advises, and the chat decides. It used to be that a change went back to the builder until a reviewer passed it. Now the chat that knows what you wanted chooses what is worth fixing, and the pull request shows what was left alone. You decide on the merge.
 
@@ -34,7 +34,7 @@ They are good, and for research or a quick second opinion a chat should just use
 
 But the chat has to arrange all of that each time, and to remember to. In the Factory it is fixed:
 
-- **The builder and the reviewer get the conversation itself.** A subagent starts from what the chat writes for it, so what the chat got wrong or left out is lost. The Factory's agents can see what you said, and are told that your words count over the chat's brief.
+- **The builder and the reviewer get your own words.** A subagent starts from what the chat writes for it, so what the chat got wrong or left out is lost. The Factory's agents get what you wrote in the chat and where to read the rest, and are told that your words count over the chat's brief.
 - **The project's tests and a fresh review happen every time,** for every change, before there is a pull request.
 - **What the reviewer found and the chat left alone is on the pull request,** so you see it before you merge.
 - **It keeps watching after the merge,** until the checks that run then are done, such as a deploy. T3 Code's own watching ends at the merge.
