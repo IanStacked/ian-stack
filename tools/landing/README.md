@@ -15,15 +15,16 @@ A pull request is in line when it has the label `ready to land`. For each projec
 
 If main moved during a check, or one of the pull requests was changed, closed or taken out of the line, the result isn't used and it starts over.
 
-**Sent back** means a comment on the pull request, and then the label comes off. The comment says what broke, with the end of the log, and whether the cause is in the change itself, on main, or only in the two together. For that last one it lists what came into main since the branch started. Merging main into the branch gives what was checked. Once it is fixed, it goes back in line.
+**Sent back** means a comment on the pull request, and then the label comes off. The comment says what was seen: that the combination failed twice, whether main passes without the change, and what came into main since the branch last had it. Whoever fixes it works out the rest. The log stays on this computer, because a pull request can be public and a check can print anything. `landing show <pull request>` prints it.
 
 - **A clash with main** is sent back with the files and what changed them. One that clashes with another in line waits until that one has landed, and then hears it.
-- **One built on another's branch** goes in together with that one or after it, never before. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
-- **A check that hangs** is stopped after 15 minutes and not run again. On Linux everything it started ends with it. On a Mac, what moved itself to another process group doesn't.
-- **A step that goes wrong three times in a row,** such as a push that GitHub refuses, sends back everything in line with the error, so a jam reaches somebody. If GitHub can't be reached at all it keeps trying, and `landing show` says so.
+- **One built on another** goes in together with that one or after it, never before. Landing sees it from the commits: it waits as long as it has some that belong to another open pull request and aren't on main yet. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
+- **The checks that GitHub runs** on a pull request have to be done and good. Until then it stays in line and the others go on. Landing looks at them again just before main moves, because new ones take a few seconds to show up.
+- **A check that hangs** is stopped after 15 minutes and not run again. Everything in its process group ends with it. What moved itself out of that goes on until Landing stops, when systemd ends the rest. On a Mac it goes on until it is done.
+- **A step that goes wrong three times in a row,** such as a push that GitHub refuses, sends back everything in line, so a jam reaches somebody. If GitHub can't be reached at all it keeps trying, and `landing show` says so.
 - **A pull request from a fork** is sent back, because its owner could still change it after your yes.
 
-Landing doesn't wait for the checks that GitHub runs. Those run again on main after the push, on the last commit of it. So when several land together, only the newest one has them on its own merge commit.
+After the push, GitHub runs its checks on main again, on the last commit of it. So when several land together, only the newest one has them on its own merge commit.
 
 ## With the Factory
 
@@ -46,9 +47,10 @@ landing off           takes both away, and with the label everything that was in
 landing add <pull request>
 landing drop <pull request>
 landing show          who is in line in each project, and what happened lately
+landing show <pull request>    the log of why it was sent back
 ```
 
-Its copies and the log are in `~/.local/share/landing`, or the folder in `LANDING_HOME`.
+Its copies and logs are in `~/.local/share/landing`, or the folder in `LANDING_HOME`.
 
 If a check takes its own lock on the computer, that keeps working, because Landing takes none that a check could wait for.
 

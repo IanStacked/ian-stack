@@ -230,12 +230,12 @@ def ready(task_id, url, lands):
 
 def shipped(task_id, hold):
     if hold:
-        return f" It stays out of the line for Landing until `factory ship {task_id}`."
+        return f" It is kept out of the line for Landing until `factory ship {task_id}`."
     return f" Landing takes it to main, and this chat hears when it landed or what broke. `factory ship --hold {task_id}` keeps it out."
 
 
-def landed(url):
-    return f"It landed. The change is on main, in a combination that passed the project's `./check`: {url}"
+def landed(url, branch):
+    return f"It landed. The change is on {branch}: {url}"
 
 
 def still_in_line(url, minutes):

@@ -22,7 +22,6 @@ AFTER_MERGE_START_MINUTES = 10  # after a merge with nothing started
 AFTER_MERGE_MAX_MINUTES = 120  # after a merge before the task ends anyway
 IN_LINE_MINUTES = 60  # in line for Landing before the chat hears that nothing happened
 OVER = ("merged", "closed")
-SHIPS = ("ship", "hold")  # the decisions that open or update the pull request; one on hold stays out of the line
 
 test_runs = set()
 test_runs_lock = threading.Lock()
@@ -70,8 +69,11 @@ def run(task_id):
                 t3.settle(thread)
 
 
-def wait_to_look():
-    time.sleep(POLL_SECONDS)
+def wait_to_look(sooner=lambda: False):
+    for _ in range(max(1, POLL_SECONDS // 2)):
+        time.sleep(2)
+        if sooner():
+            return
 
 
 def finish_old(task):
@@ -150,6 +152,7 @@ def ask_agent(task, role, message, schema, no_tool, **new):
 def ask_builder(task):
     thread, message = thread_of(task, "builder"), task["todo"]
     if task["pr"] and task["worktree"] and not task["sent"]:
+        github.leave_line(task["pr"])  # what is about to change shouldn't land as it is
         github.git(task["worktree"], "fetch", "origin", task["base"], branch_of(task))
         github.git(task["worktree"], "merge", "--ff-only", f"origin/{branch_of(task)}")
     if task["sent"] and thread:
@@ -333,8 +336,8 @@ def wait_for_chat(task):
     asked = steps[at]
     if task["decision"]:
         decision, reply = task["decision"], task["answer"] or ""
-        if decision in SHIPS:
-            store.step(task["id"], "answer", reply, decision=decision, commit=task["reviewed_commit"])
+        if decision == "ship":
+            store.step(task["id"], "answer", reply, decision="ship", commit=task["reviewed_commit"])
             return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="shipping")
         store.step(task["id"], "answer", reply, decision=decision)
         was = asked["data"]["state"]
@@ -361,11 +364,7 @@ def wait_for_chat(task):
     if github.look(task["pr"])["state"] != "OPEN":  # follow() records the ending
         return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="following")
     follow_base(task)
-    for _ in range(max(1, POLL_SECONDS // 2)):  # until the next look, unless the chat decides first
-        time.sleep(2)
-        now = store.get(task["id"])
-        if now["decision"] or now["state"] in OVER:
-            return
+    wait_to_look(lambda: (now := store.get(task["id"]))["decision"] or now["state"] in OVER)
 
 
 # The pull request.
@@ -376,7 +375,7 @@ def last_step(task, kind):
 
 
 def last_ship(task):
-    return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") in SHIPS), None)
+    return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") == "ship"), None)
 
 
 def base_now(task):
@@ -417,29 +416,15 @@ def deliver(task):
         return check(task, built["data"])
     store.check_open(task["id"])
     github.push(task["worktree"], branch_of(task))
-    lands = shipped["data"]["decision"] == "ship" and github.lands(task["repo"])
     if task["pr"]:
-        if lands:
-            set_line(task, task["pr"], approved)
         reply = update_comment(task, built, notes)
         github.comment(task["pr"], reply)
         store.step(task["id"], "reply", reply)
         return store.update(task["id"], state="following")
     title = built["data"]["title"] or task["request"].strip().splitlines()[0][:70]
     url = github.open_pull_request(task["worktree"], branch_of(task), task["base"], title, describe(task, built, notes))
-    if lands:
-        set_line(task, url, approved)
     store.step(task["id"], "pull request", url)
     store.update(task["id"], pr=url, state="following")
-
-
-def set_line(task, url, commit=""):
-    """Put the pull request in line for Landing at this commit, or without one take it out."""
-    if commit:
-        github.join_line(url)
-    else:
-        github.leave_line(url)
-    store.step(task["id"], "line", "In line for Landing." if commit else "Out of the line for Landing.", commit=commit)
 
 
 def findings_since(steps):
@@ -484,7 +469,7 @@ def follow(task):
             tell_chat(task, lost)
             left = f" {lost}{left}"
         elif pr["in_line"]:
-            tell_chat(task, words.landed(task["pr"]))
+            tell_chat(task, words.landed(task["pr"], base))
         store.step(task["id"], state, f"The pull request was {state}.{left}")
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
@@ -496,6 +481,17 @@ def follow(task):
         return  # what `pr` says about conflicts was about the old base
 
     seen, news = json.loads(task["seen"]), []
+    line = last_step(task, "line")  # what `factory ship` last said about it: that it can land, or is on hold
+    if unheard(task, line):
+        if line["data"]["hold"]:
+            github.leave_line(task["pr"])
+        elif github.lands(task["repo"]):
+            store.check_open(task["id"])
+            github.join_line(task["pr"])
+            seen.append(f"joined {line['id']}")
+        seen.append(f"line {line['id']}")
+        store.update(task["id"], seen=json.dumps(seen))
+        return  # and look again, because it is in line or out of it now
 
     def add(key, kind, text):
         seen.append(key)
@@ -521,13 +517,12 @@ def follow(task):
         if task["chat"]:
             t3.tell(task["chat"], words.pr_news_for_chat(task["id"], task["pr"], "\n\n".join(news)))
         store.update(task["id"], seen=json.dumps(seen), state="following")
-        return wait_to_look()
+        return wait_to_look(lambda: spoken(task["id"]))
 
-    line = last_step(task, "line")
-    if pr["in_line"] and line and time.time() - line["at"] > IN_LINE_MINUTES * 60 and (key := f"line {line['id']}") not in seen:
+    if pr["in_line"] and line and time.time() - line["at"] > IN_LINE_MINUTES * 60 and (key := f"waits {line['id']}") not in seen:
         tell_chat(task, words.still_in_line(task["pr"], IN_LINE_MINUTES))
         seen.append(key)
-    handed_over = line and line["data"]["commit"] == pr["headRefOid"]  # also when Landing sent it back
+    handed_over = line and f"joined {line['id']}" in seen  # also when Landing sent it back
     ready = pr["mergeable"] == "MERGEABLE" and not pr["running"] and not pr["failed"] and not handed_over
     looked, key = f"looked {pr['headRefOid']}", f"ready {pr['headRefOid']}"
     if ready and looked not in seen:
@@ -541,7 +536,17 @@ def follow(task):
         store.step(task["id"], "ready", "The pull request is ready to merge.")
     state = "ready" if ready and key in seen else "following"
     store.update(task["id"], seen=json.dumps(seen), state=state)
-    wait_to_look()
+    wait_to_look(lambda: spoken(task["id"]))
+
+
+def unheard(task, line):
+    return line and f"line {line['id']}" not in json.loads(task["seen"])
+
+
+def spoken(task_id):
+    """Whether the chat said something that follow() still has to act on, so it doesn't wait for the next look."""
+    task = store.get(task_id)
+    return task["state"] not in ("following", "ready") or unheard(task, last_step(task, "line"))
 
 
 def left_behind(task, pr):

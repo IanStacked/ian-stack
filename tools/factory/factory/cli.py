@@ -67,8 +67,6 @@ def fix(args):
     if task["state"] in pipeline.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
     text = words(args.words).strip()
-    if text and task["pr"]:
-        github.leave_line(task["pr"])  # what is about to change shouldn't land as it is
     if task["question"]:
         asked = [s["kind"] for s in store.steps(args.task) if s["kind"] in ("question", "review", "stopped")][-1]
         if not text and asked != "stopped":
@@ -103,15 +101,19 @@ def ship(args):
         sys.exit(f"There is no task {args.task}.")
     if task["state"] in pipeline.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
-    lands = github.lands(task["repo"])
-    if task["question"] and task["reviewed_commit"]:
-        store.update(args.task, decision="hold" if args.hold else "ship", answer=words(args.notes).strip())
-        said = f"Shipping task {args.task}."
-    elif lands and task["state"] in ("following", "ready"):  # the pull request is as it was reviewed, so only its place changes
-        pipeline.set_line(task, task["pr"], "" if args.hold else github.look(task["pr"])["headRefOid"])
-        said = f"The pull request of task {args.task} is open."
-    else:
-        sys.exit(f"Task {args.task} is {task['state']} and isn't waiting to ship.")
+    waits = task["question"] and task["reviewed_commit"]
+    if not waits and task["state"] not in ("shipping", "following", "ready"):
+        sys.exit(f"Task {args.task} isn't waiting to ship.")
+    store.step(args.task, "line", "On hold." if args.hold else "Can land.", hold=args.hold)
+    if waits:
+        store.update(args.task, decision="ship", answer=words(args.notes).strip())
+    said = f"Shipping task {args.task}." if waits else f"Saved for task {args.task}."
+    try:
+        lands = github.lands(task["repo"])
+    except RuntimeError:  # it is saved, and only what to say about Landing isn't known
+        return print(f"{said} GitHub can't be reached now, and the Factory goes on when it can.")
+    if not waits and not lands:
+        sys.exit(f"Task {args.task} isn't waiting to ship.")
     print(said + (says.shipped(args.task, args.hold) if lands else ""))
 
 

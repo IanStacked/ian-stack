@@ -55,7 +55,7 @@ Uber does the same, and so does Bors, the merge bot that Rust used: check the ex
 - **It only lands.** Nearly every fix the earlier one needed was for something else it had taken on, such as approvals and deploys.
 - **A jam has to be heard.** Those seven hours were long because nobody was told.
 
-The line is a label on GitHub, and nothing else is saved. So Landing works for any pull request, and there is no record that can disagree with GitHub after a crash. It sends a change back by taking the label off, so a later push never lands without somebody saying so again.
+The line is a label on GitHub, and no other record of it is kept. So Landing works for any pull request, and after a crash nothing can disagree with GitHub. It sends a change back by taking the label off, so a later push never lands without somebody saying so again.
 
 GitHub has a merge queue of its own, but not for repos that belong to a person instead of an organization.
 
