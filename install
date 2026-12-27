@@ -110,14 +110,17 @@ def find(config):
     stop(f"There is no config {config}: {folder / 'add-ons.txt'} isn't there.")
 
 
-def read(config):
-    """{name: what its add-on.toml says}, in the order of the config's list. Its own add-ons come before the ones here."""
+def read(config, updating=False):
+    """{name: what its add-on.toml says}, in the order of the config's list. Its own add-ons come before the ones here.
+    Before an update, those that only the newest version of this repo has are left out."""
     file = config / "add-ons.txt"
     names = [name for line in file.read_text().splitlines() if (name := line.split("#")[0].strip())]
     add_ons = {}
     for name in names:
         folder = next((f for f in (config / "add-ons" / name, HERE / "add-ons" / name) if f.is_dir()), None)
         if not folder:
+            if updating and in_newest(name):
+                continue
             stop(f"{file} names {name}, and there is no add-on {name}.")
         try:
             add_ons[name] = a = tomllib.loads(filled(folder / "add-on.toml", folder))
@@ -129,6 +132,11 @@ def read(config):
             stop(f"{name} needs {', '.join(missing)}, which isn't on the list.")
         a["folder"] = folder
     return add_ons
+
+
+def in_newest(name):
+    git(HERE, "fetch", "--quiet")
+    return bool(git(HERE, "ls-tree", "@{upstream}", f"add-ons/{name}/add-on.toml"))
 
 
 def code_of(tool):
@@ -659,14 +667,15 @@ def main():
     if not chosen:
         sys.exit(f"Which config? ./install NAME, with one of: {', '.join(there)}")
     config = find(chosen)
-    add_ons = read(config)
+    updating = options == ["--update"]
+    add_ons = read(config, updating)
     if options != ["--check"]:
         can_be_used(config)
-        if options == ["--update"]:
+        if updating:
             if pull(config, add_ons):  # go on with the new version of this program
                 os.execv(sys.executable, [sys.executable, str(HERE / "install"), *sys.argv[1:]])
             add_ons = read(config)
-        install(config, add_ons, updating=options == ["--update"])
+        install(config, add_ons, updating)
     sys.exit(0 if check(add_ons) else 1)
 
 

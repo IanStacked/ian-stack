@@ -751,6 +751,31 @@ class InstallTest(unittest.TestCase):
             self.assertFalse((self.computer.repo / "new").exists())
             self.assertEqual((self.computer.everything(), self.changing()), (before, calls))
 
+    def test_an_update_brings_an_add_on_that_only_the_newest_version_has(self):
+        commit = self.with_repos()
+        commit("ian-stack", {"add-ons/hello/add-on.toml": 'page = "page.md"\ntool = "another"', "add-ons/hello/page.md": "Hello."})
+        commit("another", {"code": "2"})
+        before, calls = self.computer.everything(), self.changing()
+
+        self.computer.config("mine", "hello", "nowhere")
+        github = self.computer.state / "github"
+        for change, why in (
+            (lambda: None, "there is no add-on nowhere"),
+            (lambda: github.rename(github.with_name("away")), f"{self.computer.repo} can't be updated"),
+        ):
+            change()
+            done = self.computer.install("mine", "--update")
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(why, done.stderr)
+            self.assertFalse((self.computer.repo / "add-ons/hello").exists())
+            self.assertEqual((self.computer.everything(), self.changing()), (before, calls))
+        github.with_name("away").rename(github)
+
+        self.computer.config("mine", "hello")
+        self.works(self.computer.install("mine", "--update"))
+        self.assertIn("Hello.", self.computer.text(".config/t3-setups/ian-stack.md"))
+        self.assertEqual(self.computer.text("code/another/code"), "2")
+
     def test_an_update_moves_t3_to_the_newest_of_its_channel(self):
         commit = self.with_repos()
         commit("my-config", {"add-ons.txt": "t3\n", "add-ons/t3/add-on.toml": '[t3]\nversion = "stable"'})
