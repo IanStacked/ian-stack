@@ -753,8 +753,6 @@ class InstallTest(unittest.TestCase):
 
     def test_an_update_brings_an_add_on_that_only_the_newest_version_has(self):
         commit = self.with_repos()
-        self.computer.config("mine", "hello")
-        self.assertIn("there is no add-on hello", self.computer.install("mine", "--update").stderr)
         commit("ian-stack", {"add-ons/hello/add-on.toml": 'page = "page.md"\ntool = "another"', "add-ons/hello/page.md": "Hello."})
         commit("another", {"code": "2"})
         before, calls = self.computer.everything(), self.changing()

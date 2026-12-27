@@ -78,7 +78,7 @@ Run `./install --update`. It pulls this repo, your config if it is in a repo wit
 
 Your list can already name an add-on that only the newest version here has.
 
-If one of the repos has changes that aren't committed, commits that its remote doesn't have while the remote has new ones, or a file in the way of a new one, it says which, and no repo or anything in place has changed.
+If one of the repos has changes that aren't committed, commits that its remote doesn't have while the remote has new ones, or a file in the way of a new one, it says which, and nothing in place has changed. No repo has either, unless the one in the way is of a tool that only the newest version here uses: then this repo and your config's are already pulled. Solve it and run the update again.
 
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
 
