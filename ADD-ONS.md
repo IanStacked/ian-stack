@@ -76,6 +76,8 @@ On Linux, `loginctl disable-linger` undoes the one thing setup did outside of `i
 
 Run `./install --update`. It pulls this repo, your config if it is in a repo with a remote, and the repos of other tools your config uses. Then it installs, and restarts the services on your list, such as the Factory, so they use the new code. The Factory picks up its tasks where they were.
 
+Your list can already name an add-on that only the newest version here has.
+
 If one of the repos has changes that aren't committed, commits that its remote doesn't have while the remote has new ones, or a file in the way of a new one, it says which, and no repo or anything in place has changed.
 
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
