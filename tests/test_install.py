@@ -121,6 +121,37 @@ class InstallTest(unittest.TestCase):
         # Codex's own fingerprint of this hook. With another one, it doesn't run it.
         self.assertIn('trusted_hash="sha256:fc45de22d25606b787f147f859104ea343287c3adf6e22ed8614b94e126441bb"', codex)
 
+    def test_an_open_chat_hears_once_what_changed_in_its_pages(self):
+        mine = self.computer.add_on("mine", 'page = "page.md"')
+
+        def pages(text, *order):
+            (mine / "page.md").write_text(text)
+            self.computer.config("mine", *(order or ("mine", "context-layer", "page-changes")))
+            self.works(self.computer.install("mine"))
+
+        def told(chat):
+            program = self.computer.home / ".config/shared-memory/add-ons/page-changes"
+            done = subprocess.run([program], env={**self.computer.env, "SHARED_MEMORY_CHAT": chat}, capture_output=True, text=True)
+            self.works(done)
+            return done.stdout
+
+        pages("Bake rye.\nOpen at nine.\n")
+        self.assertEqual(told("one"), "")
+        pages("Bake rye.\nOpen at eight.\n")
+        pages("Bake rye.\nOpen at seven.\n")
+        self.assertEqual(told("new"), "")
+        self.assertRegex(told("one"), r"New:\nOpen at seven\.\n\nGone:\nOpen at nine\.\n$")
+        self.assertEqual(told("one"), "")
+        pages("Bake rye.\nOpen at seven.\n", "context-layer", "page-changes", "mine")
+        self.assertEqual(told("one"), "")
+        pages("é" * 1300)  # few enough characters for one add-on, and too many bytes beside the others
+        note = told("one")
+        self.assertIn(str(self.computer.home / ".config/t3-setups/ian-stack.md"), note)
+        self.assertNotIn("é", note)
+        self.assertEqual(told("one"), "")
+        pages("Bake rye.", "mine")
+        self.assertFalse((self.computer.home / "ian-stack/pages-seen").exists())
+
     # Turning one off
 
     def needing(self, name):
