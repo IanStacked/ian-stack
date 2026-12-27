@@ -154,6 +154,7 @@ def ask_builder(task):
     thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
     if not task["worktree"]:
         store.update(task["id"], thread=thread, worktree=t3.folder(thread))
+    t3.settle(thread)
     store.step(task["id"], "from builder", result["text"], model=task["builder"], effort=task["builder_effort"], thread=thread, **result)
     return result
 
@@ -376,7 +377,6 @@ def deliver(task):
         return check(task, built["data"])
     store.check_open(task["id"])
     github.push(task["worktree"], branch_of(task))
-    t3.settle(task["thread"])
     if task["pr"]:
         reply = update_comment(task, built, notes)
         github.comment(task["pr"], reply)

@@ -153,7 +153,7 @@ def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_di
     cli.main()
     shown = capsys.readouterr().out
     assert "answer: fix\nFix bug A" in shown and "answer: ship\nLeft rare edge B" in shown
-    assert world.settled == ["reviewer-thread", "reviewer-thread", "builder-thread"]
+    assert world.settled == ["builder-thread", "reviewer-thread"] * 2
 
 
 def test_the_reviewer_gets_the_builders_newest_claim_to_verify(world):
@@ -239,7 +239,7 @@ def test_a_question_waits_for_the_chats_fix_reply(world):
     world.results = [{**BUILT, "status": "question", "text": "How big?"}, build(world), CLEAN]
     task = world.move(3)
     assert task["state"] == "waiting" and "How big?" in world.told[0]
-    assert not world.settled
+    assert world.settled == ["builder-thread"]
     world.move(3)
     assert len(world.told) == 1
     world.decide("fix", "Ten")
