@@ -484,6 +484,7 @@ def test_without_landing_ship_does_what_it_did(world, monkeypatch, capsys):
     assert not world.pr["in_line"] and "ready to merge: " in world.told[-1]
     with pytest.raises(SystemExit):
         ship(world, monkeypatch)
+    assert "line" not in world.kinds()
 
 
 def test_a_strangers_comment_does_not_reach_the_chat(world):

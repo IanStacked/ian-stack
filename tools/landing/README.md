@@ -18,9 +18,9 @@ If main moved during a check, or one of the pull requests was changed, closed or
 **Sent back** means a comment on the pull request, and then the label comes off. The comment says what was seen: that the combination failed twice, whether main passes without the change, and what came into main since the branch last had it. Whoever fixes it works out the rest. The log stays on this computer, because a pull request can be public and a check can print anything. `landing show <pull request>` prints it.
 
 - **A clash with main** is sent back with the files and what changed them. One that clashes with another in line waits until that one has landed, and then hears it.
-- **One built on another** goes in together with that one or after it, never before. Landing sees it from the commits: it waits as long as it has some that belong to another open pull request and aren't on main yet. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
+- **One built on another** goes in together with that one or after it, never before. Landing sees it from the commits: it waits as long as it shares some with another open pull request that aren't on main yet, unless it is the base of that one, which then has all of it or goes into its branch. If neither shows, both wait until one takes in the other's commits. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
 - **The checks that GitHub runs** on a pull request have to be done and good. Until then it stays in line and the others go on. Landing looks at them again just before main moves, because new ones take a few seconds to show up.
-- **A check that hangs** is stopped after 15 minutes and not run again. Everything in its process group ends with it. What moved itself out of that goes on until Landing stops, when systemd ends the rest. On a Mac it goes on until it is done.
+- **A check that hangs** is stopped after 15 minutes and not run again. Everything in its process group ends with it.
 - **A step that goes wrong three times in a row,** such as a push that GitHub refuses, sends back everything in line, so a jam reaches somebody. If GitHub can't be reached at all it keeps trying, and `landing show` says so.
 - **A pull request from a fork** is sent back, because its owner could still change it after your yes.
 
@@ -40,6 +40,8 @@ landing run
 ```
 
 `landing run` works until it is stopped, and stopping it also stops the check. The line is on GitHub, so it can be killed at any point and starts over from there.
+
+Ending what a killed Landing left behind is something systemd does, when it runs Landing as a service, as the add-on sets up on Linux. On a Mac, or when `landing run` is started by hand, an old check can go on beside a new one in the same folder until it is done.
 
 ```
 landing on            in a project's folder: makes the label and Landing's own copy of the project

@@ -101,19 +101,20 @@ def ship(args):
         sys.exit(f"There is no task {args.task}.")
     if task["state"] in pipeline.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
+    try:
+        lands = github.lands(task["repo"])
+    except RuntimeError:  # what the chat says is saved all the same
+        lands = None
     waits = task["question"] and task["reviewed_commit"]
-    if not waits and task["state"] not in ("shipping", "following", "ready"):
+    if not waits and (lands is False or task["state"] not in ("shipping", "following", "ready")):
         sys.exit(f"Task {args.task} isn't waiting to ship.")
-    store.step(args.task, "line", "On hold." if args.hold else "Can land.", hold=args.hold)
+    if lands is not False:
+        store.step(args.task, "line", "On hold." if args.hold else "Can land.", hold=args.hold)
     if waits:
         store.update(args.task, decision="ship", answer=words(args.notes).strip())
     said = f"Shipping task {args.task}." if waits else f"Saved for task {args.task}."
-    try:
-        lands = github.lands(task["repo"])
-    except RuntimeError:  # it is saved, and only what to say about Landing isn't known
-        return print(f"{said} GitHub can't be reached now, and the Factory goes on when it can.")
-    if not waits and not lands:
-        sys.exit(f"Task {args.task} isn't waiting to ship.")
+    if lands is None:
+        said += " GitHub can't be reached now, and the Factory goes on when it can."
     print(said + (says.shipped(args.task, args.hold) if lands else ""))
 
 

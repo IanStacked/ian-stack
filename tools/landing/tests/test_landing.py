@@ -168,10 +168,14 @@ def test_one_built_on_another_lands_with_it_and_never_before(world):
     assert world.merged(base) and world.merged(top) and world.on("main", "t_top")
 
 
+@pytest.mark.parametrize("order", ["base first", "top first"])
 @pytest.mark.parametrize("fixed", [False, True])
-def test_a_refused_push_lets_nothing_on_hold_through(world, fixed):
+def test_a_refused_push_lets_nothing_on_hold_through(world, fixed, order):
     """The push fails after GitHub was told that the top one goes into main. Then the one below is put on hold."""
     base, top = world.change("base"), world.change("top", base="base")
+    if order == "top first":  # its pull request was opened before the one it is built on
+        base["number"], top["number"] = 2, 1
+        world.prs = {1: top, 2: base}
     hook = world.refuse_pushes()
     with pytest.raises(RuntimeError):
         world.turn()
@@ -182,10 +186,23 @@ def test_a_refused_push_lets_nothing_on_hold_through(world, fixed):
         sh(world.mine, "git checkout -q base")
         world.push("base", "true # fixed")
     assert world.turn() == 0 and not world.on("main", "t_base")
-    assert "waiting: #2 for #1" in (landing.HOME / "log").read_text()
+    assert f"waiting: #{top['number']} for #{base['number']}" in (landing.HOME / "log").read_text()
     base["in"] = True
+    if fixed:  # nothing tells which of the two is the base now, until the top one takes the fix in
+        assert world.turn() == 0
+        sh(world.mine, "git checkout -q top && git merge -q origin/base && git push -q origin HEAD:top")
     world.turn()
     assert world.merged(base) and world.merged(top)
+
+
+@pytest.mark.parametrize("shipped", [False, True])
+def test_a_fix_to_the_base_does_not_wait_for_what_was_built_on_it_before(world, shipped):
+    base = world.change("base")
+    world.change("top", base="base", **{"in": shipped})
+    sh(world.mine, "git checkout -q base")
+    world.push("base", "true # fixed")
+    assert world.turn() == 1
+    assert world.merged(base) and world.on("main", "t_top") == shipped
 
 
 def test_githubs_own_checks_have_to_be_done_and_good(world):

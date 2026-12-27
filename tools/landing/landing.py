@@ -144,7 +144,13 @@ def combine(copy, prs):
     main = git(copy, "rev-parse", "origin/HEAD")
     put(copy, main)
     group, left = [], [pr for pr in prs if not github_says(copy, pr)]
-    while pr := next((pr for pr in left if not built_on(copy, pr, others)), None):
+    waits = {}
+
+    def can_go(pr):
+        waits[pr["number"]] = built_on(copy, pr, others)
+        return not waits[pr["number"]]
+
+    while pr := next(filter(can_go, left), None):
         left.remove(pr)
         title = f"Merge pull request #{pr['number']} from {name(copy).split('/')[0]}/{pr['headRefName']}"
         try:
@@ -159,7 +165,7 @@ def combine(copy, prs):
                 listed, news = "\n".join(f"- {file}" for file in files), came_in(copy, pr, main, files)
                 send_back(copy, pr, f"It conflicts with main in:\n\n{listed}\n\nWhat changed those on main since this branch last had it:\n\n{news}")
     if left:
-        say(copy, "waiting: " + ", ".join(f"#{pr['number']} for {built_on(copy, pr, others)}" for pr in left))
+        say(copy, "waiting: " + ", ".join(f"#{pr['number']} for {waits[pr['number']]}" for pr in left))
     return main, group
 
 
@@ -169,17 +175,16 @@ def lacks(copy, *commits):
 
 
 def built_on(copy, pr, others):
-    """What has to land before this pull request, or "": an open one whose commits it has too, or a branch it goes into.
+    """What this pull request has to wait for, or "": an open one with some of the same commits, or the branch it goes into.
 
-    Its commits tell, because a push that failed halfway can leave it aimed at main, and because the other one can have
-    newer commits than the ones it was built on. If neither has all of the other's, the older one goes first.
+    Not if it is the base of that one, which then has all of it or goes into its branch. The branch alone wouldn't do,
+    because a push that failed halfway can leave the one on top aimed at main.
     """
     for other in others:
         shared = git(copy, "merge-base", "--all", pr["headRefOid"], other["headRefOid"]).split()
-        if other["number"] != pr["number"] and lacks(copy, *shared):
-            whole, part = other["headRefOid"] in shared, pr["headRefOid"] in shared
-            if whole > part or whole == part and other["number"] < pr["number"]:
-                return f"#{other['number']}"
+        base = pr["headRefOid"] in shared or other["baseRefName"] == pr["headRefName"]
+        if not base and lacks(copy, *shared):
+            return f"#{other['number']}"
     return pr["baseRefName"] if lacks(copy, f"origin/{pr['baseRefName']}") else ""
 
 
