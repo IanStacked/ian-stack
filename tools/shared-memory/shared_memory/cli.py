@@ -41,14 +41,10 @@ def main(argv=None):
     do = p.add_subparsers(dest="do", required=True, metavar="COMMAND")
     do.add_parser("fill", help="adds what was said since the last time, and the first time starts from now; "
                                "prints how many chats that was and what was read")
-    c = do.add_parser("check-in", help="prints what the person said in their other chats on a project since their "
-                                       "last message in this one, word for word; prints nothing when that is nothing",
-                      description="Prints what the person said in their other chats on a project since their last "
-                                  "message in this one: each message word for word, with the chat's name, the time, "
-                                  "the agent message before it, and the file that holds the whole chat. "
-                                  "Without --chat it reads the JSON that Claude Code, Codex and Antigravity write to "
-                                  "a hook, and answers in the form that tool takes. A chat's first check-in covers "
-                                  "the last 24 hours instead.")
+    c = do.add_parser("check-in", help="runs the person's add-ons for a chat and prints what they print",
+                      description="Runs the programs in the person's add-ons folder for a chat and prints what they "
+                                  "print. Without --chat it reads the JSON that Claude Code, Codex and Antigravity "
+                                  "write to a hook, and answers in the form that tool takes.")
     c.add_argument("--chat", help="the id of the chat the text is for")
     c.add_argument("--folder", default=os.getcwd(), help="where that chat is working (default: here)")
     a = p.parse_args(argv)
@@ -71,15 +67,7 @@ def main(argv=None):
 def _check_in(a, readers):
     hook = None if a.chat else json.load(sys.stdin)
     asked = hooks.asked(hook, readers, left_out()) if hook else (a.chat, a.folder)
-    text = ""
-    if asked:
-        chats = Chats(a.data, readers, wait=2)
-        try:
-            if chats.ours:
-                chats.fill()
-            text = check_in(chats, *asked, settings() / "add-ons")
-        finally:
-            chats.close()
+    text = check_in(a.data, *asked, settings() / "add-ons") if asked else ""
     text = hooks.answer(hook, text) if hook else text
     if text:
         print(text)

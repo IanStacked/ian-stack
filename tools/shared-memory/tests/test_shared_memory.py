@@ -4,7 +4,6 @@ import io
 import json
 import os
 import sqlite3
-import subprocess
 import time
 import uuid
 
@@ -358,9 +357,8 @@ def test_a_t3_store_in_an_unknown_form_is_said_in_the_folder_and_holds_up_no_oth
     out = world.fill(fails=True)
     assert "hello" in out and "T3 Code" in world.files()[0].read_text()
     asks = {"session_id": "me", "transcript_path": "/x/me.jsonl", "cwd": "/code/bakery"}
-    assert check(world, stdin=asks, monkeypatch=monkeypatch) == ""
-    world.person("aaaa1111", NOW + 1, "and goodbye")
-    assert "and goodbye" in check(world, stdin=asks, monkeypatch=monkeypatch)
+    add_on(world, "hello", "echo hello")
+    assert "hello" in check(world, stdin=asks, monkeypatch=monkeypatch)
     if change == "newer":
         newer.unlink()                              # once it can be read again, what was missed is there
         out = world.fill()
@@ -410,14 +408,6 @@ def test_what_cannot_be_stored_in_a_transcript_is_replaced_and_its_chat_kept(wor
 
 # The check-in
 
-def repo(at, origin=None):
-    at.mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", at], check=True)
-    if origin:
-        subprocess.run(["git", "-C", at, "remote", "add", "origin", origin], check=True)
-    return str(at)
-
-
 def check(world, *more, stdin=None, monkeypatch=None):
     if stdin is not None:
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(stdin)))
@@ -426,67 +416,40 @@ def check(world, *more, stdin=None, monkeypatch=None):
     return world.capsys.readouterr().out
 
 
-def test_a_check_in_gives_the_words_said_elsewhere_once_and_only_on_this_project(world):
-    first, second = (repo(world.tmp / n, o) for n, o in (("a", "git@example.com:pat/Bakery.git"),
-                                                          ("b", "https://example.com/pat/bakery")))
-    third = repo(world.tmp / "c", first)            # a clone of a clone
-    other = repo(world.tmp / "d", "https://example.com/pat/garage")
-    world.person("aaaa1111", NOW, "said before the chat began", cwd=first)
-    world.fill()
-    assert check(world, "--chat", "me", "--folder", second) == ""
-    world.agent("aaaa1111", NOW + 5, "x" * 400 + " rye or oats?", cwd=first)
-    world.person("aaaa1111", NOW + 6, "oats,\n  not rye", cwd=first)
-    world.person("dddd4444", NOW + 7, "change the tyres", cwd=other)
-    world.person("me", NOW + 8, "my own words", cwd=second)
-    for folder in (second, third):
-        out = check(world, "--chat", "me" if folder == second else "you", "--folder", folder)
-        if folder == third:
-            assert out == ""                        # new here, and all of it is over a day old
-            continue
-        assert "The person said: oats,\n  not rye\n" in out and "ended: xxx" in out and "rye or oats?" in out
-        assert "aaaa1111.txt" in out
-        assert not any(t in out for t in ("before the chat", "tyres", "my own words"))
-    assert check(world, "--chat", "me", "--folder", second) == ""
-    world.person("aaaa1111", NOW + 3, "reached the files late", cwd=first)
-    assert "reached the files late" in check(world, "--chat", "you", "--folder", third)
-    assert "reached the files late" in check(world, "--chat", "me", "--folder", second)
+def add_on(world, name, does, mode=0o755):
+    place = world.tmp / "config/shared-memory/add-ons"
+    place.mkdir(parents=True, exist_ok=True)
+    (place / name).write_text(f"#!/bin/sh\n{does}\n")
+    (place / name).chmod(mode)
 
 
-def test_a_chats_first_check_in_gives_the_last_days_words_once(world):
-    now = int(time.time())
-    world.person("aaaa1111", now - 90000, "said before yesterday")
-    world.person("aaaa1111", now - 3600, "use rye")
-    world.person("bbbb2222", now - 60, "and oats")
-    world.person("me", now - 30, "my first message")
-    world.fill()
-    out = check(world, "--chat", "me", "--folder", "/code/bakery")
-    assert out.startswith("What the person said in their other chats on this project in the last 24 hours. ")
-    assert out.index("and oats") < out.index("use rye")
-    assert "before yesterday" not in out and "my first message" not in out
-    assert check(world, "--chat", "me", "--folder", "/code/bakery") == ""
+def test_an_add_on_is_told_when_the_chats_last_check_in_was(world):
+    add_on(world, "since", "echo $SHARED_MEMORY_SINCE")
+    def since(chat):
+        return int(check(world, "--chat", chat, "--folder", "/code/bakery").split()[-1])
+    began = int(time.time())
+    assert began - 86400 <= since("me") <= time.time() - 86400
+    assert began <= since("me") <= time.time()
+    assert since("you") < began
 
 
-def test_what_does_not_fit_is_marked_and_the_newest_comes_first(world):
-    world.person("aaaa1111", NOW, "hello")
-    world.fill()
-    check(world, "--chat", "me", "--folder", "/code/bakery")
-    world.person("aaaa1111", NOW + 1, "ü" * 4000)
-    assert "ü" * 4000 + "\n" in check(world, "--chat", "me", "--folder", "/code/bakery")
-    for n in range(9):
-        world.person(f"chat{n}", NOW + 2 + 60 * n, f"number {n} " + "ü" * 6000)
-    out = check(world, "--chat", "me", "--folder", "/code/bakery")
-    assert 9490 < len(out[:-1].encode()) <= 9500    # less the newline print adds and " more characters, in the file]" in out
-    assert "number 8" in out and "number 0" not in out and "[no room for 8 older" in out and "and 3 more]" in out
-
-
-def test_a_deleted_chat_is_not_told(world):
-    world.person("aaaa1111", NOW, "hello")
-    world.fill()
-    check(world, "--chat", "me", "--folder", "/code/bakery")
-    world.person("aaaa1111", NOW + 1, "forget this")
-    world.fill()
-    world.files()[0].unlink()
-    assert check(world, "--chat", "me", "--folder", "/code/bakery") == ""
+def test_what_was_kept_before_the_check_in_stopped_telling_of_other_chats_still_works(world):
+    add_on(world, "since", "echo $SHARED_MEMORY_SINCE")
+    world.person("aaaa1111", NOW, "add rye")
+    before = world.fill()
+    with contextlib.closing(sqlite3.connect(world.tmp / "data/read-so-far.db")) as db:
+        db.executescript(f"""
+            DROP TABLE seen;
+            CREATE TABLE seen (chat TEXT PRIMARY KEY, upto INTEGER, time REAL);
+            INSERT INTO seen VALUES ('aaaa1111', 1, {NOW});
+            CREATE TABLE said (id INTEGER PRIMARY KEY, chat TEXT, who TEXT, project TEXT, time REAL,
+                               start INTEGER, stop INTEGER);
+            INSERT INTO said VALUES (1, 'aaaa1111', 'person', '/code/bakery', {NOW}, 0, 9);""")
+    assert str(NOW) in check(world, "--chat", "aaaa1111")
+    assert str(NOW) not in check(world, "--chat", "aaaa1111")
+    world.person("aaaa1111", NOW + 5, "and oats")
+    after = world.fill()
+    assert after.startswith(before) and after.count("add rye") == after.count("and oats") == 1
 
 
 def session(world, thread, native):
@@ -496,7 +459,8 @@ def session(world, thread, native):
                    (thread, json.dumps({"nativeThreadRef": {"nativeId": native}})))
 
 
-def test_a_t3_chat_keeps_its_mark_across_models_and_an_agents_message_does_not_use_it_up(world, monkeypatch):
+def test_a_t3_chat_is_its_thread_on_every_model_and_only_a_persons_message_counts(world, monkeypatch):
+    add_on(world, "chat", "echo for $SHARED_MEMORY_CHAT")
     def hook(**about):
         return check(world, stdin={"cwd": "/code/bakery", **about}, monkeypatch=monkeypatch)
     codex = {"session_id": "s-codex", "transcript_path": "/x/codex.jsonl"}
@@ -505,10 +469,7 @@ def test_a_t3_chat_keeps_its_mark_across_models_and_an_agents_message_does_not_u
     world.thread("t-1")
     session(world, "t-1", "s-codex")
     world.item("t-1", NOW, "user_message", text="add rye")
-    world.person("aaaa1111", NOW, "hello")
-    world.fill()
-    assert hook(**codex) == ""
-    world.person("aaaa1111", NOW + 5, "use the big oven")
+    assert "for t-1\n" in hook(**codex)
     world.item("t-1", NOW + 6, "user_message", createdBy="agent", text="status?")
     assert hook(**codex) == ""
     world.item("t-1", NOW + 7, "user_message", model="model-b", text="go on")
@@ -516,31 +477,25 @@ def test_a_t3_chat_keeps_its_mark_across_models_and_an_agents_message_does_not_u
     assert hook(session_id="helper", transcript_path=None) == ""
     assert json.loads(hook(**gemini, invocationNum=1)) == {}
     step, = json.loads(hook(**gemini, invocationNum=0))["injectSteps"]
-    assert "use the big oven" in step["systemMessage"]["systemMessage"]
-    assert "add rye" not in str(step) and json.loads(hook(**gemini, invocationNum=0)) == {}
-    world.person("aaaa1111", NOW + 9, "and the small one")
-    assert "the small one" in hook(**codex)
+    assert "for t-1\n" in step["systemMessage"]["systemMessage"]
+    assert "for own\n" in hook(session_id="own", transcript_path="/x/own.jsonl")
 
 
 def test_a_left_out_profiles_chats_are_told_nothing(world, monkeypatch):
-    world.person("aaaa1111", NOW, "hello")
-    world.fill()
-    (world.tmp / "config/shared-memory").mkdir(parents=True)
+    add_on(world, "hello", "echo hello")
     (world.tmp / "config/shared-memory/leave-out").write_text(str(world.tmp / "own"))
-    about = {"session_id": "me", "transcript_path": str(world.tmp / "own/projects/x/me.jsonl"), "cwd": "/code/bakery"}
-    check(world, "--chat", "me", "--folder", "/code/bakery")
-    world.person("aaaa1111", NOW + 1, "news")
-    assert check(world, stdin=about, monkeypatch=monkeypatch) == ""
+    def hook(profile):
+        about = {"session_id": "me", "transcript_path": str(world.tmp / profile / "projects/x/me.jsonl"), "cwd": "/"}
+        return check(world, stdin=about, monkeypatch=monkeypatch)
+    assert hook("own") == "" and "hello" in hook("other")
 
 
 def test_add_ons_show_under_their_names_and_a_slow_or_broken_one_holds_nothing_up(world, monkeypatch):
     monkeypatch.setattr("shared_memory.check_in.SECONDS", 0.5)
-    place = world.tmp / "config/shared-memory/add-ons"
-    place.mkdir(parents=True)
     for name, does in (("broken", "exit 3"), ("orders", "echo 2 orders in $SHARED_MEMORY_FOLDER"),
-                       ("quiet", "true"), ("slow", "sleep 30 & sleep 30"), ("off", "echo never")):
-        (place / name).write_text(f"#!/bin/sh\n{does}\n")
-        (place / name).chmod(0o644 if name == "off" else 0o755)
+                       ("quiet", "true"), ("slow", "sleep 30 & sleep 30")):
+        add_on(world, name, does)
+    add_on(world, "off", "echo never", mode=0o644)
     began = time.monotonic()
     out = check(world, "--chat", "me", "--folder", "/code/bakery")
     assert time.monotonic() - began < 3
