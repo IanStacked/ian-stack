@@ -1,5 +1,7 @@
 """Every word the Factory says to an agent, except the command's help (cli.py) and page.md."""
 
+import textwrap
+
 BUILDER_RESULT = {
     "type": "object",
     "properties": {
@@ -196,6 +198,22 @@ def news_for_chat(task_id, request, news):
 The brief:
 
 {request}"""
+
+
+def others(task_id, builds):
+    """`builds` is (task, where it stands, the title of its chat or "") for each."""
+    listed = "\n\n".join(
+        f"- {task['id']} ({stands}), from " + (f'the chat "{title}"' if title else "another chat")
+        + f":\n  {textwrap.shorten(task['request'], 400, placeholder=' ...')}"
+        for task, stands, title in builds
+    )  # fmt: skip
+    return f"""
+
+Other chats are changing this project too. These builds of theirs are open now, or were merged after task {task_id} started, so it may not have been tried together with them:
+
+{listed}
+
+`factory show <id>` prints the full brief and every step so far."""
 
 
 def ready(url):

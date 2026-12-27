@@ -129,6 +129,51 @@ def test_review_goes_to_home_chat_with_conversation_and_diff_size(world):
     assert f"factory ship {world.task}" in world.told[0]
 
 
+def test_a_chat_hears_what_other_chats_are_building_in_its_project(world, monkeypatch, capsys):
+    mine = store.get(world.task)
+
+    def other(request, state, chat="menu-chat", merged=False, **fields):
+        same = {name: mine[name] for name in ("repo", "builder", "reviewer", "base", "tests")}
+        task = store.add(**same | {"request": request, "chat": chat} | fields)
+        store.update(task, state=state)
+        if merged:
+            store.step(task, "merged", "The pull request was merged.")
+        return task
+
+    def show(*args, **how):  # "gone-chat" was deleted
+        known = args[2] == "menu-chat"
+        return subprocess.CompletedProcess(args, 0 if known else 1, '{"thread": {"title": "Menu fixes"}}' if known else "", "no longer available")
+    monkeypatch.setattr(t3, "_t3", show)
+    monkeypatch.setattr(t3, "conversation", lambda chat: "")
+    monkeypatch.setattr(cli, "choose", lambda args, role, before: {role: "a:b", f"{role}_effort": "low"})
+    monkeypatch.setattr(github, "default_branch", lambda repo: "main")
+
+    def start(chat):
+        monkeypatch.setattr(sys, "argv", ["factory", "start", "Go", "--repo", mine["repo"], "--chat", chat])
+        cli.main()
+        return capsys.readouterr().out
+
+    other("My own second build", "building", chat="chat")
+    other("In another project", "building", repo="/elsewhere")
+    other("Given up", "closed")
+    assert "Other chats" not in start("chat")
+
+    menu = other("Background first.\n\nThe menu loses its picks. " + "More detail. " * 90 + "The end.", "building")
+    gone = other("Add a demon", "waiting", chat="gone-chat")
+    landed = other("Add a panel", "checking", merged=True)
+    told = [start("chat")]
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    world.move(2)
+    assert "ready to merge: " in world.told[-1]
+    for message in told + world.told:
+        assert f'- {menu} (being built), from the chat "Menu fixes":\n  Background first. The menu loses its picks.' in message
+        assert f"- {gone} (waiting for its chat), from another chat:\n  Add a demon" in message
+        assert "The end." not in message and not any(no in message for no in ("My own", "In another", "Given up"))
+    assert landed not in told[0]  # merged before that build started, so it has it
+    assert all(f"- {landed} (merged)" in message for message in world.told) and len(world.told) == 2
+
+
 def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_diff(world, monkeypatch, capsys):
     found = {"breaks": ["bug A", "rare edge B"], "can_go": ["cut C"], "summary": "Look 1."}
     world.results = [build(world, "app.py", "v1\n"), found, build(world, "app.py", "v2\n"), CLEAN]

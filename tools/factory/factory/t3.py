@@ -185,6 +185,12 @@ def folder(thread):
     return _json(_t3("thread", "show", thread, "--json"))["thread"]["worktreePath"]
 
 
+def title(chat):
+    """What a chat is called, or "" if T3 Code can't say, as with a deleted one."""
+    done = _t3("thread", "show", chat, "--json") if chat else None
+    return json.loads(done.stdout)["thread"]["title"] if done and not done.returncode else ""
+
+
 def settle(thread):
     """Move a finished chat out of the open ones. Its next message brings it back.
 

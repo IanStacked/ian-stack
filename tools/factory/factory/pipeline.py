@@ -347,7 +347,7 @@ def wait_for_chat(task):
                 message = words.stopped_for_chat(task["id"], task["request"], task["question"])
             else:
                 message = words.question_for_chat(task["id"], task["request"], task["question"])
-            t3.tell(task["chat"], message)
+            t3.tell(task["chat"], message + (others(task) if asked["kind"] == "review" else ""))
             store.step(task["id"], "note", "Sent to the chat that asked for the work.", chat=task["chat"])
         else:
             store.step(task["id"], "note", "No chat asked for this work, so it waits here.")
@@ -477,7 +477,7 @@ def follow(task):
         seen.append(looked)  # checks can take a moment to appear, so ready means two looks in a row
     elif ready and key not in seen:
         if (told := f"told {pr['headRefOid']}") not in seen:
-            tell_chat(task, words.ready(task["pr"]))
+            tell_chat(task, words.ready(task["pr"]), others(task))
             seen.append(told)
             store.update(task["id"], seen=json.dumps(seen))
         seen.append(key)
@@ -515,6 +515,20 @@ def after_merge(task):
     store.update(task["id"], state="merged")
 
 
-def tell_chat(task, news):
+def tell_chat(task, news, after=""):
     if task["chat"]:
-        t3.tell(task["chat"], words.news_for_chat(task["id"], task["request"], news))
+        t3.tell(task["chat"], words.news_for_chat(task["id"], task["request"], news) + after)
+
+
+def others(task):
+    """What to say about other chats' builds in this project, open now or merged since this task started, if there are any."""
+    builds = []
+    for other in store.tasks():
+        if other["repo"] != task["repo"] or other["chat"] == task["chat"] or other["state"] == "closed":
+            continue
+        merged = last_step(other, "merged")
+        if merged and merged["at"] < task["created"]:
+            continue
+        stands = {"waiting": "waiting for its chat", "following": "pull request open", "ready": "ready to merge"}
+        builds.append((other, "merged" if merged else stands.get(other["state"], "being built"), t3.title(other["chat"])))
+    return words.others(task["id"], builds) if builds else ""

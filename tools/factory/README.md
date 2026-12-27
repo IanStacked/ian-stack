@@ -17,6 +17,8 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 7. The chat that asked is told when the pull request is ready to merge, once per commit, or when it is closed without merging. The Factory doesn't merge.
 8. After the merge, it waits for the checks and commit statuses on the merge commit, which includes a publish or deploy that GitHub runs there. The chat is told only if one failed or still runs after two hours, so it can be settled once the pull request is merged. If they all pass, or nothing starts within ten minutes, the task ends without a message. `factory show <task>` has the result either way.
 
+When other chats have builds in the same project, the review report ends with a list of them: those open now, and those merged since this one started. Each has its id, its chat's title, the start of its brief and where it stands. `factory start` prints the same list, and the message that a pull request is ready to merge has it too.
+
 If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
 
 A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does a builder's or reviewer's run that fails, for whatever reason: the chat hears right away, with the reason. When git, GitHub or T3 Code gives an error, the Factory tries again quietly, and the chat hears after the third time in a row. Other tasks keep going.
