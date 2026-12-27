@@ -12,7 +12,7 @@ HELP = """
 commands:
   start    saves a brief and what the person wrote, and prints the task id
   fix      sends a directive or answer from the home chat to the builder
-  ship     pushes the reviewed branch and opens or updates the pull request
+  ship     pushes the reviewed branch and opens or updates the pull request; where Landing is on, it lands too
   cancel   ends a task at any point; its branch and pull request stay as they are
   show     prints a task's steps, or every task
   models   prints the models a builder or reviewer can be, and the effort levels of each
@@ -67,6 +67,8 @@ def fix(args):
     if task["state"] in pipeline.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
     text = words(args.words).strip()
+    if text and task["pr"]:
+        github.leave_line(task["pr"])  # what is about to change shouldn't land as it is
     if task["question"]:
         asked = [s["kind"] for s in store.steps(args.task) if s["kind"] in ("question", "review", "stopped")][-1]
         if not text and asked != "stopped":
@@ -101,11 +103,16 @@ def ship(args):
         sys.exit(f"There is no task {args.task}.")
     if task["state"] in pipeline.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
-    if not task["question"] or not task["reviewed_commit"]:
-        sys.exit(f"Task {args.task} isn't waiting to ship.")
-    text = words(args.notes).strip()
-    store.update(args.task, decision="ship", answer=text)
-    print(f"Shipping task {args.task}.")
+    lands = github.lands(task["repo"])
+    if task["question"] and task["reviewed_commit"]:
+        store.update(args.task, decision="hold" if args.hold else "ship", answer=words(args.notes).strip())
+        said = f"Shipping task {args.task}."
+    elif lands and task["state"] in ("following", "ready"):  # the pull request is as it was reviewed, so only its place changes
+        pipeline.set_line(task, task["pr"], "" if args.hold else github.look(task["pr"])["headRefOid"])
+        said = f"The pull request of task {args.task} is open."
+    else:
+        sys.exit(f"Task {args.task} is {task['state']} and isn't waiting to ship.")
+    print(said + (says.shipped(args.task, args.hold) if lands else ""))
 
 
 def cancel(args):
@@ -120,6 +127,8 @@ def cancel(args):
     print(f"The branch {pipeline.branch_of(task)} is kept if it was made." + (f" The pull request stays as it is: {task['pr']}" if task["pr"] else ""))
     if thread := pipeline.unfinished(task):
         print(says.cancelled(thread))
+    if task["pr"]:
+        github.leave_line(task["pr"])  # nobody would hear whether it landed
 
 
 def show(args):
@@ -190,6 +199,7 @@ def main():
     p = commands.add_parser("ship", description="Pushes the reviewed branch and opens or updates the pull request.")
     p.add_argument("task")
     p.add_argument("notes", nargs="?", default="", help="notes for the pull request, including which findings were left alone and why, or - for stdin")
+    p.add_argument("--hold", action="store_true", help="where Landing is on: keep the pull request out of the line, or take it out, until `factory ship` without this")
     p.set_defaults(do=ship)
 
     p = commands.add_parser("cancel", description="Ends a task at any point. Its branch, and its pull request if it has one, stay as they are.")

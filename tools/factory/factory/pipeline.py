@@ -20,7 +20,9 @@ POLL_SECONDS = int(os.environ.get("FACTORY_POLL") or 60)  # between looks at a p
 TEST_TIMEOUT_MINUTES = 30
 AFTER_MERGE_START_MINUTES = 10  # after a merge with nothing started
 AFTER_MERGE_MAX_MINUTES = 120  # after a merge before the task ends anyway
+IN_LINE_MINUTES = 60  # in line for Landing before the chat hears that nothing happened
 OVER = ("merged", "closed")
+SHIPS = ("ship", "hold")  # the decisions that open or update the pull request; one on hold stays out of the line
 
 test_runs = set()
 test_runs_lock = threading.Lock()
@@ -190,6 +192,7 @@ def check(task, result):
         return ask_chat(task, f"The builder finished without changing anything. It said:\n\n{result['text']}")
     if task["pr"] and commit == task["reviewed_commit"]:
         return ask_chat(task, f"The builder made no new commits. It said:\n\n{result['text']}")
+    lands = github.lands(task["repo"])  # before the tests, because an error here starts this over
     tests = run_tests(task, task["tests"] or result["tests"])
     report = review(task, tests, result["text"])
     task = store.get(task["id"])
@@ -197,7 +200,7 @@ def check(task, result):
     diff_stat = github.diff_stat(folder, f"origin/{task['base']}")
     ask_chat(
         task,
-        words.review_for_chat(task["id"], round_num, diff_stat, tests_summary(task), result["text"], report["breaks"], report["can_go"]),
+        words.review_for_chat(task["id"], round_num, diff_stat, tests_summary(task), result["text"], report["breaks"], report["can_go"], lands),
         kind="review",
     )
 
@@ -330,8 +333,8 @@ def wait_for_chat(task):
     asked = steps[at]
     if task["decision"]:
         decision, reply = task["decision"], task["answer"] or ""
-        if decision == "ship":
-            store.step(task["id"], "answer", reply, decision="ship", commit=task["reviewed_commit"])
+        if decision in SHIPS:
+            store.step(task["id"], "answer", reply, decision=decision, commit=task["reviewed_commit"])
             return store.update(task["id"], question="", answer=None, decision="", todo="", sent=0, state="shipping")
         store.step(task["id"], "answer", reply, decision=decision)
         was = asked["data"]["state"]
@@ -373,7 +376,7 @@ def last_step(task, kind):
 
 
 def last_ship(task):
-    return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") == "ship"), None)
+    return next((s for s in reversed(store.steps(task["id"])) if s["kind"] == "answer" and s["data"].get("decision") in SHIPS), None)
 
 
 def base_now(task):
@@ -407,21 +410,36 @@ def deliver(task):
         # First, because a merged or closed pull request may have no branch left to fetch.
         if github.look(task["pr"])["state"] != "OPEN":
             return store.update(task["id"], state="following")  # follow() records the ending
+        github.leave_line(task["pr"])  # or what is pushed now would land without anybody saying so
         github.take_pushed(task["worktree"], branch_of(task))
     task = follow_base(task)
     if github.head(task["worktree"]) != approved:
         return check(task, built["data"])
     store.check_open(task["id"])
     github.push(task["worktree"], branch_of(task))
+    lands = shipped["data"]["decision"] == "ship" and github.lands(task["repo"])
     if task["pr"]:
+        if lands:
+            set_line(task, task["pr"], approved)
         reply = update_comment(task, built, notes)
         github.comment(task["pr"], reply)
         store.step(task["id"], "reply", reply)
         return store.update(task["id"], state="following")
     title = built["data"]["title"] or task["request"].strip().splitlines()[0][:70]
     url = github.open_pull_request(task["worktree"], branch_of(task), task["base"], title, describe(task, built, notes))
+    if lands:
+        set_line(task, url, approved)
     store.step(task["id"], "pull request", url)
     store.update(task["id"], pr=url, state="following")
+
+
+def set_line(task, url, commit=""):
+    """Put the pull request in line for Landing at this commit, or without one take it out."""
+    if commit:
+        github.join_line(url)
+    else:
+        github.leave_line(url)
+    store.step(task["id"], "line", "In line for Landing." if commit else "Out of the line for Landing.", commit=commit)
 
 
 def findings_since(steps):
@@ -465,6 +483,8 @@ def follow(task):
             lost = words.merged_too_late(task["pr"], task["base"], base)
             tell_chat(task, lost)
             left = f" {lost}{left}"
+        elif pr["in_line"]:
+            tell_chat(task, words.landed(task["pr"]))
         store.step(task["id"], state, f"The pull request was {state}.{left}")
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
@@ -493,7 +513,8 @@ def follow(task):
     if pr["failed"] and not pr["running"] and (key := f"checks {pr['headRefOid']}") not in seen:
         logs = [words.failed_check(c["name"], c["result"], github.failed_log(task["pr"], c)) for c in pr["failed"]]
         add(key, "failed check", "\n\n".join(logs))
-    if pr["mergeable"] == "CONFLICTING" and (key := f"conflict {pr['headRefOid']} {pr['baseRefOid']}") not in seen:
+    # Of one that is in line, Landing says on the pull request what it conflicts with.
+    if pr["mergeable"] == "CONFLICTING" and not pr["in_line"] and (key := f"conflict {pr['headRefOid']} {pr['baseRefOid']}") not in seen:
         add(key, "conflict", words.conflict(f"origin/{task['base']}"))
 
     if news:
@@ -502,13 +523,18 @@ def follow(task):
         store.update(task["id"], seen=json.dumps(seen), state="following")
         return wait_to_look()
 
-    ready = pr["mergeable"] == "MERGEABLE" and not pr["running"] and not pr["failed"]
+    line = last_step(task, "line")
+    if pr["in_line"] and line and time.time() - line["at"] > IN_LINE_MINUTES * 60 and (key := f"line {line['id']}") not in seen:
+        tell_chat(task, words.still_in_line(task["pr"], IN_LINE_MINUTES))
+        seen.append(key)
+    handed_over = line and line["data"]["commit"] == pr["headRefOid"]  # also when Landing sent it back
+    ready = pr["mergeable"] == "MERGEABLE" and not pr["running"] and not pr["failed"] and not handed_over
     looked, key = f"looked {pr['headRefOid']}", f"ready {pr['headRefOid']}"
     if ready and looked not in seen:
         seen.append(looked)  # checks can take a moment to appear, so ready means two looks in a row
     elif ready and key not in seen:
         if (told := f"told {pr['headRefOid']}") not in seen:
-            tell_chat(task, words.ready(task["pr"]), others(task))
+            tell_chat(task, words.ready(task["id"], task["pr"], github.lands(task["repo"])), others(task))
             seen.append(told)
             store.update(task["id"], seen=json.dumps(seen))
         seen.append(key)

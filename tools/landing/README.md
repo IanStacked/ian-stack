@@ -1,0 +1,61 @@
+# Landing
+
+Takes finished pull requests to main. Its one job is moving main to a combination that passed the project's own `./check`. It doesn't judge whether a change is good or wanted. Whoever puts it in line has decided that.
+
+Two changes can each pass alone and break together, and then main is broken although every pull request was green. Landing checks what main is about to become, before it becomes that.
+
+## How it works
+
+A pull request is in line when it has the label `ready to land`. For each project where Landing is on, one after the other and with one check at a time on the whole computer:
+
+1. **Put together.** In its own copy of the project, it puts every pull request in line on top of the newest main, oldest first.
+2. **Check.** It runs `./check` on that combination, from a clean copy. If that fails, it runs once more, and a second run that passes counts.
+3. **Passed:** main moves to exactly the commit that was checked, and GitHub shows each pull request as merged.
+4. **Failed:** it tries them one at a time, each on top of what has landed. The ones that pass land. One that fails is sent back.
+
+If main moved during a check, or one of the pull requests was changed, closed or taken out of the line, the result isn't used and it starts over.
+
+**Sent back** means a comment on the pull request, and then the label comes off. The comment says what broke, with the end of the log, and whether the cause is in the change itself, on main, or only in the two together. For that last one it lists what came into main since the branch started. Merging main into the branch gives what was checked. Once it is fixed, it goes back in line.
+
+- **A clash with main** is sent back with the files and what changed them. One that clashes with another in line waits until that one has landed, and then hears it.
+- **One built on another's branch** goes in together with that one or after it, never before. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
+- **A check that hangs** is stopped after 15 minutes and not run again. On Linux everything it started ends with it. On a Mac, what moved itself to another process group doesn't.
+- **A step that goes wrong three times in a row,** such as a push that GitHub refuses, sends back everything in line with the error, so a jam reaches somebody. If GitHub can't be reached at all it keeps trying, and `landing show` says so.
+- **A pull request from a fork** is sent back, because its owner could still change it after your yes.
+
+Landing doesn't wait for the checks that GitHub runs. Those run again on main after the push, on the last commit of it. So when several land together, only the newest one has them on its own merge commit.
+
+## With the Factory
+
+The label is all that the two share. In a project that has it, `factory ship` puts it on, and the Factory tells the chat when the change has landed, passes on the comment when it was sent back, and speaks up when nothing happened for an hour. `factory ship --hold` leaves it off, for a change the person has to see first.
+
+## Run it
+
+It needs Linux or macOS, Python 3.11, git and the GitHub command line signed in. The project needs a `./check` that runs all its tests from a fresh clone, and a main branch that you may push to.
+
+```
+uv tool install .
+landing run
+```
+
+`landing run` works until it is stopped, and stopping it also stops the check. The line is on GitHub, so it can be killed at any point and starts over from there.
+
+```
+landing on            in a project's folder: makes the label and Landing's own copy of the project
+landing off           takes both away, and with the label everything that was in line
+landing add <pull request>
+landing drop <pull request>
+landing show          who is in line in each project, and what happened lately
+```
+
+Its copies and the log are in `~/.local/share/landing`, or the folder in `LANDING_HOME`.
+
+If a check takes its own lock on the computer, that keeps working, because Landing takes none that a check could wait for.
+
+## Test
+
+```
+uv run --no-project --with pytest python -m pytest -q tests
+```
+
+They use the real git and a real `./check`, with a stand-in for GitHub that does what the real one was seen to do on a scratch repo.

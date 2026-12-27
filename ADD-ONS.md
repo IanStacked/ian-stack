@@ -9,6 +9,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `working-together` | How Ian recommends working with agents, and patterns they fall into. The Factory's agents read it too |
 | `repo-layer` | Gives chats three questions a project should be able to answer: is it healthy, does it really work, and what makes a mistake harder to repeat |
 | `factory` | Installs the Factory, keeps it running, and tells chats about it |
+| `landing` | Takes finished pull requests to main once they pass the project's `./check` together. Nothing changes until you turn it on for a project, with `landing on` in its folder. Off in the starter. Before you take it off your list, run `landing off` in each project, or the Factory keeps putting pull requests in a line that nobody works on |
 | `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code |
 | `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as `chat-title`. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
@@ -59,7 +60,7 @@ my-config/
       page.md
 ```
 
-An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. The four tools are in this repo, and any other that an add-on names is fetched from Ian's GitHub account.
+An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. The five tools are in this repo, and any other that an add-on names is fetched from Ian's GitHub account.
 
 Give it a short `README.md` that says it is built on [Ian Stack](https://github.com/IanStacked/ian-stack) and holds only what is yours, so whoever finds it knows where the rest comes from.
 
@@ -79,7 +80,7 @@ If one of the repos has changes that aren't committed, commits that its remote d
 
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
 
-**If you set this up before December 27, 2026,** the four tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
+**If you set this up before December 27, 2026,** four of the tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
 
 After a plain `./install`, a running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
 
@@ -203,7 +204,7 @@ The base is [`connect/`](connect): the three setups in T3 Code, Claude's setting
 
 It runs the tests here and those of each tool, and [ruff](https://docs.astral.sh/ruff/), which finds likely mistakes in the Python code. The last line says what failed. `./check tools/factory` runs only that part, and `./check ruff` only ruff.
 
-GitHub runs the same parts on every pull request, and again on main after each merge, with Backups and the Factory on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
+GitHub runs the same parts on every pull request, and again on main after each merge, with Backups, the Factory and Landing on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
 
 ## Restore a computer
 

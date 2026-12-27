@@ -41,6 +41,7 @@ KEPT = {  # what the tools saved and the person set, which --remove leaves
     "~/.config/backups": "what is backed up, and where to",
     "~/.config/shared-memory": "which chats aren't saved",
     "~/.local/share/factory": "the Factory's record and settings",
+    "~/.local/share/landing": "Landing's copies of the projects it is on for, and its log",
     "~/.config/intake": "Intake's settings, and checks of your own",
     "~/.local/share/intake": "Intake's record",
     str(GEMINI): "Gemini under IS, with its sign-in",
