@@ -142,7 +142,7 @@ def test_a_chat_hears_what_other_chats_are_building_in_its_project(world, monkey
         known = args[2] == "menu-chat"
         return subprocess.CompletedProcess(args, 0 if known else 1, '{"thread": {"title": "Menu fixes"}}' if known else "", "no longer available")
     monkeypatch.setattr(t3, "_t3", show)
-    monkeypatch.setattr(t3, "conversation", lambda chat: "")
+    monkeypatch.setattr(t3, "said", lambda chat: "")
     monkeypatch.setattr(cli, "choose", lambda args, role, before: {role: "a:b", f"{role}_effort": "low"})
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
 
@@ -478,6 +478,7 @@ def test_agents_get_all_the_person_wrote_and_where_the_rest_is(world, monkeypatc
         return subprocess.CompletedProcess(args, 0, json.dumps({"messages": messages[-last:]}), "")
 
     monkeypatch.setattr(t3, "_t3", show)
+    monkeypatch.setattr(t3, "title", lambda chat: "")  # it lists the other build here
     monkeypatch.setattr(t3, "models", lambda: {"a:b": {"levels": [], "built_in": ""}})
     monkeypatch.setattr(sys, "argv", ["factory", "start", "Add it", "--repo", store.get(world.task)["repo"], "--base", "main",
                                       "--chat", "chat-1", "--builder", "a:b", "--reviewer", "a:b"])
