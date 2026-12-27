@@ -112,6 +112,23 @@ def open_pull_request(folder, branch, base, title, body):
     return made.splitlines()[-1]
 
 
+def merged_into(repo, branch):
+    """The branch that this one's pull request was merged into, or "" if it hasn't been merged."""
+    merged = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "baseRefName", cwd=repo))
+    return merged[0]["baseRefName"] if merged else ""
+
+
+def missing(repo, commit, branch):
+    """Whether the branch on GitHub lacks this commit."""
+    git(repo, "fetch", "origin", branch, commit)
+    return bool(git(repo, "rev-list", "-1", commit, "--not", f"origin/{branch}"))
+
+
+def aim(url, base):
+    owner, repo, _, number = url.split("/")[3:7]
+    run("gh", "api", "-X", "PATCH", f"repos/{owner}/{repo}/pulls/{number}", "-f", f"base={base}")
+
+
 def comment(url, text):
     run("gh", "pr", "comment", url, "--body-file", "-", text=f"{text}\n\n{MARK}")
 

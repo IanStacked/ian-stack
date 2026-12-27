@@ -223,6 +223,10 @@ def closed(url):
     return f"The pull request was closed without merging: {url}"
 
 
+def merged_too_late(url, base, into):
+    return f"The pull request was merged into {base}, but that branch had already been merged into {into}, so this work has not reached {into}: {url}"
+
+
 def unpushed(branch, commit, repo):
     return f"\n\nThe builder's newest work is not part of it. That is on the branch {branch} in {repo}, up to commit {commit[:10]}, and was not pushed."
 
