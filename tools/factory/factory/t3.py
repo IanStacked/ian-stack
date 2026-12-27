@@ -9,7 +9,7 @@ from pathlib import Path
 
 CHAT_VARIABLE = "T3CODE_THREAD_ID"  # T3 sets this in every chat, on every provider
 COPIES = f"factory-{'[0-9a-f]' * 6}-*"  # the folders T3 makes for the branches factory/<task> and factory/<task>-review
-CONVERSATION_LIMIT = 60_000  # characters kept from the tail of the home chat
+SAID_LIMIT = 60_000  # bytes kept of what the person wrote in the home chat, the newest
 
 
 class RunFailed(RuntimeError):
@@ -39,39 +39,13 @@ def this_chat():
     return os.environ.get(CHAT_VARIABLE, "")
 
 
-def conversation(chat):
-    """Recent messages from a chat, plain text, oldest first."""
-    messages = _json(_t3("thread", "show", chat, "--messages", "200", "--json"))["messages"]
-    parts = []
-    for m in messages:
-        text = (m.get("text") or "").strip()
-        if not text:
-            continue
-        if m.get("role") == "assistant":
-            who = "Chat"
-        elif m.get("senderThreadId") or (m.get("createdBy") and m.get("createdBy") != "user"):
-            who = "System"
-        else:
-            who = "Person"
-        parts.append((f"{who}: ", text))
-    marker = "[earlier messages omitted]"
-    budget = CONVERSATION_LIMIT - len(marker.encode()) - 2
-    kept, size, cut = [], 0, False
-    for prefix, body in reversed(parts):
-        full = (prefix + body).encode()
-        extra = len(full) + (2 if kept else 0)
-        if size + extra > budget:
-            if not kept:
-                head = prefix.encode()
-                tail = body.encode()[-(budget - len(head)):].decode("utf-8", errors="ignore")
-                kept.append(prefix + tail)
-            cut = True
-            break
-        kept.append(prefix + body)
-        size += extra
-    if cut:
-        kept.append(marker)
-    return "\n\n".join(reversed(kept))
+def said(chat):
+    """What the person wrote in a chat, oldest first, without the agent's replies and what programs or other agents sent."""
+    messages = _json(_t3("thread", "show", chat, "--messages", "10000", "--json"))["messages"]
+    text = "\n\n".join(f"Person: {m['text'].strip()}" for m in messages if m["createdBy"] == "user" and m["text"].strip())
+    if len(text.encode()) <= SAID_LIMIT:
+        return text
+    return "[earlier messages omitted]\n\n" + text.encode()[-SAID_LIMIT:].decode(errors="ignore")
 
 
 def models():

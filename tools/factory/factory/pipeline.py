@@ -122,7 +122,7 @@ def review_title(task):
 
 def start(task):
     github.git(task["repo"], "fetch", "origin", task["base"])
-    todo = words.build(task["request"], task["conversation"], branch_of(task), f"origin/{task['base']}")
+    todo = words.build(task["request"], task["conversation"], task["chat"], branch_of(task), f"origin/{task['base']}")
     store.update(task["id"], state="building", todo=f"{todo}\n\n{task['todo']}".strip())
 
 
@@ -288,9 +288,9 @@ def review(task, tests, builder_text):
             directives = [s["text"] for s in store.steps(task["id"]) if s["kind"] == "answer" and s["text"]]  # empty is only "try again"
             message = words.recheck(directives[-1] if directives else "", task["reviewed_commit"], tests, builder_text)
         else:  # first review was interrupted after T3 created its thread and branch
-            message = words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests, builder_text)
+            message = words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text)
     else:
-        message = store.pages() + words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests, builder_text)
+        message = store.pages() + words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text)
         branch = f"{branch_of(task)}-review"
         # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
         new = {

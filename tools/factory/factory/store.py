@@ -17,7 +17,7 @@ create table if not exists tasks (
   state text not null,      -- queued, building, waiting, shipping, following, ready, checking, merged, closed
   repo text not null,       -- the checkout the request was made in
   request text not null,    -- the brief from the chat
-  conversation text not null default '', -- snapshot of the home chat at `factory start`
+  conversation text not null default '', -- what the person wrote in the home chat, saved at `factory start`
   chat text not null,       -- the chat that asked; reviews, questions and news go there
   builder text not null,    -- provider:model
   reviewer text not null,

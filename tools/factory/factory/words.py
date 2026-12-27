@@ -24,22 +24,27 @@ REVIEWER_RESULT = {
 }
 
 
-def _context(brief, conversation):
-    if conversation:
-        return (
-            "Below is the conversation where this work was agreed, followed by a brief written by the agent in that chat. "
-            "Where they differ, the person's messages count. The brief is that chat's reading and can ask for more than "
-            "the person wants - if a smaller change gives them what they asked for, building the smaller one and saying "
-            "why, or returning `question`, is a good result.\n\n"
-            f"<conversation>\n{conversation}\n</conversation>\n\n<brief>\n{brief}\n</brief>"
-        )
-    return f"The brief for this work:\n\n<brief>\n{brief}\n</brief>"
+def _context(brief, said, chat):
+    brief = f"<brief>\n{brief}\n</brief>"
+    if not chat:
+        return f"The brief for this work:\n\n{brief}"
+    return f"""This work was agreed in a chat. Below is what the person wrote there up to then, followed by a brief written by the agent in that chat. Where they differ, the person's messages count, because the agent may have misunderstood them.
+
+The agent's replies are not here, nor is anything a program or another agent sent. A message such as "yeah, go ahead" may only make sense next to what it answered. `t3 thread show {chat} --messages 10000` prints the whole chat, which can be long.
+
+<person>
+{said or "[no messages]"}
+</person>
+
+{brief}"""
 
 
-def build(brief, conversation, branch, base):
+def build(brief, said, chat, branch, base):
     return f"""The Factory builds changes in a separate copy of the project, while the chat that asked stays in charge of scope and opens the pull request.
 
-{_context(brief, conversation)}
+{_context(brief, said, chat)}
+
+The brief can ask for more than the person wants - if a smaller change gives them what they asked for, building the smaller one and saying why, or returning `question`, is a good result.
 
 This folder is your own copy of the project, on the branch {branch}, started from {base}. When you finish, the Factory runs the project's own tests here, has a fresh reviewer look at the committed change, and sends the result to the chat that asked. Any follow-up comes from that chat.
 
@@ -59,25 +64,19 @@ def _claim(builder_text):
     )
 
 
-def review(brief, conversation, base, tests, builder_text):
-    if conversation:
-        context = (
-            "Below is the conversation where the work was agreed, the chat's brief, and the project's test results on "
-            "this commit. Where the conversation and brief differ, the person's messages count.\n\n"
-            f"<conversation>\n{conversation}\n</conversation>\n\n<brief>\n{brief}\n</brief>"
-        )
-    else:
-        context = f"Below is the brief for this work and the project's test results on this commit.\n\n<brief>\n{brief}\n</brief>"
+def review(brief, said, chat, base, tests, builder_text):
     return f"""Another agent built this change, and you are the fresh reviewer looking at it (`git diff {base}...HEAD`). The chat that talked with the person reads your report and decides what is acted on.
 
-{context}
+{_context(brief, said, chat)}
+
+The project's test results on this commit:
 
 <tests>
 {tests}
 </tests>
 
 {_claim(builder_text)}Your result has three parts:
-- breaks: concrete failures in normal use, data loss or secret leaks reachable by someone outside this computer, new or changed behavior that the project's real test should exercise and doesn't, or missed parts of what the person agreed to. For each, give where it is, the case you ran or traced, and whether you ran it. Someone who already has access to the person's own computer is not an attacker, and limits the person already accepted in the conversation are settled. Empty if none.
+- breaks: concrete failures in normal use, data loss or secret leaks reachable by someone outside this computer, new or changed behavior that the project's real test should exercise and doesn't, or missed parts of what the person agreed to. For each, give where it is, the case you ran or traced, and whether you ran it. Someone who already has access to the person's own computer is not an attacker, and limits the person already accepted in the chat are settled. Empty if none.
 - can_go: code, checks, abstractions, or tests in this diff that could be removed or simplified while keeping what the person asked for, with the simpler version. Flag any new test that would still pass if the behavior it claims to pin broke, pins internal mocks instead of outside behavior, or repeats what existing checks already catch. Empty if none.
 - summary: what you checked and what you found. It is shown on the pull request.
 
@@ -155,7 +154,7 @@ def no_result(message):
 
 BUILDER_NO_TOOL = "Nobody sees questions asked with this tool. A result with the status `question` reaches the chat that asked for the work."
 
-REVIEWER_NO_TOOL = "Nobody sees questions asked with this tool. What can't be settled from the conversation and the change can go in the result."
+REVIEWER_NO_TOOL = "Nobody sees questions asked with this tool. What can't be settled from the chat and the change can go in the result."
 
 
 def question_for_chat(task_id, request, question):

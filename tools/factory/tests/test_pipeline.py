@@ -68,7 +68,7 @@ def world(tmp_path, monkeypatch):
 
     w = World()
     w.task = store.add(
-        repo=str(repo), request="Add it", conversation="Person: Keep it small.\n\nChat: Will do.",
+        repo=str(repo), request="Add it", conversation="Person: Keep it small.",
         chat="chat", builder="a:b", reviewer="c:d", builder_effort="low", reviewer_effort="high", base="main", tests="",
     )  # fmt: skip
 
@@ -115,13 +115,11 @@ def build(world, name="one.py", content=None):
     return result
 
 
-def test_review_goes_to_home_chat_with_conversation_and_diff_size(world):
+def test_review_goes_to_home_chat_with_diff_size(world):
     found = {"breaks": ["crashes on empty"], "can_go": ["drop helper"], "summary": "Checked it."}
     world.results = [build(world, "app.py", "a\nb\n"), found]
     task = world.move(3)
     assert task["state"] == "waiting"
-    assert "Person: Keep it small." in world.sent[0]
-    assert "Person: Keep it small." in world.sent[1]
     assert "Diff size: +2/-0 code (1 file)" in world.told[0]
     assert "- crashes on empty" in world.told[0]
     assert "- drop helper" in world.told[0]
@@ -422,19 +420,34 @@ def test_words_with_fix_after_the_merge_do_not_start_the_builder(world):
     assert world.move()["state"] == "merged" and len(world.sent) == 2
 
 
-def test_conversation_reads_clean_prose_and_truncates_old_messages(monkeypatch):
-    payload = {"messages": [
-        {"role": "user", "createdBy": "user", "senderThreadId": None, "text": "a" * 30},
-        {"role": "assistant", "createdBy": "assistant", "senderThreadId": None, "text": "b" * 30},
-        {"role": "user", "createdBy": "user", "senderThreadId": "other", "text": "from system"},
-        {"role": "user", "createdBy": "user", "senderThreadId": None, "text": "keep it tiny"},
-    ]}
-    monkeypatch.setattr(t3, "CONVERSATION_LIMIT", 80)
-    monkeypatch.setattr(t3, "_t3", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(payload), ""))
-    out = t3.conversation("chat-1")
-    assert out.startswith("[earlier messages omitted]")
-    assert "System: from system" in out and "Person: keep it tiny" in out
-    assert "a" * 30 not in out
+def test_agents_get_all_the_person_wrote_and_where_the_rest_is(world, monkeypatch, capsys):
+    messages = [
+        {"role": "user", "createdBy": "user", "text": "Keep it tiny."},
+        *[{"role": "assistant", "createdBy": "agent", "text": "Reply. " * 1000}] * 300,
+        {"role": "user", "createdBy": "agent", "text": "From the Factory, task abc."},
+        {"role": "user", "createdBy": "user", "text": "Yeah, go ahead."},
+    ]
+
+    def show(*args, **more):
+        last = int(args[args.index("--messages") + 1])
+        return subprocess.CompletedProcess(args, 0, json.dumps({"messages": messages[-last:]}), "")
+
+    monkeypatch.setattr(t3, "_t3", show)
+    monkeypatch.setattr(t3, "models", lambda: {"a:b": {"levels": [], "built_in": ""}})
+    monkeypatch.setattr(sys, "argv", ["factory", "start", "Add it", "--repo", store.get(world.task)["repo"], "--base", "main",
+                                      "--chat", "chat-1", "--builder", "a:b", "--reviewer", "a:b"])
+    cli.main()
+    world.task = capsys.readouterr().out.split()[1].strip(".")
+    world.results = [build(world), CLEAN]
+    world.move(3)
+    for message in world.sent:
+        assert "<person>\nPerson: Keep it tiny.\n\nPerson: Yeah, go ahead.\n</person>" in message
+        assert "`t3 thread show chat-1 --messages" in message
+
+    messages[0]["text"] = "中" * t3.SAID_LIMIT
+    said = t3.said("chat-1")
+    assert said.startswith("[earlier messages omitted]") and said.endswith("中\n\nPerson: Yeah, go ahead.")
+    assert len(said.encode()) < t3.SAID_LIMIT + 100
 
 
 def test_diff_stat_separates_code_tests_and_docs(world):
@@ -493,14 +506,6 @@ def test_pr_update_comment_includes_new_reviewer_findings_and_retry_keeps_ship_n
     assert task["state"] == "following"
     assert "Left edge X alone." in world.replies[0]
     assert "- edge X" in world.replies[0]
-
-
-def test_conversation_respects_utf8_byte_limit_even_for_one_long_message(monkeypatch):
-    payload = {"messages": [{"role": "user", "createdBy": "user", "senderThreadId": None, "text": "中" * 100}]}
-    monkeypatch.setattr(t3, "CONVERSATION_LIMIT", 80)
-    monkeypatch.setattr(t3, "_t3", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(payload), ""))
-    out = t3.conversation("chat-1")
-    assert len(out.encode("utf-8")) <= 80 and out.startswith("[earlier messages omitted]\n\nPerson: ")
 
 
 def test_empty_todo_without_pr_does_not_call_github_look(world):
