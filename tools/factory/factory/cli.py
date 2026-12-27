@@ -3,10 +3,11 @@
 import argparse
 import signal
 import sys
+import time
 from datetime import datetime
 from importlib.resources import files
 
-from . import github, guard, pipeline, store, t3, words as says
+from . import github, guard, pipeline, states, store, t3, words as says
 
 HELP = """
 commands:
@@ -14,7 +15,7 @@ commands:
   fix      sends a directive or answer from the home chat to the builder
   ship     pushes the reviewed branch and opens or updates the pull request; where Landing is on, it lands too
   cancel   ends a task at any point; its branch and pull request stay as they are
-  show     prints a task's steps, or every task
+  show     prints a task's steps, or for every task where it is, who has it now and for how long
   models   prints the models a builder or reviewer can be, and the effort levels of each
   run      works on the saved tasks until it is stopped
 """
@@ -64,7 +65,7 @@ def fix(args):
     task = store.get(args.task)
     if not task:
         sys.exit(f"There is no task {args.task}.")
-    if task["state"] in pipeline.OVER:
+    if task["state"] in states.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
     text = words(args.words).strip()
     if task["question"]:
@@ -74,7 +75,7 @@ def fix(args):
         switch(args, task)
         store.update(args.task, decision="fix", answer=text)
         print(f"Saved. Task {args.task} carries on.")
-    elif task["state"] in ("following", "ready"):
+    elif task["state"] in states.OPEN:
         if not text:
             sys.exit("Give the builder a directive in words.")
         switch(args, task)
@@ -99,14 +100,14 @@ def ship(args):
     task = store.get(args.task)
     if not task:
         sys.exit(f"There is no task {args.task}.")
-    if task["state"] in pipeline.OVER:
+    if task["state"] in states.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
     try:
         lands = github.lands(task["repo"])
     except RuntimeError:  # what the chat says is saved all the same
         lands = None
     waits = task["question"] and task["reviewed_commit"]
-    if not waits and (lands is False or task["state"] not in ("shipping", "following", "ready")):
+    if not waits and (lands is False or task["state"] not in ("shipping", *states.OPEN)):
         sys.exit(f"Task {args.task} isn't waiting to ship.")
     if lands is not False:
         store.step(args.task, "line", "On hold." if args.hold else "Can land.", hold=args.hold)
@@ -122,7 +123,7 @@ def cancel(args):
     task = store.get(args.task)
     if not task:
         sys.exit(f"There is no task {args.task}.")
-    if task["state"] in pipeline.OVER:
+    if task["state"] in states.OVER:
         sys.exit(f"Task {args.task} is already {task['state']}.")
     store.update(args.task, state="closed", question="", answer=None, decision="")
     store.step(args.task, "cancelled", "Cancelled with `factory cancel`.")
@@ -134,15 +135,23 @@ def cancel(args):
         github.leave_line(task["pr"])  # nobody would hear whether it landed
 
 
+def how_long(task):
+    minutes = int(time.time() - (task["since"] or store.steps(task["id"])[-1]["at"])) // 60
+    return f"{minutes // 1440}d {minutes // 60 % 24}h" if minutes >= 1440 else f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"
+
+
 def show(args):
     if not args.task:
-        for t in store.tasks():
-            print(f"{t['id']}  {t['state']:<10} {t['pr'] or '-'}  {t['request'].strip().splitlines()[0][:80]}")
+        for t in sorted(store.tasks(), key=lambda t: t["state"] in states.OVER):  # what isn't over comes first
+            has = ("", "") if t["state"] in states.OVER else (states.STATES[t["state"]].who, how_long(t))
+            print(f"{t['id']}  {t['state']:<10} {has[0]:<13} {has[1]:<8} {t['pr'] or '-'}  {t['request'].strip().splitlines()[0][:80]}")
         return
     task = store.get(args.task)
     if not task:
         sys.exit(f"There is no task {args.task}.")
-    print(f"Task {task['id']}: {task['state']}. {task['pr']}\n{who(task)}\n{task['repo']}")
+    state = states.STATES[task["state"]]
+    has = "" if task["state"] in states.OVER else f", with {state.who} for {how_long(task)}"
+    print(f"Task {task['id']}: {task['state']}{has}. {state.about}\n{task['pr']}\n{who(task)}\n{task['repo']}")
     for s in store.steps(args.task):
         decision = f": {s['data']['decision']}" if s["data"].get("decision") else ""
         print(f"\n[{datetime.fromtimestamp(s['at']):%m-%d %H:%M:%S}] {s['kind']}{decision}\n{s['text']}")
@@ -209,7 +218,7 @@ def main():
     p.add_argument("task")
     p.set_defaults(do=cancel)
 
-    p = commands.add_parser("show", description="Prints every step of a task, or a line for each task.")
+    p = commands.add_parser("show", description="Prints every step of a task, or a line for each task: where it is, who has it now and for how long.")
     p.add_argument("task", nargs="?")
     p.set_defaults(do=show)
 

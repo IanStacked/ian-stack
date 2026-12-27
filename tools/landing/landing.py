@@ -144,13 +144,7 @@ def combine(copy, prs):
     main = git(copy, "rev-parse", "origin/HEAD")
     put(copy, main)
     group, left = [], [pr for pr in prs if not github_says(copy, pr)]
-    waits = {}
-
-    def can_go(pr):
-        waits[pr["number"]] = built_on(copy, pr, others)
-        return not waits[pr["number"]]
-
-    while pr := next(filter(can_go, left), None):
+    while pr := next((pr for pr in left if not built_on(copy, pr, others)), None):
         left.remove(pr)
         title = f"Merge pull request #{pr['number']} from {name(copy).split('/')[0]}/{pr['headRefName']}"
         try:
@@ -165,7 +159,7 @@ def combine(copy, prs):
                 listed, news = "\n".join(f"- {file}" for file in files), came_in(copy, pr, main, files)
                 send_back(copy, pr, f"It conflicts with main in:\n\n{listed}\n\nWhat changed those on main since this branch last had it:\n\n{news}")
     if left:
-        say(copy, "waiting: " + ", ".join(f"#{pr['number']} for {waits[pr['number']]}" for pr in left))
+        say(copy, "waiting: " + ", ".join(f"#{pr['number']} for {built_on(copy, pr, others)}" for pr in left))
     return main, group
 
 

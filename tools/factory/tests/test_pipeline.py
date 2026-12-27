@@ -7,10 +7,11 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from factory import cli, github, pipeline, store, t3, words
+from factory import cli, github, pipeline, states, store, t3, words
 
 BUILT = {"status": "done", "text": "Added it.", "title": "Add it", "tests": "true"}
 CLEAN = {"breaks": [], "can_go": [], "summary": "Fine."}
@@ -51,8 +52,11 @@ def world(tmp_path, monkeypatch):
             sh(copy, f"git add -A && git commit -q -m {name}")
 
         def move(self, times=1):
+            """This many moves. The tests and the review that follow a build are part of its move."""
             for _ in range(times):
                 pipeline.move(store.get(self.task))
+                while store.get(self.task)["state"] in ("testing", "reviewing"):
+                    pipeline.move(store.get(self.task))
             return store.get(self.task)
 
         def decide(self, decision, text=""):
@@ -141,8 +145,7 @@ def test_a_chat_hears_what_other_chats_are_building_in_its_project(world, monkey
 
     def other(request, state, chat="menu-chat", merged=False, **fields):
         same = {name: mine[name] for name in ("repo", "builder", "reviewer", "base", "tests")}
-        task = store.add(**same | {"request": request, "chat": chat} | fields)
-        store.update(task, state=state)
+        task = store.add(**same | {"request": request, "chat": chat, "state": state} | fields)
         if merged:
             store.step(task, "merged", "The pull request was merged.")
         return task
@@ -487,6 +490,88 @@ def test_without_landing_ship_does_what_it_did(world, monkeypatch, capsys):
     assert "line" not in world.kinds()
 
 
+def test_show_says_where_a_change_is_who_has_it_and_for_how_long(world, monkeypatch, capsys):
+    def now(hours=0):
+        with monkeypatch.context() as patch:
+            capsys.readouterr()
+            later = time.time() + hours * 3600
+            patch.setattr(time, "time", lambda: later)
+            patch.setattr(sys, "argv", ["factory", "show"])
+            cli.main()
+        line, = capsys.readouterr().out.splitlines()
+        return " ".join(line.split()[1:]).replace(PR, "-").partition(" -")[0]
+
+    def seen(result):
+        return lambda: (at_work.append(now()), result() if callable(result) else result)[1]
+    at_work, world.lands = [], True
+    assert now() == "queued the Factory 0m"
+    world.results = [seen(build(world)), seen(CLEAN)]
+    world.move(3)
+    assert at_work == ["building the builder 0m", "reviewing the reviewer 0m"]
+    assert now(26.5) == "waiting its chat 1d 2h"
+    ship(world, monkeypatch)
+    world.move(4)
+    assert now(1.5) == "in line Landing 1h 30m"
+    world.pr["failed"] = [{"name": "test", "result": "failure", "link": "https://ci/test"}]
+    world.move()
+    assert now() == "blocked its chat 0m"  # Landing doesn't take it like this
+    world.pr |= {"failed": [], "in_line": False}
+    world.move()
+    assert now() == "sent back its chat 0m"
+    ship(world, monkeypatch, "--hold")
+    world.move(4)
+    assert now() == "on hold the person 0m"
+    world.pr["state"] = "MERGED"
+    world.move()
+    assert now() == "checking the Factory 0m"
+    world.move()
+    assert now() == "merged"
+
+
+def test_the_time_goes_on_while_nothing_changes_and_github_works_out_conflicts_again(world):
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    since = world.move(2)["since"]
+    world.pr["mergeable"] = "UNKNOWN"
+    assert (world.move()["state"], world.move()["since"]) == ("ready", since)
+    world.pr["mergeable"] = "CONFLICTING"
+    since, before = world.move()["since"], since
+    assert since > before
+    world.pr["mergeable"] = "UNKNOWN"
+    assert (world.move()["state"], world.move()["since"]) == ("blocked", since)
+
+
+def test_a_move_that_is_not_in_the_map_is_refused_and_saves_nothing(world):
+    with pytest.raises(RuntimeError, match="can't go from there to merged"):
+        store.update(world.task, state="merged", pr=PR)
+    task = store.get(world.task)
+    assert (task["state"], task["pr"]) == ("queued", "")
+
+
+def test_a_fix_during_a_look_at_the_pull_request_goes_to_the_builder(world, monkeypatch):
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+
+    def comments(url):
+        monkeypatch.setattr(github, "comments", lambda url: [])
+        factory(monkeypatch, "fix", world.task, "Make it blue.")
+        return []
+    monkeypatch.setattr(github, "comments", comments)
+    world.results = [build(world, "two.py"), CLEAN]
+    chat_does(world, monkeypatch)
+    pipeline.run(world.task)
+    assert "Make it blue." in world.sent and "error" not in world.kinds()
+
+
+def test_the_readme_has_the_same_map_as_the_code():
+    def listed(names):
+        return ", ".join(f"`{name}`" for name in names)
+    rows = [f"| `{name}` | {state.who} | {state.about} | {listed(state.next)} |" for name, state in states.STATES.items()]
+    readme = (Path(__file__).parent.parent / "README.md").read_text()
+    assert "\n|---|---|---|---|\n" + "\n".join(rows) + "\n\n" in readme
+    assert f"as GitHub shows it: {listed(states.OPEN)}." in readme and f"when it needs the chat or is cancelled: {listed(states.ALWAYS)}." in readme
+
+
 def test_a_strangers_comment_does_not_reach_the_chat(world):
     world.results = [build(world), CLEAN]
     world.ship_first()
@@ -518,6 +603,7 @@ def test_commits_somebody_pushed_meanwhile_are_reviewed_before_shipping(world, t
     sh(tmp_path / "other", "git add -A && git commit -q -m other && git push -q origin HEAD")
 
     world.results = [CLEAN]
+    store.update(world.task, state="waiting")
     store.update(world.task, state="shipping")
     task = world.move()  # deliver sees new merged commit -> re-runs check -> waiting on chat
     assert task["state"] == "waiting" and world.replies == []
@@ -671,10 +757,10 @@ def test_unapproved_commit_after_restart_is_not_shipped(world, tmp_path):
         raise KeyboardInterrupt
 
     world.results = [crash_on_review, CLEAN]
+    store.update(world.task, state="waiting")
     store.update(world.task, state="shipping")
     with pytest.raises(KeyboardInterrupt):
         world.move()
-    assert store.get(world.task)["state"] == "shipping"
     task = world.move()  # restart re-runs check and waits for chat approval instead of shipping or polling
     assert task["state"] == "waiting" and world.replies == []
 
@@ -771,7 +857,7 @@ def test_a_cancelled_check_is_news_for_the_chat_once(world):
     world.ship_first()
     world.told.clear()
     world.pr["failed"] = [{"name": "test", "result": "cancelled", "link": "https://ci/test"}]
-    assert world.move(4)["state"] == "following"
+    assert world.move(4)["state"] == "blocked"
     assert len(world.told) == 1 and "`test` did not pass. Its result is cancelled" in world.told[0]
 
 

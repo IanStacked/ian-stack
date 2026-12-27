@@ -1,6 +1,7 @@
 """What happens to a task, one move at a time.
 
-Each move reads the task's row, does one thing and saves the result, so a restart carries on from the row.
+The state in the task's row picks the move, and each move does one thing and saves the next state, so a restart carries on
+from the row. states.py has the states and who has the task in each.
 """
 
 import contextlib
@@ -15,13 +16,13 @@ from datetime import datetime
 from pathlib import Path
 
 from . import github, guard, store, t3, words
+from .states import OPEN, OVER
 
 POLL_SECONDS = int(os.environ.get("FACTORY_POLL") or 60)  # between looks at a pull request
 TEST_TIMEOUT_MINUTES = 30
 AFTER_MERGE_START_MINUTES = 10  # after a merge with nothing started
 AFTER_MERGE_MAX_MINUTES = 120  # after a merge before the task ends anyway
 IN_LINE_MINUTES = 60  # in line for Landing before the chat hears that nothing happened
-OVER = ("merged", "closed")
 
 test_runs = set()
 test_runs_lock = threading.Lock()
@@ -49,14 +50,14 @@ def run(task_id):
             move(task)
             failures = 0
         except Exception as error:  # noqa: BLE001 - whatever it is, it is saved and the chat is told
-            if store.get(task_id)["state"] in OVER:  # cancelled meanwhile
+            if store.get(task_id)["state"] != task["state"]:  # the chat cancelled or fixed it meanwhile
                 continue
             failures, check_old = failures + 1, True
             last = store.steps(task_id)[-1]
             if (last["kind"], last["text"]) != ("error", str(error)):
                 store.step(task_id, "error", str(error))
             # A look at a pull request repeats anyway, so a short network failure there is no news.
-            following = task["state"] in ("following", "ready", "checking")
+            following = task["state"] in (*OPEN, "checking")
             tries = 1 if isinstance(error, t3.RunFailed) else 30 if following else 3
             if not task["question"] and failures >= tries:
                 failures = 0
@@ -98,20 +99,11 @@ def thread_of(task, role):
 
 
 def move(task):
-    if task["question"]:
-        wait_for_chat(task)
-    elif task["state"] == "queued":
-        start(task)
-    elif task["state"] == "checking":
-        after_merge(task)
-    elif task["state"] == "shipping":
-        deliver(task)
-    elif task["todo"]:
-        build(task)
-    elif task["pr"]:
-        follow(task)
-    else:  # e.g. a task from before advisory reviews stopped with empty todo and no PR
-        ask_chat(task, "The task has no pending work and no pull request. Use `factory fix` or `factory ship`.", kind="stopped")
+    does = {
+        "queued": start, "building": build, "testing": test, "reviewing": review, "waiting": wait_for_chat,
+        "shipping": deliver, "checking": after_merge, **dict.fromkeys(OPEN, follow),
+    }  # fmt: skip
+    does[task["state"]](task)
 
 
 def branch_of(task):
@@ -175,44 +167,34 @@ def ask_builder(task):
 
 
 def build(task):
+    if not task["todo"]:  # e.g. a task from before advisory reviews
+        return ask_chat(task, "The task has no pending work and no pull request. Use `factory fix` or `factory ship`.", kind="stopped")
     turns = [s for s in store.steps(task["id"]) if s["kind"] in ("to builder", "from builder")]
-    # The builder may be done already, when what came after it failed or was cut short.
+    # The builder may be done already, when the Factory was stopped right after it.
     done = task["sent"] and turns[-1]["kind"] == "from builder"
     result = turns[-1]["data"] if done else ask_builder(task)
-    task = store.get(task["id"])
     if result["status"] == "question":
         return ask_chat(task, result["text"])
-    check(task, result)
+    store.update(task["id"], state="testing")
 
 
-def check(task, result):
-    """Test and review what is committed, then send the report to the home chat."""
-    folder = task["worktree"]
+def test(task):
+    """Run the project's tests on what is committed."""
+    folder, result = task["worktree"], last_step(task, "from builder")["data"]
     if status := github.git(folder, "status", "--porcelain"):
-        return store.update(task["id"], todo=words.uncommitted(status), sent=0)
-    commit = github.head(folder)
+        return store.update(task["id"], todo=words.uncommitted(status), sent=0, state="building")
     if not github.git(folder, "rev-list", f"origin/{task['base']}..HEAD"):
         return ask_chat(task, f"The builder finished without changing anything. It said:\n\n{result['text']}")
-    if task["pr"] and commit == task["reviewed_commit"]:
+    if task["pr"] and github.head(folder) == task["reviewed_commit"]:
         return ask_chat(task, f"The builder made no new commits. It said:\n\n{result['text']}")
-    lands = github.lands(task["repo"])  # before the tests, because an error here starts this over
-    tests = run_tests(task, task["tests"] or result["tests"])
-    report = review(task, tests, result["text"])
-    task = store.get(task["id"])
-    round_num = sum(s["kind"] == "from reviewer" for s in store.steps(task["id"]))
-    diff_stat = github.diff_stat(folder, f"origin/{task['base']}")
-    ask_chat(
-        task,
-        words.review_for_chat(task["id"], round_num, diff_stat, tests_summary(task), result["text"], report["breaks"], report["can_go"], lands),
-        kind="review",
-    )
+    run_tests(task, task["tests"] or result["tests"])
+    store.update(task["id"], state="reviewing")
 
 
 def run_tests(task, command):
     if not command:
         text = "The project has no tests."
-        store.step(task["id"], "tests", text, command="", passed=None)
-        return text
+        return store.step(task["id"], "tests", text, command="", passed=None)
     store.check_open(task["id"])
     ending = ""
     with tempfile.TemporaryFile("w+", errors="replace") as file:
@@ -246,7 +228,6 @@ def run_tests(task, command):
         task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending,
         started_at=started_at, finished_at=finished_at,
     )  # fmt: skip
-    return text
 
 
 def stop_group(process):
@@ -283,7 +264,10 @@ def format_findings(breaks, can_go):
     return "\n\n".join(parts)
 
 
-def review(task, tests, builder_text):
+def review(task):
+    """Have the reviewer look at the change, then send the report to the home chat."""
+    lands = github.lands(task["repo"])  # before the reviewer, because an error here starts this over
+    tests, builder_text = last_step(task, "tests")["text"], last_step(task, "from builder")["text"]
     commit = github.head(task["worktree"])
     existing = thread_of(task, "reviewer")
     review_worktree = task["review_worktree"] or (t3.folder(existing) if existing else "")
@@ -317,7 +301,13 @@ def review(task, tests, builder_text):
         task["id"], "from reviewer", text,
         model=task["reviewer"], effort=task["reviewer_effort"], thread=thread, commit=commit, recheck=recheck, **result,
     )  # fmt: skip
-    return result
+    round_num = sum(s["kind"] == "from reviewer" for s in store.steps(task["id"]))
+    diff_stat = github.diff_stat(task["worktree"], f"origin/{task['base']}")
+    ask_chat(
+        task,
+        words.review_for_chat(task["id"], round_num, diff_stat, tests_summary(task), builder_text, result["breaks"], result["can_go"], lands),
+        kind="review",
+    )
 
 
 # Home chat decisions: every review, question, or stop goes to the chat that asked.
@@ -345,7 +335,12 @@ def wait_for_chat(task):
         if reply:
             todo = reply if task["thread"] else f"{reply}\n\n{todo}".strip()
             sent = 0
-        state = "building" if reply and was not in ("queued", "checking") else was
+        if reply and was not in ("queued", "checking"):
+            state = "building"
+        elif was in OPEN:
+            state = "following"  # the next look says which one it is now
+        else:
+            state = "testing" if was == "reviewing" else was  # again, because somebody may have changed the copy meanwhile
         return store.update(task["id"], question="", answer=None, decision="", todo=todo, sent=sent, state=state)
     if all(s["kind"] == "error" for s in steps[at + 1:]):  # not sent to the chat yet
         if task["chat"]:
@@ -413,7 +408,7 @@ def deliver(task):
         github.take_pushed(task["worktree"], branch_of(task))
     task = follow_base(task)
     if github.head(task["worktree"]) != approved:
-        return check(task, built["data"])
+        return store.update(task["id"], state="testing")
     store.check_open(task["id"])
     github.push(task["worktree"], branch_of(task))
     if task["pr"]:
@@ -424,7 +419,8 @@ def deliver(task):
     title = built["data"]["title"] or task["request"].strip().splitlines()[0][:70]
     url = github.open_pull_request(task["worktree"], branch_of(task), task["base"], title, describe(task, built, notes))
     store.step(task["id"], "pull request", url)
-    store.update(task["id"], pr=url, state="following")
+    store.update(task["id"], pr=url)  # on its own, so that it is saved also if the chat has just cancelled
+    store.update(task["id"], state="following")
 
 
 def findings_since(steps):
@@ -513,28 +509,41 @@ def follow(task):
     if pr["mergeable"] == "CONFLICTING" and not pr["in_line"] and (key := f"conflict {pr['headRefOid']} {pr['baseRefOid']}") not in seen:
         add(key, "conflict", words.conflict(f"origin/{task['base']}"))
 
-    if news:
-        if task["chat"]:
-            t3.tell(task["chat"], words.pr_news_for_chat(task["id"], task["pr"], "\n\n".join(news)))
-        store.update(task["id"], seen=json.dumps(seen), state="following")
-        return wait_to_look(lambda: spoken(task["id"]))
+    if news and task["chat"]:
+        t3.tell(task["chat"], words.pr_news_for_chat(task["id"], task["pr"], "\n\n".join(news)))
+        store.update(task["id"], seen=json.dumps(seen))
 
     if pr["in_line"] and line and time.time() - line["at"] > IN_LINE_MINUTES * 60 and (key := f"waits {line['id']}") not in seen:
         tell_chat(task, words.still_in_line(task["pr"], IN_LINE_MINUTES))
         seen.append(key)
     handed_over = line and f"joined {line['id']}" in seen  # also when Landing sent it back
-    ready = pr["mergeable"] == "MERGEABLE" and not pr["running"] and not pr["failed"] and not handed_over
+    ready = pr["mergeable"] == "MERGEABLE" and not pr["running"] and not pr["failed"]
+    tell = ready and not handed_over and not news
     looked, key = f"looked {pr['headRefOid']}", f"ready {pr['headRefOid']}"
-    if ready and looked not in seen:
+    if tell and looked not in seen:
         seen.append(looked)  # checks can take a moment to appear, so ready means two looks in a row
-    elif ready and key not in seen:
+    elif tell and key not in seen:
         if (told := f"told {pr['headRefOid']}") not in seen:
             tell_chat(task, words.ready(task["id"], task["pr"], github.lands(task["repo"])), others(task))
             seen.append(told)
             store.update(task["id"], seen=json.dumps(seen))
         seen.append(key)
         store.step(task["id"], "ready", "The pull request is ready to merge.")
-    state = "ready" if ready and key in seen else "following"
+    # Each time main moves, GitHub works out again whether there is a conflict. Until it has, what it said before counts.
+    before = task["state"] if pr["mergeable"] == "UNKNOWN" else ""
+    conflict = pr["mergeable"] == "CONFLICTING" or before == "blocked"
+    if handed_over and not pr["in_line"]:
+        state = "sent back"
+    elif (pr["failed"] and not pr["running"]) or (conflict and not pr["in_line"]):
+        state = "blocked"
+    elif pr["in_line"]:
+        state = "in line"
+    elif line and line["data"]["hold"]:
+        state = "on hold"
+    elif (ready and key in seen) or (before == "ready" and not pr["running"]):
+        state = "ready"
+    else:
+        state = "following"
     store.update(task["id"], seen=json.dumps(seen), state=state)
     wait_to_look(lambda: spoken(task["id"]))
 
@@ -546,7 +555,7 @@ def unheard(task, line):
 def spoken(task_id):
     """Whether the chat said something that follow() still has to act on, so it doesn't wait for the next look."""
     task = store.get(task_id)
-    return task["state"] not in ("following", "ready") or unheard(task, last_step(task, "line"))
+    return task["state"] not in OPEN or unheard(task, last_step(task, "line"))
 
 
 def left_behind(task, pr):
@@ -591,6 +600,6 @@ def others(task):
         merged = last_step(other, "merged")
         if merged and merged["at"] < task["created"]:
             continue
-        stands = {"waiting": "waiting for its chat", "following": "pull request open", "ready": "ready to merge"}
+        stands = {**dict.fromkeys(OPEN, "pull request open"), "waiting": "waiting for its chat", "ready": "ready to merge"}
         builds.append((other, "merged" if merged else stands.get(other["state"], "being built"), t3.title(other["chat"])))
     return words.others(task["id"], builds) if builds else ""
