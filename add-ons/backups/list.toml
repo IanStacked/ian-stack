@@ -10,6 +10,11 @@ folder = "~/backups/nights"
 # folder = "/mnt/second-drive/nights"
 # drive = "/mnt/second-drive"
 
+# Send each night to another computer too, over SSH. The README of tools/backups says how to set it up.
+# [[send]]
+# to = "me@my-pc"
+# folder = "/D:/Backups"
+
 # The first two are optional: without the context layer or the Factory they aren't there, and the night is still good.
 [[save]]
 name = "saved-chats"

@@ -568,6 +568,121 @@ class SecondDrive(BackupTest):
             self.assertIn("late", text)
 
 
+class Send(BackupTest):
+    """The real sftp and its server, joined without a network. `line` says if it is on, off, or breaks after the file is sent."""
+
+    def setUp(self):
+        super().setUp()
+        self.there = self.top / 'the "other" computer'
+        self.there.mkdir()
+        self.line = self.top / "line"
+        self.line.write_text("on")
+        servers = ("/usr/lib/openssh/sftp-server", "/usr/libexec/sftp-server", "/usr/lib/ssh/sftp-server")
+        server = next(path for path in servers if os.path.exists(path))
+        stand_in = self.top / "bin/sftp"
+        stand_in.parent.mkdir()
+        stand_in.write_text(f"""#!/bin/sh
+            case $(cat "{self.line}") in
+                on) exec {shutil.which("sftp")} -b - -D {server} ;;
+                breaks) cat > "{self.top}/batch"
+                    sed "/^rename/,\\$d" "{self.top}/batch" | {shutil.which("sftp")} -b - -D {server}
+                    ! grep -q ^rename "{self.top}/batch" || {{ echo "Connection closed" >&2; exit 255; }} ;;
+                off) echo "ssh: connect to host pc port 22: Connection timed out" >&2; exit 255 ;;
+            esac
+        """)
+        stand_in.chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{stand_in.parent}:{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def list(self, places="", keep=14):
+        return super().list(f"[[send]]\nto = \"me@pc\"\nfolder = '{self.there}'", places, keep)
+
+    def command(self, name, now=NOW):
+        clock = mock.Mock(wraps=datetime, now=lambda: now)
+        with mock.patch.object(sys, "argv", [str(PROGRAM), "--list", str(self.top / "list.toml"), name]):
+            with mock.patch.object(backups, "datetime", clock):
+                return self.quietly(backups.main)
+
+    def sent(self):
+        return sorted(path.name for path in self.there.iterdir())
+
+    def about_the_other(self, now=NOW):
+        """What status says about the other computer."""
+        wrong, text = self.command("status", now)
+        return text.partition("me@pc:")[2]
+
+    def test_what_arrives_is_enough_to_get_everything_back(self):
+        self.write("deep/é b.txt", "two").chmod(0o640)
+        self.database("db.sqlite", rows=9, wal=True)
+        self.save(self.list())
+        self.assertFalse(self.command("send")[0])
+        self.assertEqual(self.sent(), ["2026-01-20_030000.tar.gz"])
+        self.assertFalse((self.there / self.sent()[0]).stat().st_mode & 0o077)
+        shutil.copytree(self.place / "2026-01-20_030000", self.top / "saved-that-night")
+        shutil.rmtree(self.place)
+        shutil.rmtree(self.source)
+
+        subprocess.run(["tar", "-xpzf", self.there / self.sent()[0], "-C", self.top], check=True)
+        subprocess.run(["diff", "-r", self.top / "saved-that-night", self.top / "2026-01-20_030000"], check=True)
+        self.assertEqual((self.top / "2026-01-20_030000/things/deep/é b.txt").stat().st_mode & 0o777, 0o640)
+
+    def test_keeps_as_many_nights_there_and_touches_nothing_else(self):
+        (self.there / "holiday.jpg").touch()
+        data = self.list(keep=2)
+        for day in (0, 1, 2, 2.1):
+            self.save(data, day=day)
+            self.assertFalse(self.command("send")[0])
+        self.assertEqual(self.sent(), ["2026-01-21_030000.tar.gz", "2026-01-22_052400.tar.gz", "holiday.jpg"])
+        self.assertNotIn("sending.tar.gz", os.listdir(self.place))
+
+    def test_off_is_normal_until_it_has_been_off_for_days(self):
+        data = self.list()
+        self.save(data)
+        self.command("send")
+        self.save(data, day=1)
+        self.line.write_text("off")
+        failed, text = self.command("send", NOW + timedelta(days=1))
+        self.assertTrue(failed)
+        self.assertIn("Connection timed out", text)
+        says = self.about_the_other(NOW + timedelta(days=2))
+        for part in (": good", "last night there: 2026-01-20 03:00", "at 2026-01-21 03:00, didn't work", "Connection timed out"):
+            self.assertIn(part, says)
+        for day in range(2, 5):  # the nights here go on, so only the other computer is late
+            self.save(data, day=day)
+        late = NOW + timedelta(days=4)
+        self.assertTrue(self.command("status", late)[0])
+        self.assertIn("late: ", self.about_the_other(late))
+
+        self.line.write_text("on")
+        self.command("send", late)
+        self.assertEqual(self.sent(), ["2026-01-20_030000.tar.gz", "2026-01-24_030000.tar.gz"])
+        self.assertFalse(self.command("status", late)[0])
+
+    def test_a_night_cut_off_on_the_way_never_looks_whole(self):
+        self.save(self.list())
+        self.line.write_text("breaks")
+        self.assertTrue(self.command("send")[0])
+        self.assertEqual(self.sent(), ["sending.tar.gz"])
+        self.assertIn("PROBLEM\n  no night has arrived", self.about_the_other())
+        self.line.write_text("on")
+        self.assertFalse(self.command("send")[0])
+        self.assertEqual(self.sent(), ["2026-01-20_030000.tar.gz"])
+
+    def test_sent_again_if_it_is_gone_there_but_not_when_a_newer_one_is(self):
+        second = self.top / "second"
+        data = self.list(places=f'[[place]]\nfolder = "{second}"')
+        self.save(data)
+        self.save(data, day=0.1, place=1)
+        self.command("send")
+        (self.there / self.sent()[0]).unlink()
+        self.assertFalse(self.command("send")[0])
+        self.assertEqual(self.sent(), ["2026-01-20_052400.tar.gz"])
+        shutil.rmtree(second)
+        self.assertFalse(self.command("send")[0])
+        self.assertEqual(self.sent(), ["2026-01-20_052400.tar.gz"])
+
+
 class Install(BackupTest):
     """Stand-ins for systemctl and launchctl write down how they were called. The real ones are never used."""
 
@@ -579,12 +694,14 @@ class Install(BackupTest):
         stand_ins.mkdir()
         # Like launchd, the job stays loaded for a moment after bootout, and can't be loaded twice.
         self.loaded = self.top / "loaded"
+        self.loaded.mkdir()
         launchd = f"""
+            job="{self.loaded}/$(basename "${{3:-$2}}" .plist)"
             case $1 in
-                print) [ -e "{self.loaded}" ] || exit 113
-                    if [ -e "{self.loaded}.ending" ]; then rm "{self.loaded}" "{self.loaded}.ending"; fi ;;
-                bootstrap) [ ! -e "{self.loaded}" ] || exit 5; touch "{self.loaded}" ;;
-                bootout) touch "{self.loaded}.ending" ;;
+                print) [ -e "$job" ] || exit 113
+                    if [ -e "$job.ending" ]; then rm "$job" "$job.ending"; fi ;;
+                bootstrap) [ ! -e "$job" ] || exit 5; touch "$job" ;;
+                bootout) touch "$job.ending" ;;
             esac
         """
         for name, does in (("systemctl", ""), ("launchctl", launchd)):
@@ -610,19 +727,21 @@ class Install(BackupTest):
         units = self.top / ".config/systemd/user"
         for _ in range(2):
             self.assertEqual(self.command("install", "linux"), (None, mock.ANY))
-            self.assertEqual(self.called()[-1], "systemctl --user enable --now backups.timer")
-        self.assertEqual(sorted(os.listdir(units)), ["backups.service", "backups.timer"])
+            self.assertEqual(self.called()[-1], "systemctl --user enable --now backups.timer backups-send.timer")
+        self.assertEqual(sorted(os.listdir(units)), ["backups-send.service", "backups-send.timer", "backups.service", "backups.timer"])
         self.assertEqual(self.command("uninstall", "linux"), (None, mock.ANY))
         self.assertEqual(os.listdir(units), [])
-        self.assertEqual(self.called()[0], "systemctl --user disable --now backups.timer")
+        self.assertEqual(self.called()[0], "systemctl --user disable --now backups.timer backups-send.timer")
         self.assertEqual(self.nights(), ["2026-01-20"])
 
     def test_install_twice_and_undo_on_a_mac(self):
         plist = self.top / "Library/LaunchAgents/com.ianstacked.backups.plist"
+        send = plist.with_name("com.ianstacked.backups-send.plist")
         domain = f"gui/{os.getuid()}"
         for _ in range(2):
             self.assertEqual(self.command("install", "darwin"), (None, mock.ANY))
-            self.assertEqual(self.called()[-1], f"launchctl bootstrap {domain} {plist}")
+            self.assertEqual(self.called()[-2:], [f"launchctl bootstrap {domain} {file}" for file in (plist, send)])
+        self.assertEqual(plistlib.loads(send.read_bytes())["ProgramArguments"][-1], "send")
         job = plistlib.loads(plist.read_bytes())
         self.assertEqual(job["StartCalendarInterval"], {"Hour": 3, "Minute": 0})
         self.assertEqual(
@@ -630,9 +749,9 @@ class Install(BackupTest):
         )
         self.assertEqual(job["EnvironmentVariables"]["PATH"], os.environ["PATH"])
         self.assertEqual(self.command("uninstall", "darwin"), (None, mock.ANY))
-        self.assertFalse(plist.exists())
+        self.assertFalse(plist.exists() or send.exists())
         self.assertIn(f"launchctl bootout {domain}/com.ianstacked.backups", self.called())
-        self.assertFalse(self.loaded.exists())
+        self.assertEqual(os.listdir(self.loaded), [])
         self.assertEqual(self.nights(), ["2026-01-20"])
 
     def test_nothing_saved_is_no_problem_until_the_first_night_is_missed(self):
