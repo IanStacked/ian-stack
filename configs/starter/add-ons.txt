@@ -14,6 +14,7 @@ plan-limits
 # How chats behave
 context-layer
 chat-title
+page-changes
 push-guard
 closed-to-other-chats
 keep-transcripts
