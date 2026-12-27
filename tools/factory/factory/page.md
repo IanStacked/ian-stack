@@ -1,4 +1,4 @@
-The Factory takes an approved change to a pull request ready to merge, while this chat stays in charge of what ships.
+The Factory takes an approved change to a pull request ready to merge, while this chat stays in charge of the bigger picture: what the person is trying to get, and whether they have it yet.
 
 `factory start "<brief>"` sends this conversation and the brief to a builder in its own copy of the project, runs the project's tests, and runs a fresh reviewer. Because the builder gets the conversation too, the brief only needs to name what was agreed; loose absolutes like "never" or "nothing" in a brief tend to get built literally.
 
