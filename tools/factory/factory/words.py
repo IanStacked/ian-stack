@@ -121,7 +121,7 @@ Can go:
 {_bullet(can_go)}
 
 `factory fix {task_id} "<words>"` sends your words to the builder.
-`factory ship {task_id} "<notes>"` opens or updates the pull request, with any open findings shown beside your notes."""
+`factory ship {task_id} "<notes>"` opens or updates the pull request, with every finding the reviewer raised, fixed or not, shown beside your notes."""
 
 
 def uncommitted(status):
