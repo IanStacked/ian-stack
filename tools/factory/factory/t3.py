@@ -12,6 +12,10 @@ COPIES = f"factory-{'[0-9a-f]' * 6}-*"  # the folders T3 makes for the branches 
 CONVERSATION_LIMIT = 60_000  # characters kept from the tail of the home chat
 
 
+class RunFailed(RuntimeError):
+    """An agent's run ended without finishing, unlike T3 Code not answering. The same try would likely end the same way."""
+
+
 def _t3(*args, text=None):
     timeout = None if "--wait" in args else 120  # with --wait it lasts as long as the agent's turn
     try:
@@ -20,11 +24,15 @@ def _t3(*args, text=None):
         return subprocess.CompletedProcess(args, 1, "", f"no answer in {timeout} seconds")
 
 
+def _refused(done):
+    return RuntimeError(f"T3 Code: {(done.stderr or done.stdout).strip()[-2000:]}")
+
+
 def _json(done):
     try:
         return json.loads(done.stdout)
     except ValueError:
-        raise RuntimeError(f"T3 Code: {(done.stderr or done.stdout).strip()[-2000:]}") from None
+        raise _refused(done) from None
 
 
 def this_chat():
@@ -32,16 +40,8 @@ def this_chat():
 
 
 def conversation(chat):
-    """Recent messages from a chat, plain text, oldest first. Empty if unavailable."""
-    if not chat:
-        return ""
-    done = _t3("thread", "show", chat, "--messages", "200", "--json")
-    if done.returncode:
-        return ""
-    try:
-        messages = json.loads(done.stdout).get("messages") or []
-    except ValueError:
-        return ""
+    """Recent messages from a chat, plain text, oldest first."""
+    messages = _json(_t3("thread", "show", chat, "--messages", "200", "--json"))["messages"]
     parts = []
     for m in messages:
         text = (m.get("text") or "").strip()
@@ -114,6 +114,24 @@ def named(model, effort):
     return f"{model}, {effort or 'built-in'} effort"
 
 
+def _runs_on(model, effort):
+    provider, _, slug = model.partition(":")
+    flags = ["--provider", provider, "--model", slug]
+    if effort:
+        offered = models()
+        if why := refusal(offered, model, effort):
+            raise RuntimeError(why)
+        flags += ["--option", f"{offered[model]['option']}={effort}"]
+    return flags
+
+
+def switch(thread, model, effort):
+    """Carry on a thread with another model. Its conversation and its folder stay. T3 Code refuses another provider while a turn is running."""
+    done = _t3("thread", "configure", thread, *_runs_on(model, effort))
+    if done.returncode:
+        raise _refused(done)
+
+
 def ask(repo, message, schema, *, thread="", model="", effort="", title="", base="", branch=""):
     """Give an agent a message and wait for its result.
 
@@ -129,22 +147,17 @@ def ask(repo, message, schema, *, thread="", model="", effort="", title="", base
             done = _t3("thread", "send", thread, "-", *flags, text=message)
         else:
             _t3("project", "add", repo)  # does nothing if it is already there
-            provider, _, slug = model.partition(":")
-            if effort:
-                offered = models()
-                if why := refusal(offered, model, effort):
-                    raise RuntimeError(why)
-                flags += ["--option", f"{offered[model]['option']}={effort}"]
             done = _t3(
-                "thread", "start", repo, "-", "--title", title, "--provider", provider, "--model", slug,
+                "thread", "start", repo, "-", "--title", title, *_runs_on(model, effort),
                 "--worktree", base, "--branch", branch, *flags, text=message,
             )  # fmt: skip
     reply = _json(done)
     if done.returncode == 2:
         return reply["threadId"], None
-    if done.returncode or not reply.get("output"):
-        why = reply.get("error") or reply.get("reply") or done.stderr.strip() or "no result"
-        raise RuntimeError(f"the agent's run failed: {why}")
+    if done.returncode:
+        raise RunFailed(f"the agent's run failed: {reply.get('error') or done.stderr.strip()}")
+    if not reply.get("output"):
+        raise RuntimeError(f"the agent gave no result: {reply.get('reply')}")
     return reply["threadId"], reply["output"]
 
 
@@ -184,4 +197,4 @@ def tell(chat, message):
     """Put a message in an existing chat. A busy chat gets it as its next turn."""
     done = _t3("thread", "send", chat, "-", text=message)
     if done.returncode:
-        raise RuntimeError(f"T3 Code: {(done.stderr or done.stdout).strip()[-2000:]}")
+        raise _refused(done)

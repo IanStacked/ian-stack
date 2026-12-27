@@ -6,7 +6,7 @@ import sys
 from datetime import datetime
 from importlib.resources import files
 
-from . import github, guard, pipeline, store, t3
+from . import github, guard, pipeline, store, t3, words as says
 
 HELP = """
 commands:
@@ -28,27 +28,28 @@ def who(task):
     return "\n".join(f"{role.title()}: {t3.named(task[role], task[f'{role}_effort'])}" for role in ("builder", "reviewer"))
 
 
+def choose(args, role, before):
+    """The model and effort for a role: what the flags name, else what it was in `before`."""
+    model = getattr(args, role) or before.get(role)
+    if not model:
+        sys.exit(f"There is no default {role}. Pass --{role} PROVIDER:MODEL, or set \"{role}\" in {store.HOME / 'settings.json'}.")
+    # The effort from before was chosen for the model from before, so it doesn't go to another one.
+    effort = getattr(args, f"{role}_effort") or (before.get(f"{role}_effort") if model == before.get(role) else "")
+    offered = t3.models()
+    if why := t3.refusal(offered, model, effort):
+        sys.exit(f"{why} `factory models` prints every model and its effort levels.")
+    return {role: model, f"{role}_effort": effort or offered[model]["built_in"]}
+
+
 def start(args):
     request = words(args.request)
     if not request.strip():
         sys.exit("The brief is empty.")
-    offered, saved, chosen = t3.models(), store.settings(), {}
-    for role in ("builder", "reviewer"):
-        default = saved.get(role)
-        model = getattr(args, role) or default
-        if not model:
-            sys.exit(f"There is no default {role}. Pass --{role} PROVIDER:MODEL, or set \"{role}\" in {store.HOME / 'settings.json'}.")
-        # The default effort was chosen for the default model, so it doesn't go to another one.
-        effort = getattr(args, f"{role}_effort") or (saved.get(f"{role}_effort") if model == default else "")
-        if why := t3.refusal(offered, model, effort):
-            sys.exit(f"{why} `factory models` prints every model and its effort levels.")
-        chosen |= {role: model, f"{role}_effort": effort or offered[model]["built_in"]}
-    try:
-        repo = github.checkout_of(args.repo)
-        base = args.base or github.default_branch(repo)
-    except RuntimeError as error:
-        sys.exit(str(error))
-    conversation = t3.conversation(args.chat)
+    saved = store.settings()
+    chosen = choose(args, "builder", saved) | choose(args, "reviewer", saved)
+    repo = github.checkout_of(args.repo)
+    base = args.base or github.default_branch(repo)
+    conversation = t3.conversation(args.chat) if args.chat else ""
     task = store.add(
         repo=repo, request=request, conversation=conversation, chat=args.chat, base=base, tests=args.tests, **chosen,
     )  # fmt: skip
@@ -69,16 +70,28 @@ def fix(args):
         asked = [s["kind"] for s in store.steps(args.task) if s["kind"] in ("question", "review", "stopped")][-1]
         if not text and asked != "stopped":
             sys.exit("Give the builder a directive or answer in words.")
+        switch(args, task)
         store.update(args.task, decision="fix", answer=text)
         print(f"Saved. Task {args.task} carries on.")
     elif task["state"] in ("following", "ready"):
         if not text:
             sys.exit("Give the builder a directive in words.")
+        switch(args, task)
         store.step(args.task, "answer", text, decision="fix")
         store.update(args.task, todo=text, sent=0, state="building")
         print(f"Saved. Task {args.task} carries on.")
     else:
         sys.exit(f"Task {args.task} is {task['state']} and not waiting on this chat.")
+
+
+def switch(args, task):
+    """Carry on with the models that were named, if any."""
+    named = [role for role in ("builder", "reviewer") if getattr(args, role) or getattr(args, f"{role}_effort")]
+    for role, chosen in [(role, choose(args, role, task)) for role in named]:
+        if thread := pipeline.thread_of(task, role):
+            t3.switch(thread, chosen[role], chosen[f"{role}_effort"])
+        store.update(task["id"], **chosen)
+        store.step(task["id"], "note", f"The {role} is now {t3.named(*chosen.values())}.")
 
 
 def ship(args):
@@ -102,8 +115,10 @@ def cancel(args):
         sys.exit(f"Task {args.task} is already {task['state']}.")
     store.update(args.task, state="closed", question="", answer=None, decision="")
     store.step(args.task, "cancelled", "Cancelled with `factory cancel`.")
-    print(f"Task {args.task} is cancelled. An agent still at work on it finishes its turn, and nothing is done with the result.")
+    print(f"Task {args.task} is cancelled.")
     print(f"The branch {pipeline.branch_of(task)} is kept if it was made." + (f" The pull request stays as it is: {task['pr']}" if task["pr"] else ""))
+    if thread := pipeline.unfinished(task):
+        print(says.cancelled(thread))
 
 
 def show(args):
@@ -139,6 +154,16 @@ def run(args):
         pipeline.stop_tests()
 
 
+def model_flags(parser, model, effort):
+    for role in ("builder", "reviewer"):
+        parser.add_argument(f"--{role}", metavar="PROVIDER:MODEL", help=f"the model of the {role} (default: {model})")
+        parser.add_argument(
+            f"--{role}-effort", metavar="LEVEL",
+            help=f"how hard the {role} thinks: one of its model's levels, which `factory models` prints "
+            f"(default: {effort}, or the built-in level of any other model)",
+        )  # fmt: skip
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="factory", formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -148,14 +173,7 @@ def main():
 
     p = commands.add_parser("start", description="Saves a brief and conversation snapshot, and prints its task id.")
     p.add_argument("request", help="a short brief of what was agreed, or - to read it from stdin")
-    p.add_argument("--builder", metavar="PROVIDER:MODEL", help="the model that builds it (default: the one in ~/.local/share/factory/settings.json)")
-    p.add_argument("--reviewer", metavar="PROVIDER:MODEL", help="the model that reviews it (default: the same)")
-    for role in ("builder", "reviewer"):
-        p.add_argument(
-            f"--{role}-effort", metavar="LEVEL",
-            help=f"how hard the {role} thinks: one of its model's levels, which `factory models` prints "
-            "(default: the one saved for the default model, or the built-in level of any other model)",
-        )  # fmt: skip
+    model_flags(p, "the one in ~/.local/share/factory/settings.json", "the one saved for the default model")
     p.add_argument("--repo", default=".", help="a folder in the project (default: this one)")
     p.add_argument("--base", default="", help="the branch the pull request goes into (default: the project's default branch)")
     p.add_argument("--tests", default="", help="the test command (default: the builder finds the project's own)")
@@ -165,6 +183,7 @@ def main():
     p = commands.add_parser("fix", description="Sends a directive or answer from the home chat to the builder.")
     p.add_argument("task")
     p.add_argument("words", nargs="?", default="", help="the directive or answer, or - to read it from stdin; empty retries a stopped task")
+    model_flags(p, "the one it has", "the one it has")
     p.set_defaults(do=fix)
 
     p = commands.add_parser("ship", description="Pushes the reviewed branch and opens or updates the pull request.")
@@ -187,4 +206,7 @@ def main():
     p.set_defaults(do=run)
 
     args = parser.parse_args()
-    args.do(args)
+    try:
+        args.do(args)
+    except RuntimeError as error:  # git, GitHub or T3 Code said no, and this is what it said
+        sys.exit(str(error))

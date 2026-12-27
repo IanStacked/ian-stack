@@ -19,9 +19,11 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 
 If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
 
-A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does an error that stops a task three times in a row. Other tasks keep going.
+A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does a builder's or reviewer's run that fails, for whatever reason: the chat hears right away, with the reason. When git, GitHub or T3 Code gives an error, the Factory tries again quietly, and the chat hears after the third time in a row. Other tasks keep going.
 
-`factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. An agent already at work finishes its turn, because the T3 Code command line can't interrupt one, and nothing is done with its result. The branch and an open pull request stay as they are.
+`factory fix` can name another builder or reviewer to carry on with. The same thread goes on with the new model, so the conversation and the work so far stay. After a reviewer failed, the tests run again and the review follows, without another turn of the builder.
+
+`factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. The T3 Code command line can't interrupt an agent that is already at work, so the chat gets the thread to stop with T3 Code's own tool. Nothing is done with that agent's result. The branch and an open pull request stay as they are.
 
 A test run is stopped after 30 minutes and counts as failed. When a test run ends for any reason, everything still in its process group is stopped too. A process that detached itself into its own session is not. A git command that takes over ten minutes, or a GitHub or T3 Code one that takes over two, counts as an error and is tried again. An agent's turn has no limit.
 
@@ -67,13 +69,14 @@ factory start "the brief"
 factory start --builder claudeAgent:claude-opus-5-6 --reviewer codex:gpt-6.3-astra "the brief"
 factory start --reviewer-effort medium "the brief"
 factory fix <task> "fix X, cut Y, leave Z alone"
+factory fix <task> --builder claudeAgent:claude-opus-5-6
 factory ship <task> "left Z alone because..."
 factory cancel <task>
 factory show
 factory show <task>
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. Without the flags, a task uses the defaults in `~/.local/share/factory/settings.json`:
+The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. `factory start` refuses a chat it can't read, because the reports would reach nobody. Without the flags, a task uses the defaults in `~/.local/share/factory/settings.json`:
 
 ```json
 {

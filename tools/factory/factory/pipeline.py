@@ -56,7 +56,8 @@ def run(task_id):
                 store.step(task_id, "error", str(error))
             # A look at a pull request repeats anyway, so a short network failure there is no news.
             following = task["state"] in ("following", "ready", "checking")
-            if not task["question"] and failures >= (30 if following else 3):
+            tries = 1 if isinstance(error, t3.RunFailed) else 30 if following else 3
+            if not task["question"] and failures >= tries:
                 failures = 0
                 ask_chat(task, str(error), kind="stopped")
             else:
@@ -71,15 +72,23 @@ def wait_to_look():
 
 def finish_old(task):
     """Nothing new starts on a task while an agent from before a restart or an error is still at work on it."""
+    if thread := unfinished(task):
+        t3.wait_until_idle(thread)
+
+
+def unfinished(task):
+    """The thread of the agent that was given something and has no result yet, or ""."""
     turns = [s for s in store.steps(task["id"]) if s["kind"] in ("to builder", "from builder", "to reviewer", "from reviewer")]
     if not turns or turns[-1]["kind"].startswith("from"):
-        return
-    if turns[-1]["kind"] == "to builder":
-        thread = task["thread"] or t3.find(task["repo"], build_title(task))
-    else:
-        thread = task["review_thread"] or t3.find(task["repo"], review_title(task))
-    if thread:
-        t3.wait_until_idle(thread)
+        return ""
+    return thread_of(task, turns[-1]["kind"].removeprefix("to "))
+
+
+def thread_of(task, role):
+    """The builder's or the reviewer's thread, or "". The task has it saved only after that agent's first result."""
+    if role == "builder":
+        return task["thread"] or t3.find(task["repo"], build_title(task))
+    return task["review_thread"] or t3.find(task["repo"], review_title(task))
 
 
 def move(task):
@@ -135,8 +144,7 @@ def ask_agent(task, role, message, schema, no_tool, **new):
 
 
 def ask_builder(task):
-    title = build_title(task)
-    thread, message = task["thread"] or t3.find(task["repo"], title), task["todo"]
+    thread, message = thread_of(task, "builder"), task["todo"]
     if task["pr"] and task["worktree"] and not task["sent"]:
         github.git(task["worktree"], "fetch", "origin", task["base"], branch_of(task))
         github.git(task["worktree"], "merge", "--ff-only", f"origin/{branch_of(task)}")
@@ -148,7 +156,7 @@ def ask_builder(task):
     store.step(task["id"], "to builder", message, model=task["builder"], effort=task["builder_effort"])
     store.update(task["id"], sent=1)
     new = {"thread": thread} if thread else {
-        "model": task["builder"], "effort": task["builder_effort"], "title": title,
+        "model": task["builder"], "effort": task["builder_effort"], "title": build_title(task),
         "base": f"origin/{task['base']}", "branch": branch_of(task),
     }  # fmt: skip
     thread, result = ask_agent(task, "builder", message, words.BUILDER_RESULT, words.BUILDER_NO_TOOL, **new)
@@ -159,7 +167,10 @@ def ask_builder(task):
 
 
 def build(task):
-    result = ask_builder(task)
+    turns = [s for s in store.steps(task["id"]) if s["kind"] in ("to builder", "from builder")]
+    # The builder may be done already, when what came after it failed or was cut short.
+    done = task["sent"] and turns[-1]["kind"] == "from builder"
+    result = turns[-1]["data"] if done else ask_builder(task)
     task = store.get(task["id"])
     if result["status"] == "question":
         return ask_chat(task, result["text"])
@@ -265,7 +276,7 @@ def format_findings(breaks, can_go):
 
 def review(task, tests, builder_text):
     commit = github.head(task["worktree"])
-    existing = task["review_thread"] or t3.find(task["repo"], review_title(task))
+    existing = thread_of(task, "reviewer")
     review_worktree = task["review_worktree"] or (t3.folder(existing) if existing else "")
     has_copy = bool(existing and review_worktree and Path(review_worktree).exists())
     recheck = bool(has_copy and task["reviewed_commit"])
@@ -273,8 +284,8 @@ def review(task, tests, builder_text):
         github.sync_copy(review_worktree, commit)
         new = {"thread": existing}
         if recheck:
-            fix = last_step(task, "answer")
-            message = words.recheck(fix["text"] if fix else "", task["reviewed_commit"], tests, builder_text)
+            directives = [s["text"] for s in store.steps(task["id"]) if s["kind"] == "answer" and s["text"]]  # empty is only "try again"
+            message = words.recheck(directives[-1] if directives else "", task["reviewed_commit"], tests, builder_text)
         else:  # first review was interrupted after T3 created its thread and branch
             message = words.review(task["request"], task["conversation"], f"origin/{task['base']}", tests, builder_text)
     else:
@@ -323,7 +334,7 @@ def wait_for_chat(task):
         was = asked["data"]["state"]
         todo, sent = task["todo"], task["sent"]
         if reply:
-            todo = f"{reply}\n\n{todo}".strip() if was == "queued" else reply
+            todo = reply if task["thread"] else f"{reply}\n\n{todo}".strip()
             sent = 0
         state = "building" if reply and was not in ("queued", "checking") else was
         return store.update(task["id"], question="", answer=None, decision="", todo=todo, sent=sent, state=state)
