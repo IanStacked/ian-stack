@@ -7,6 +7,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | Add-on | What it does |
 | --- | --- |
 | `working-together` | How Ian recommends working with agents, and patterns they fall into. The Factory's agents read it too |
+| `repo-layer` | Gives chats three questions a project should be able to answer: is it healthy, does it really work, and what makes a mistake harder to repeat |
 | `factory` | Installs the Factory, keeps it running, and tells chats about it |
 | `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code |
 | `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as `chat-title`. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
