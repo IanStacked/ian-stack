@@ -53,7 +53,8 @@ def start(args):
     task = store.add(
         repo=repo, request=request, conversation=conversation, chat=args.chat, base=base, tests=args.tests, **chosen,
     )  # fmt: skip
-    print(f"Task {task}. `factory show {task}` prints its steps.\n{who(chosen)}")
+    print(f"Task {task}. `factory show {task}` prints its steps.\n{who(chosen)}", end="", flush=True)
+    print(pipeline.others(store.get(task)))
     if lock := store.hold_lock():
         lock.close()
         print("The Factory isn't running now. The task is saved, and work starts when `factory run` does.")
