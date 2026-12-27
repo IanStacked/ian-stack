@@ -651,7 +651,7 @@ def cancel(task):
 
 
 @pytest.mark.parametrize("during", ["builder", "question", "tests", "reviewer", "push"])
-def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, during):
+def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, capsys, during):
     def then(result):
         def do():
             cancel(world.task)
@@ -678,6 +678,9 @@ def test_a_cancelled_task_stops_where_it_is(world, monkeypatch, during):
     assert (task["state"], task["question"], task["pr"], world.told, world.results) == ("closed", "", "", [], [])
     assert not github.git(task["repo"], "ls-remote", "origin", f"factory/{world.task}")
     assert world.settled[-1] == task["thread"] and "error" not in world.kinds()
+    at_work = {"builder": "builder-thread", "question": "builder-thread", "reviewer": "reviewer-thread"}.get(during)
+    says = f"Its agent may still be working. `t3_thread_interrupt` with thread `{at_work}` stops it."
+    assert (says in capsys.readouterr().out) == bool(at_work)
 
 
 @pytest.fixture
@@ -750,6 +753,77 @@ def test_a_stop_ends_the_test_runs_and_does_not_call_them_failed(running, tmp_pa
     thread.join()
 
 
+def fails(error):
+    def agent():
+        raise error
+    return agent
+
+
+def chat_does(world, monkeypatch, *commands):
+    """Each message to the chat is answered with the next command, and the last one with a cancel."""
+    left = [*commands, ["cancel"]]
+
+    def tell(chat, message):
+        world.told.append(message)
+        command, *rest = left.pop(0)
+        monkeypatch.setattr(sys, "argv", ["factory", command, world.task, *rest])
+        cli.main()
+    monkeypatch.setattr(t3, "tell", tell)
+
+
+@pytest.fixture
+def switched(monkeypatch):
+    offered = {"option": "effort", "levels": ["low", "max"], "built_in": "low"}
+    monkeypatch.setattr(t3, "models", lambda: {"a:b": offered, "e:f": offered})
+    done = []
+    monkeypatch.setattr(t3, "switch", lambda *args: done.append(args))
+    return done
+
+
+@pytest.mark.parametrize("error, tries", [(t3.RunFailed("the plan is used up"), 1), (RuntimeError("T3 Code: not now"), 3)])
+def test_the_chat_hears_of_a_failed_run_at_once_and_carries_on_with_another_model(world, monkeypatch, switched, error, tries):
+    world.results = [fails(error)] * tries + [build(world), CLEAN]
+    chat_does(world, monkeypatch, ["fix", "--builder", "e:f", "--builder-effort", "max"])
+    pipeline.run(world.task)
+    stopped, review = world.told
+    assert str(error) in stopped and f"`factory fix {world.task} --builder PROVIDER:MODEL`" in stopped
+    assert "Diff size" in review and world.results == []
+    assert switched == [("builder-thread", "e:f", "max")]
+    task = store.get(world.task)
+    assert (task["builder"], task["builder_effort"], task["reviewer"]) == ("e:f", "max", "c:d")
+
+
+def test_after_a_failed_recheck_another_reviewer_goes_straight_to_it(world, monkeypatch, switched):
+    world.results = [build(world), CLEAN, build(world, "two.py"), fails(t3.RunFailed("signed out")), CLEAN]
+    chat_does(world, monkeypatch, ["fix", "Make it blue."], ["fix", "--reviewer", "e:f"])
+    pipeline.run(world.task)
+    assert switched == [("reviewer-thread", "e:f", "low")] and world.results == []
+    assert "Make it blue." in world.sent[-1] and world.kinds().count("to builder") == 2
+
+
+def test_a_refused_switch_leaves_the_task_waiting_as_it_was(world, monkeypatch, switched):
+    pipeline.ask_chat(store.get(world.task), "the plan is used up", kind="stopped")
+    world.sent.append("the first message")  # so there is a thread
+    monkeypatch.setattr(t3, "switch", lambda *args: fails(RuntimeError("T3 Code: a turn is running"))())
+    monkeypatch.setattr(sys, "argv", ["factory", "fix", world.task, "--builder", "e:f"])
+    with pytest.raises(SystemExit, match="a turn is running"):
+        cli.main()
+    task = store.get(world.task)
+    assert (task["builder"], task["decision"]) == ("a:b", "")
+
+
+@pytest.mark.parametrize("code, out, kind", [
+    (1, '{"threadId": "t", "status": "failed", "reply": null, "error": "used up"}', t3.RunFailed),
+    (0, '{"threadId": "t", "status": "completed", "reply": "Done!", "error": null}', RuntimeError),
+    (1, "", RuntimeError),
+])  # fmt: skip
+def test_only_a_run_that_failed_is_told_from_t3_code_not_answering(monkeypatch, code, out, kind):
+    monkeypatch.setattr(t3, "_t3", lambda *args, **how: subprocess.CompletedProcess(args, code, out, "no server"))
+    with pytest.raises(RuntimeError) as raised:
+        t3.ask("/repo", "Go", {}, thread="t")
+    assert raised.type is kind
+
+
 def test_cancel_works_on_a_waiting_task_and_only_once(world, monkeypatch, capsys):
     pipeline.ask_chat(store.get(world.task), "GitHub said no", kind="stopped")
     monkeypatch.setattr("sys.argv", ["factory", "cancel", world.task])
@@ -788,6 +862,5 @@ def test_t3_code_that_hangs_is_like_any_failure_of_it(monkeypatch):
         raise subprocess.TimeoutExpired(command, how["timeout"])
     monkeypatch.setattr(subprocess, "run", hangs)
     t3.settle("t")
-    assert t3.conversation("t") == ""
     with pytest.raises(RuntimeError, match="no answer in 120 seconds"):
         t3.find("/repo", "a")

@@ -181,7 +181,13 @@ The brief:
 
 {request}
 
-`factory fix {task_id}` tries again from where it stopped. `factory fix {task_id} "<words>"` also gives the words to the builder. `factory show {task_id}` prints every step so far."""
+`factory fix {task_id}` tries again from where it stopped. `factory fix {task_id} "<words>"` also gives the words to the builder. `factory show {task_id}` prints every step so far.
+
+`factory fix {task_id} --builder PROVIDER:MODEL` carries on with another model and keeps the work so far. `--reviewer` does the same for the reviewer."""
+
+
+def cancelled(thread):
+    return f"Its agent may still be working. `t3_thread_interrupt` with thread `{thread}` stops it."
 
 
 def news_for_chat(task_id, request, news):

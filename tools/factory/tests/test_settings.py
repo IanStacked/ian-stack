@@ -38,7 +38,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("T3CODE_HOME", str(home))
     monkeypatch.setattr(github, "checkout_of", lambda folder: "/repo")
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
-    monkeypatch.setattr(t3, "conversation", lambda chat: "")
+    monkeypatch.delenv(t3.CHAT_VARIABLE, raising=False)
 
 
 def save(**settings):
@@ -93,6 +93,14 @@ def test_start_refuses_an_effort_the_model_does_not_offer(monkeypatch):
     save(builder="a:one", reviewer="a:one")
     with pytest.raises(SystemExit, match="a:one has no effort level ultra. It has low, medium, high.*factory models"):
         start(monkeypatch, "--builder-effort", "ultra")
+    assert store.tasks() == []
+
+
+def test_start_refuses_a_chat_it_cannot_read(monkeypatch):
+    save(builder="a:one", reviewer="a:one")
+    monkeypatch.setattr(t3, "_t3", lambda *args: subprocess.CompletedProcess(args, 1, "", "Thread typo is no longer available."))
+    with pytest.raises(SystemExit, match="Thread typo is no longer available"):
+        start(monkeypatch, "--chat", "typo")
     assert store.tasks() == []
 
 
