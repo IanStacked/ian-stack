@@ -47,7 +47,9 @@ Two things from Ian's own use decided it. Several builds can go on at once witho
 
 Each model's own memory works only for that model, and it is the model that chooses what to keep. Here every chat is saved word for word, whichever model it was with, as text files on your computer that you can read, search and delete.
 
-With each message, the check-in tells a chat what you said in your other chats on the project. Those are your own words. No model sums them up, because a summary can be wrong and the next chat would build on it. An earlier version had a lookup tool with a word index. It went: agents can already search text files.
+A chat starts with where those files are and why they are worth a look, and looks for itself. Nothing sums them up for it, because a summary can be wrong and the next chat would build on it.
+
+Two earlier versions did more. One had a lookup tool with a word index. It went: agents can already search text files. The other pasted what you had said in your other chats on the project into each message. Most of Ian's chats open in a folder of their own, so it almost never had anything to paste, and agents were already looking through the saved chats themselves.
 
 ## Naked setups stay separate
 

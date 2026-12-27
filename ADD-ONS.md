@@ -9,7 +9,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `working-together` | How Ian recommends working with agents, and patterns they fall into. The Factory's agents read it too |
 | `factory` | Installs the Factory, keeps it running, and tells chats about it |
 | `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code |
-| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are. With each message it runs the check-in: the chat gets what you said in your other chats on the project since the last one. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
+| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as `chat-title`. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
 | `push-guard` | Refuses a push that overwrites commits or deletes main, and a commit or push with a secret |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions |

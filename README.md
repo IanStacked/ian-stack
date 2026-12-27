@@ -10,8 +10,8 @@ Four tools, each in its own folder in [`tools/`](tools). Each does one job and
 works without the others:
 
 - [Context layer](tools/shared-memory): saves your
-  chats as text on your computer, and tells each chat what you said in your
-  other chats on the same project.
+  chats as text on your computer, where a new chat can look up what was
+  decided or tried in the others.
 - [Factory](tools/factory): takes a change you
   approved, has one agent build it and another review it, and brings back a
   pull request. Your project has to be on GitHub for this one.
