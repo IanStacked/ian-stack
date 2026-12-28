@@ -295,13 +295,13 @@ def test_the_real_program_with_two_projects_killed_in_the_middle_of_a_check(tmp_
         running.kill()
         running.wait()
         running = start()
-        until(lambda: worlds[1].merged(worlds[1].prs[1]))
+        log = landing.HOME / "log"
+        until(lambda: "o/a: trying again after an error" in log.read_text() and "o/b: landed #1" in log.read_text())
+        assert worlds[1].merged(worlds[1].prs[1])
     finally:
         running.terminate()
         os.killpg(os.getpgid(int(first.read_text())), signal.SIGKILL)  # as systemd does for the service
     assert running.wait(10) == 0
-    log = (landing.HOME / "log").read_text()
-    assert "o/a: trying again after an error" in log and "o/b: landed #1" in log
 
 
 def stand_in(folder):
