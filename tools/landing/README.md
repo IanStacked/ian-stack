@@ -13,7 +13,7 @@ A pull request is in line when it has the label `ready to land`. For each projec
 3. **Passed:** main moves to exactly the commit that was checked, and GitHub shows each pull request as merged.
 4. **Failed:** it tries them one at a time, each on top of what has landed. The ones that pass land. One that fails is sent back.
 
-If main moved during a check, or one of the pull requests was changed, closed or taken out of the line, the result isn't used and it starts over.
+If one of the pull requests is changed, closed or taken out of the line during a check, the check is stopped and Landing goes on with what is still in line. If main moved, the result isn't used and it starts over.
 
 **Sent back** means a comment on the pull request, and then the label comes off. The comment says what was seen: that the combination failed twice, whether main passes without the change, if that could be told, and what came into main since the branch last had it. Whoever fixes it works out the rest. The log stays on this computer, because a pull request can be public and a check can print anything. `landing show <pull request>` prints it.
 
@@ -21,7 +21,7 @@ If main moved during a check, or one of the pull requests was changed, closed or
 - **One built on another** goes in together with that one or after it, never before. Landing sees it from the commits: it waits as long as it shares some with another open pull request that aren't on main yet, unless it is the base of that one, which then has all of it or goes into its branch. If neither shows, both wait until one takes in the other's commits. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
 - **The checks that GitHub runs** on a pull request have to be done and good. Until then it stays in line and the others go on. Landing looks at them again just before main moves, because new ones take a few seconds to show up.
 - **A check that couldn't tell,** for whatever reason, ends with exit code 75 and prints the reason as its last line. The computer was too busy to judge, say, or a service couldn't be reached. That is neither a pass nor a failure: everything stays in line, nothing is tried alone or sent back, and it runs again 5 minutes later, while other projects go on. `landing show` gives the reason. 75 is the usual code for "try again later" (`EX_TEMPFAIL`). Every other code but 0 is a failure.
-- **A check that hangs** is stopped after 15 minutes and not run again. Everything in its process group ends with it. Something that moved itself out of that group goes on after the check is stopped.
+- **A check that hangs** holds up every project until somebody takes its pull request out of the line. Landing doesn't stop it by itself, because a clock can't tell frozen from slow. `landing show` says since when a check runs and where to read its output so far.
 - **A step that goes wrong three times in a row,** such as a push that GitHub refuses, sends back everything in line, so a jam reaches somebody. If GitHub can't be reached at all it keeps trying, and `landing show` says so.
 - **A pull request from a fork** is sent back, because its owner could still change it after your yes.
 
