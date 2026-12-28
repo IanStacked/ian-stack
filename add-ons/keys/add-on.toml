@@ -1,0 +1,10 @@
+about = "Gives a command one secret from Bitwarden without showing it to the chat, and makes narrow Cloudflare keys"
+
+page = "page.md"
+programs = ["bws"]
+
+[links]
+"{home}/.local/bin/keys" = "{tools}/keys/keys.py"
+
+[checks]
+"It can open Bitwarden" = ["{home}/.local/bin/keys"]

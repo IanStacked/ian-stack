@@ -1,0 +1,1 @@
+`keys` gives a command a secret without showing it to you: `keys run NAME -- COMMAND`, such as `keys run cloudflare-workers -- npx wrangler deploy`. Run `keys` to see which there are and how to make one. Publishing still waits for the person's yes.

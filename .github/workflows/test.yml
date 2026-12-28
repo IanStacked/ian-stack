@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ruff, ".", tools/factory, tools/landing, tools/shared-memory, tools/intake, tools/backups]
+        part: [ruff, ".", tools/factory, tools/landing, tools/shared-memory, tools/intake, tools/backups, tools/keys]
         os: [ubuntu-latest]
         include:
           - {part: tools/intake, python: "3.11"}  # the oldest it says it works with

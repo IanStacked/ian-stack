@@ -107,5 +107,9 @@ def t3(do, *args):
             heard.write(sys.stdin.read())
 
 
-programs = {"systemctl": systemctl, "launchctl": launchctl, "crontab": crontab, "uv": uv, "git": git, "gh": gh, "t3": t3}
+def bws(*args):
+    print("[]")
+
+
+programs = {"bws": bws, "systemctl": systemctl, "launchctl": launchctl, "crontab": crontab, "uv": uv, "git": git, "gh": gh, "t3": t3}
 sys.exit(programs[name](*args) if name in programs else 0)
