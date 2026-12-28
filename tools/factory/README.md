@@ -60,7 +60,7 @@ If the builder has commits that never got to the pull request before it was merg
 
 A question from the builder goes to the chat that asked, and that task waits for `factory fix`. So does a builder's or reviewer's run that fails, for whatever reason: the chat hears right away, with the reason. When git, GitHub or T3 Code gives an error, the Factory tries again quietly, and the chat hears after the third time in a row. Other tasks keep going.
 
-`factory fix` can name another builder or reviewer to carry on with. The same thread goes on with the new model, so the conversation and the work so far stay. After a reviewer failed, the tests run again and the review follows, without another turn of the builder.
+`factory fix` can name another builder or reviewer to carry on with. The same thread goes on with the new model, so the conversation and the work so far stay. After a reviewer failed, the review follows without another turn of the builder. It gets the test result there already is, passed or failed, and the tests run again only if there is a new commit. `factory fix` with words goes through the builder, and then they always run again.
 
 `factory cancel` ends a task at any point. Its tests are stopped and nothing new starts. The T3 Code command line can't interrupt an agent that is already at work, so the chat gets the thread to stop with T3 Code's own tool. Nothing is done with that agent's result. The branch and an open pull request stay as they are, except that Landing doesn't take it any more.
 
