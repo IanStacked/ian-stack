@@ -11,14 +11,16 @@ import pytest
 
 ROOM = Path(__file__).resolve().parent.parent / "room.py"
 linux = pytest.mark.skipif(sys.platform != "linux", reason="elsewhere it only runs the command")
-# room, with quick looks and with the pressure that a file says.
+# room, with quick looks and with the pressure that a file says. Each look takes the next line of it, and then the first again.
 MADE_UP = """
 import sys, time
 sys.path.insert(0, sys.argv.pop(1))
 import room
-past, count = [time.monotonic()], [0, 0, 0]
+past, count, calls = [time.monotonic()], [0, 0, 0], []
 def counters():
-    busy, short = map(float, open(room.HOME / "pressure").read().split())
+    lines = open(room.HOME / "pressure").read().splitlines()
+    busy, short = map(float, lines[len(calls) // 2 % len(lines)].split())  # a look calls this twice
+    calls.append(0)
     now = time.monotonic()
     ticks = (now - past[0]) * 1e6
     past[0] = now
@@ -42,8 +44,8 @@ class Computer:
         self.folder, self.runs = folder, []
         self.pressure(20)
 
-    def pressure(self, processors, memory=0):
-        (self.folder / "next").write_text(f"{processors} {memory}")
+    def pressure(self, *processors, memory=0):
+        (self.folder / "next").write_text("\n".join(f"{busy} {memory}" for busy in processors))
         (self.folder / "next").rename(self.folder / "pressure")
 
     def run(self, name, command="sleep 60"):
@@ -51,7 +53,8 @@ class Computer:
         env = {**os.environ, "ROOM_HOME": str(self.folder)}
         env.pop("ROOM", None)
         script = f"echo {name} >> {self.folder}/started; {command}"
-        run = subprocess.Popen([sys.executable, "-c", MADE_UP, str(ROOM.parent), "sh", "-c", script], env=env)
+        with open(self.folder / f"{name}-said", "w") as said:
+            run = subprocess.Popen([sys.executable, "-c", MADE_UP, str(ROOM.parent), "sh", "-c", script], env=env, stderr=said)
         self.runs.append(run)
         return run
 
@@ -88,9 +91,9 @@ def test_they_run_side_by_side_while_there_is_room_and_start_one_by_one(computer
 
 
 @linux
-@pytest.mark.parametrize("pressure", [(99, 0), (20, 50)])
-def test_nothing_new_starts_under_pressure_except_when_nothing_runs(computer, pressure):
-    computer.pressure(*pressure)
+@pytest.mark.parametrize("processors, memory", [(99, 0), (20, 50)])
+def test_nothing_new_starts_under_pressure_except_when_nothing_runs(computer, processors, memory):
+    computer.pressure(processors, memory=memory)
     first = computer.run("a", "sleep 2")
     until(lambda: computer.started() == ["a"])
     computer.run("b")
@@ -117,6 +120,19 @@ def test_under_lasting_pressure_the_newest_starts_over_and_the_oldest_goes_on(co
     computer.pressure(20)
     assert new.wait(10) == 3  # who called it sees only how it ended
     assert computer.started() == ["old", "new", "new"]
+    stopped = "room: stopped to make room, because the computer is too busy (processors 99% in use, 0% of the time short of memory). It starts over"
+    assert stopped in (computer.folder / "new-said").read_text().splitlines()
+
+
+@linux
+def test_a_short_spike_stops_nothing(computer):
+    computer.run("old")
+    until(lambda: computer.started() == ["old"])
+    computer.pressure(99, 20)  # every other look is high
+    computer.run("new")
+    until(lambda: computer.started() == ["old", "new"])
+    time.sleep(2)  # six looks
+    assert computer.started() == ["old", "new"]
 
 
 @linux
@@ -143,3 +159,8 @@ def test_the_real_one_runs_a_command_as_if_it_wasnt_there(tmp_path, script, code
     env.pop("ROOM", None)
     done = subprocess.run([ROOM, "sh", "-c", script], env=env, capture_output=True, text=True)
     assert (done.returncode, done.stdout, done.stderr) == (code, "said\n", "")
+
+
+def test_a_command_that_does_not_exist_ends_as_in_a_shell(tmp_path):
+    done = subprocess.run([ROOM, "nonesuch"], env={**os.environ, "ROOM_HOME": str(tmp_path)}, capture_output=True, text=True)
+    assert (done.returncode, done.stdout, done.stderr) == (127, "", "room: nonesuch: not found\n")

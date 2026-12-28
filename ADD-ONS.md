@@ -208,7 +208,7 @@ The base is [`connect/`](connect): the three setups in T3 Code, Claude's setting
 
 It runs the tests here and those of each tool, and [ruff](https://docs.astral.sh/ruff/), which finds likely mistakes in the Python code. The last line says what failed. `./check tools/factory` runs only that part, and `./check ruff` only ruff.
 
-GitHub runs the same parts on every pull request, and again on main after each merge, with Backups, the Factory and Landing on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
+GitHub runs the same parts, all but Room, on every pull request, and again on main after each merge, with Backups, the Factory and Landing on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
 
 ## Restore a computer
 

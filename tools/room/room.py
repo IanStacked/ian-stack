@@ -7,6 +7,7 @@ Heavy tests that start through it run side by side for as long as the computer k
 import ctypes
 import fcntl
 import os
+import shutil
 import signal
 import sys
 import time
@@ -110,7 +111,7 @@ def attempt(command):
             newest = running()[1:][-1:] == [mine]  # and not the only one, so something always finishes
             if newest and high(last) and high(pressure):
                 end()
-                say("stopped to make room, because the computer is too busy (processors %d%% in use, %d%% of the time short of memory). It starts over" % pressure)
+                say("stopped to make room, because the computer is too busy (processors %.0f%% in use, %.0f%% of the time short of memory). It starts over" % pressure)
                 return None
             last = pressure if newest else (0, 0)
 
@@ -119,6 +120,9 @@ def main():
     command = sys.argv[1:]
     if not command:
         sys.exit(__doc__.split("\n\n")[0])
+    if not shutil.which(command[0], os.F_OK):
+        say(f"{command[0]}: not found")
+        sys.exit(127)  # as a shell does
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it, and the command would too
     if "ROOM" in os.environ or not (STALLED.exists() and CHILDREN.exists()):
         os.execvp(command[0], command)  # part of a run already, or not on Linux
