@@ -224,7 +224,7 @@ Other chats are changing this project too. These builds of theirs are open now, 
 
 def no_landing(builds):
     return f"""
-This project has {builds} builds open and no Landing, so nothing tests them together before they merge. `landing on` turns it on, or says what is in the way. It needs a `./check` on main that runs the project's tests from a fresh clone. A small one that can be trusted is enough to start, and it can grow. This is quickest before the work piles up."""
+This project has {builds} builds open and no Landing, so nothing tests them together before they merge. `landing on` turns it on, once the project has a `./check` on main that runs its tests from a fresh clone. A small one that can be trusted is enough to start, and it can grow. This is quickest before the work piles up."""
 
 
 def ready(task_id, url, lands):
