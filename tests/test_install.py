@@ -182,6 +182,7 @@ class InstallTest(unittest.TestCase):
             self.note = shared_memory("check-in", "--chat", chat)
             return re.findall(r'^- "(.*)": (\d+) messages?, \S+_(\w+)\.txt$', self.note, re.M)
 
+        shared_memory("fill")  # the saved folder starts now, and skips what is older
         for chat in ("rye", "oats", "spelt"):
             writes(chat, "hello")
         shared_memory("fill")
