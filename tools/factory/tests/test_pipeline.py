@@ -191,6 +191,7 @@ def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatc
     monkeypatch.setattr(cli, "choose", lambda args, role, before: {role: "a:b", f"{role}_effort": "low"})
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
     monkeypatch.setattr(cli.shutil, "which", lambda program: f"/bin/{program}")
+    monkeypatch.setattr(github, "can_push", lambda repo: True)
 
     def start():
         """What it prints with the world's task as the only other build. Its own is over afterwards."""
@@ -212,8 +213,16 @@ def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatc
     monkeypatch.setattr(cli.shutil, "which", lambda program: None)
     assert "no Landing" not in start()
     monkeypatch.setattr(cli.shutil, "which", lambda program: f"/bin/{program}")
-    store.update(world.task, state="closed")
+    monkeypatch.setattr(github, "can_push", lambda repo: False)  # somebody else's project
     assert "no Landing" not in start()
+    monkeypatch.setattr(github, "can_push", lambda repo: True)
+    assert "no Landing" in start()
+
+    mine = store.get(world.task)
+    store.update(world.task, state="closed")
+    for other in ({"repo": "/elsewhere", "state": "building"}, {"state": "checking"}):  # the second is merged
+        store.add(**{name: mine[name] for name in ("repo", "request", "chat", "builder", "reviewer", "base", "tests")} | other)
+        assert "no Landing" not in start()
 
 
 def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_diff(world, monkeypatch, capsys):

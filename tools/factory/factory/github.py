@@ -118,6 +118,11 @@ def lands(folder):
     return LINE in [label["name"] for label in json.loads(run("gh", "label", "list", "--limit", "1000", "--json", "name", cwd=folder))]
 
 
+def can_push(folder):
+    """Whether the project is the person's own to change, and not somebody else's."""
+    return run("gh", "api", "repos/{owner}/{repo}", "--jq", ".permissions.push", cwd=folder) == "true"
+
+
 def join_line(url):
     run("gh", "pr", "edit", url, "--add-label", LINE)
 
