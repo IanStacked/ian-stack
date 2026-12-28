@@ -10,6 +10,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `repo-layer` | Gives chats three questions a project should be able to answer: is it healthy, does it really work, and what makes a mistake harder to repeat |
 | `factory` | Installs the Factory, keeps it running, and tells chats about it |
 | `landing` | Takes finished pull requests to main once they pass the project's `./check` together. Nothing changes until you or a chat turns it on for a project, with `landing on` in its folder. A chat tells you when it did. Off in the starter. Before you take it off your list, run `landing off` in each project, or the Factory keeps putting pull requests in a line that nobody works on |
+| `room` | The command `room`, which a project's heavy tests can start through, so they run side by side for as long as the computer keeps up. Nothing changes for a project that doesn't use it. Off in the starter |
 | `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code |
 | `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as `chat-title`. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
@@ -61,7 +62,7 @@ my-config/
       page.md
 ```
 
-An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. The five tools are in this repo, and any other that an add-on names is fetched from Ian's GitHub account.
+An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. The six tools are in this repo, and any other that an add-on names is fetched from Ian's GitHub account.
 
 Give it a short `README.md` that says it is built on [Ian Stack](https://github.com/IanStacked/ian-stack) and holds only what is yours, so whoever finds it knows where the rest comes from.
 

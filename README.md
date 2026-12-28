@@ -6,7 +6,7 @@ the app you talk to them in. You need T3 Code for this.
 
 ## What's here
 
-Five tools, each in its own folder in [`tools/`](tools). Each does one job and
+Six tools, each in its own folder in [`tools/`](tools). Each does one job and
 works without the others:
 
 - [Context layer](tools/shared-memory): saves your
@@ -17,6 +17,8 @@ works without the others:
   pull request. Your project has to be on GitHub for this one.
 - [Landing](tools/landing): takes finished pull requests to main, once they pass
   the project's tests together. You turn it on for each project.
+- [Room](tools/room): lets heavy tests run side by side for as long as the
+  computer keeps up, and holds back the rest.
 - [Intake](tools/intake): opens a chat when something
   breaks. It starts out watching only your backups, and you add the rest.
 - [Backups](tools/backups): saves it all every night.
