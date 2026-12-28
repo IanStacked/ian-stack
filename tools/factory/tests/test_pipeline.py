@@ -282,10 +282,10 @@ def test_the_full_check_is_left_to_landing_only_where_it_is_on(world, monkeypatc
     world.decide("fix", "Tighten it.")
     world.move(2)
     builder, review, _, recheck = world.sent
-    assert ("the project's quick tests" in builder) == ("Landing runs the project's full check" in builder) == bool(lands)
+    assert ("the project's quick tests" in builder) == ("a fresh reviewer plays the real product" in builder) == bool(lands)
     assert ("the project's full check from this folder" in builder) == (not lands)
     for message in (review, recheck):
-        assert ("</tests>\n\nThese were the quick tests." in message) == quick
+        assert ("</tests>\n\nThe builder ran the fast checks, and Landing runs the full one." in message) == quick
 
 
 def test_the_reviewer_gets_the_builders_newest_claim_to_verify(world):

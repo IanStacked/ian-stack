@@ -45,11 +45,13 @@ TESTS = "the command that runs the project's full check from this folder, includ
 
 TESTS_LANDS = "the command that runs the project's quick tests from this folder, such as the build and unit tests. The full check comes later, at Landing."
 
-BUILDER_LANDS = """Landing runs the project's full check before this reaches main, so while you work, the parts that cover your change are usually enough. Other builds are often waiting for the same computer.
+BUILDER_LANDS = """While you work, the project's fast checks and the small part you're changing are yours to run. After you, a fresh reviewer plays the real product the way a person would, and Landing runs the full check before this reaches main, so a full run here mostly repeats theirs.
+
+A check is there to pass when the behavior is right and fail when it's wrong. When one fails, the first question is which of the two is off: the product or the check. A failure that comes and goes can be a real bug that comes and goes.
 
 """
 
-REVIEWER_LANDS = """These were the quick tests. Landing runs the full check before this reaches main, so running all of it here mostly keeps other builds waiting. The parts that this change puts at risk can be worth running.
+REVIEWER_LANDS = """The builder ran the fast checks, and Landing runs the full one. Nobody has used this like a person yet, so that's your part, besides reading the change. Run the real product, go where the change shows and a bit beyond, and look at the screen. Anything wrong no matter what the product is meant to be is a break. Anything that's a matter of taste goes in your summary, for the person. Where this change adds or edits a check, see whether it still fails when the behavior is wrong.
 
 """
 
