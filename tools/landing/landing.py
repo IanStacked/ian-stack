@@ -14,7 +14,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -22,7 +21,6 @@ from pathlib import Path
 LABEL = "ready to land"  # a project uses Landing if it has this label, which is also how the Factory knows
 HOME = Path(os.environ.get("LANDING_HOME") or Path.home() / ".local/share/landing")  # a copy of each project, and what happened
 LOOK_SECONDS = 30
-LIMIT_MINUTES = 15  # for one run of ./check
 CANT_TELL = 75  # what ./check ends with if it couldn't tell. EX_TEMPFAIL, the usual code for "try again later"
 AGAIN_MINUTES = 5  # until the next try after that
 TRIES = 3  # errors in a row before the waiting pull requests hear of it
@@ -33,6 +31,10 @@ again = {}  # when a project gets its next turn, if its check couldn't tell
 
 class CantTell(Exception):
     """./check couldn't tell whether the commit is good, and this is the last line it printed."""
+
+
+class Changed(Exception):
+    """One of the pull requests that a check runs for isn't in line any more as it was."""
 
 
 def run(*command, cwd=None, text=None):
@@ -78,6 +80,11 @@ def in_line(copy):
     return [pr for pr in opened(copy) if LABEL in [label["name"] for label in pr["labels"]]]
 
 
+def still_in_line(copy, group):
+    now = {(pr["number"], pr["headRefOid"]) for pr in in_line(copy)}
+    return all((pr["number"], pr["headRefOid"]) in now for pr in group)
+
+
 def github_says(copy, pr):
     """Why the checks that GitHub runs on a pull request keep it waiting, or ""."""
     try:
@@ -103,6 +110,8 @@ def turn(copy):
     except CantTell as reason:
         again[copy] = time.monotonic() + AGAIN_MINUTES * 60
         say(copy, f"./check couldn't tell, so it runs again in {AGAIN_MINUTES} minutes: {reason}")
+    except Changed:
+        say(copy, "stopped the check, because what it ran for was changed, closed or taken out of the line")
     except Exception as error:
         errors[copy] = errors.get(copy, 0) + 1
         if errors[copy] < TRIES:
@@ -119,9 +128,10 @@ def land(copy, prs):
         return
     tip = git(copy, "rev-parse", "HEAD")
     say(copy, f"checking {numbers(group)} on top of {main[:7]}")
-    log, hung = check(copy, tip)
-    if log and not hung:
-        log, hung = check(copy, tip)
+    log = check(copy, tip, group)
+    if log:
+        say(copy, f"checking {numbers(group)} again, because it failed")
+        log = check(copy, tip, group)
         if not log:
             say(copy, f"{numbers(group)} failed once and then passed")
     if log and len(group) > 1:
@@ -129,10 +139,9 @@ def land(copy, prs):
         for pr in group:
             land(copy, [pr])
         return
-    why = log and explain(copy, group[0], main, hung)
+    why = log and explain(copy, group[0], main)
     git(copy, "fetch", "--prune", "origin")
-    now = {(pr["number"], pr["headRefOid"]) for pr in in_line(copy)}
-    same = git(copy, "rev-parse", "origin/HEAD") == main and all((pr["number"], pr["headRefOid"]) in now for pr in group)
+    same = git(copy, "rev-parse", "origin/HEAD") == main and still_in_line(copy, group)
     if not same or any(github_says(copy, pr) for pr in group):  # GitHub's checks can take a moment to appear
         return say(copy, f"main or one of {numbers(group)} changed during the check, so it starts over")
     if log:
@@ -199,46 +208,57 @@ def put(copy, commit):
     git(copy, "clean", "-ffdx")
 
 
-def check(copy, commit):
-    """Run ./check on a commit. Returns its log and whether it was still running at the limit, or ("", False) if it passed.
+def groups(pid):
+    """The process groups of a process and of all it started. A browser that a test opens has its own."""
+    found, rows = {pid}, [[int(word) for word in row.split()] for row in run("ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=").splitlines()]
+    while more := {row[0] for row in rows if row[1] in found} - found:
+        found |= more
+    return {pid} | {row[2] for row in rows if row[0] in found}
 
-    Raises CantTell if the check says so, which ends the project's turn: nothing is known about anything in line.
+
+def check(copy, commit, group):
+    """Run ./check on a commit, for these pull requests. Returns its log, or "" if it passed.
+
+    Raises CantTell if the check says so, and Changed if one of them leaves the line. Both end the project's turn.
     """
     if commit in passed:
-        return "", False
+        return ""
     put(copy, commit)
-    with tempfile.TemporaryFile("w+", errors="replace") as file:
+    with open(HOME / "output", "w+", errors="replace") as file:  # there for as long as the check runs
         output = {"stdin": subprocess.DEVNULL, "stdout": file, "stderr": subprocess.STDOUT}
         process = subprocess.Popen(["bash", "-lc", "./check"], cwd=copy, start_new_session=True, **output)
         try:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(LIMIT_MINUTES * 60)
+            while process.poll() is None:
+                try:
+                    process.wait(LOOK_SECONDS)
+                except subprocess.TimeoutExpired:
+                    with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):  # GitHub gave no answer
+                        if not still_in_line(copy, group):
+                            raise Changed from None
         finally:
-            code = process.poll()
-            with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing left in it; a Mac says it the second way
-                os.killpg(process.pid, signal.SIGKILL)  # what left the group ends when Landing does, if systemd runs it
-            process.wait()
+            for started in groups(process.pid):
+                with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing left in it; a Mac says it the second way
+                    os.killpg(started, signal.SIGKILL)
+            code = process.wait()
+            os.unlink(file.name)
         if code == 0:
             passed.add(commit)
-            return "", False
+            return ""
         file.seek(0)
         log = file.read()
         if code == CANT_TELL:
             raise CantTell((log.strip() or "it gave no reason").splitlines()[-1])
-        return f"{log}\n[{'still running, stopped' if code is None else f'exit {code}'}]", code is None
+        return f"{log}\n[exit {code}]"
 
 
-def explain(copy, pr, main, hung):
+def explain(copy, pr, main):
     """What was seen. Whoever fixes it works out the rest."""
-    if hung:
-        seen = f"was still running after {LIMIT_MINUTES} minutes and was stopped."
-    else:
-        try:
-            alone = "Main alone failed too, the one time it was checked." if check(copy, main)[0] else "Main alone passes."
-        except CantTell:
-            alone = "Whether main passes alone couldn't be told."
-        seen = f"failed twice. {alone}"
-    return (f"With this change on top of main ({main[:7]}), `./check` {seen} Merging main into the branch gives what was checked."
+    say(copy, f"checking main alone, because #{pr['number']} failed twice")
+    try:
+        alone = "Main alone failed too, the one time it was checked." if check(copy, main, [pr]) else "Main alone passes."
+    except CantTell:
+        alone = "Whether main passes alone couldn't be told."
+    return (f"With this change on top of main ({main[:7]}), `./check` failed twice. {alone} Merging main into the branch gives what was checked."
             f"\n\nWhat came into main since this branch last had it:\n\n{came_in(copy, pr, main) or 'Nothing.'}")  # fmt: skip
 
 
@@ -332,7 +352,10 @@ def show(args):
         print(f"{name(copy)}, in line:")
         for pr in in_line(copy):
             print(f"  #{pr['number']} {pr['title']} ({pr['headRefName']})", github_says(copy, pr))
-        print("lately:", *[line for line in lately if f" {name(copy)}: " in line][-10:], "", sep="\n  ")
+        lines = [line for line in lately if f" {name(copy)}: " in line][-10:]
+        if lines and ": checking " in lines[-1] and (HOME / "output").exists():
+            lines.append(f"That check is still running, and its output so far is in {HOME / 'output'}. Taking a pull request it runs for out of the line stops it.")
+        print("lately:", *lines, "", sep="\n  ")
 
 
 def work(args):

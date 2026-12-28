@@ -1,5 +1,6 @@
 """Real git and a real ./check, with a stand-in for GitHub that does what the real one was seen to do."""
 
+import argparse
 import json
 import os
 import signal
@@ -178,15 +179,42 @@ def test_nothing_is_claimed_about_main_if_its_check_could_not_tell(world):
     assert not bad["in"]
 
 
-def test_a_check_that_hangs_is_ended_and_not_tried_again(world, monkeypatch):
-    monkeypatch.setattr(landing, "LIMIT_MINUTES", 1 / 60)
-    one = world.change("one", 'echo waiting; sleep 99 & echo $! > "$RUNS.pid"; sleep 99')
+@pytest.mark.parametrize("event", ["dropped", "closed", "pushed"])
+def test_a_check_is_stopped_with_all_it_started_once_what_it_runs_for_changes(world, monkeypatch, capsys, event):
+    monkeypatch.setattr(landing, "LOOK_SECONDS", 0.2)
+    away = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(99)'"  # as a browser does
+    one, two = world.change("one", f'echo waiting; {away} & echo $! > "$RUNS.pid"; sleep 99'), world.change("two")
+    pid, github, looks, shown = Path(f"{world.runs}.pid"), world.gh, [], []
+
+    def gh(copy, kind, does, *args, **how):
+        if does == "list" and pid.exists() and pid.read_text() and not shown:
+            looks.append(1)
+            if len(looks) == 1:
+                raise RuntimeError("GitHub can't be reached")  # which is no reason to stop
+            shown.append(1)
+            landing.show(argparse.Namespace(pull_request=None))
+            shown.append((landing.HOME / "output").read_text())
+            if event == "dropped":
+                one["in"] = False
+            elif event == "closed":
+                del world.prs[1]
+            else:
+                sh(world.mine, "git checkout -q one")
+                world.push("one", "true")
+        return github(copy, kind, does, *args, **how)
+
+    monkeypatch.setattr(landing, "gh", gh)
     start = time.time()
     assert world.turn() == 1 and time.time() - start < 30
-    assert "was stopped" in one["said"][0] and "waiting" in landing.log_of(one["url"]).read_text() and not one["in"]
-    left = Path(f"{world.runs}.pid").read_text().strip()
-    state = subprocess.run(["ps", "-o", "stat=", "-p", left], capture_output=True, text=True).stdout
+    assert shown[1] == "waiting\n" and not one["said"] + two["said"] and two["in"]
+    said = capsys.readouterr().out
+    assert "checking #1, #2 on top of" in said and f"its output so far is in {landing.HOME / 'output'}." in said
+    state = subprocess.run(["ps", "-o", "stat=", "-p", pid.read_text().strip()], capture_output=True, text=True).stdout
     assert not state or state.startswith("Z")  # it can be dead and not yet cleared away
+    landing.show(argparse.Namespace(pull_request=None))
+    assert "still running" not in capsys.readouterr().out
+    assert world.turn() == 1
+    assert world.merged(two) and world.on("main", "t_one") == (event == "pushed")
 
 
 def test_one_built_on_another_lands_with_it_and_never_before(world):
@@ -250,7 +278,7 @@ def test_githubs_own_checks_have_to_be_done_and_good(world):
 def test_what_changes_during_a_check_does_not_land_on_its_result(world, monkeypatch, event):
     one, check = world.change("one"), landing.check
 
-    def during(copy, commit):
+    def during(copy, commit, group):
         monkeypatch.setattr(landing, "check", check)
         if event == "pushed":
             world.push("one", "true", "t_later")
@@ -260,7 +288,7 @@ def test_what_changes_during_a_check_does_not_land_on_its_result(world, monkeypa
             one["checks"] = ["pending"]
         else:
             sh(world.mine, "git checkout -q -b direct origin/main && echo true > t_direct && git add -A && git commit -qm x && git push -q origin HEAD:main")
-        return check(copy, commit)
+        return check(copy, commit, group)
 
     monkeypatch.setattr(landing, "check", during)
     world.turn()
