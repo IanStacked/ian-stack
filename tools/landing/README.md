@@ -38,7 +38,7 @@ The label is all that the two share. In a project that has it, `factory ship` pu
 
 ## Run it
 
-It needs Linux or macOS, Python 3.11, git and the GitHub command line signed in. The project needs a `./check` that runs all its tests from a fresh clone, and a main branch that you may push to.
+It needs Linux or macOS, Python 3.11, git and the GitHub command line signed in. The project needs a `./check` that runs all its tests from a fresh clone, and a main branch that you may push to. `landing on` refuses a project where you may not, or where GitHub only lets main change through a pull request or after required checks, even if you could bypass that.
 
 ```
 uv tool install .

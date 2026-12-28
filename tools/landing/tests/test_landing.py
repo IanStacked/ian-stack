@@ -265,6 +265,41 @@ def test_a_fork_does_not_land(world):
     assert not world.merged(one) and not one["in"] and "fork" in one["said"][0]
 
 
+OWNERS = "You can't push to o/new, so what lands there is up to its owners. Nothing changed."
+CLOSED = "Landing can't be used for o/new, because GitHub only lets its main branch change through a pull request or after checks of its own. Nothing changed."
+
+
+@pytest.mark.parametrize("may, rules, older, refused", [
+    ("ADMIN", ["DELETION", "NON_FAST_FORWARD"], None, ""),
+    ("WRITE", [], {"requiresApprovingReviews": False, "requiresStatusChecks": False}, ""),
+    ("READ", [], None, OWNERS),
+    ("ADMIN", ["DELETION", "PULL_REQUEST"], None, CLOSED),
+    ("ADMIN", ["REQUIRED_STATUS_CHECKS"], None, CLOSED),
+    ("ADMIN", [], {"requiresApprovingReviews": False, "requiresStatusChecks": True}, CLOSED),
+])  # fmt: skip
+def test_it_is_only_turned_on_where_it_could_push(world, monkeypatch, may, rules, older, refused):
+    real, labels = landing.run, []
+
+    def run(*command, **how):
+        if command[:3] == ("gh", "repo", "view"):
+            return "o/new"
+        if command[:3] == ("gh", "repo", "clone"):
+            return real("git", "clone", "-q", str(world.origin), command[4])
+        if command[:3] == ("gh", "api", "graphql"):
+            return json.dumps({"data": {"repository": {"viewerPermission": may, "defaultBranchRef": {"rules": {"nodes": [{"type": rule} for rule in rules]}, "branchProtectionRule": older}}}})
+        return real(*command, **how)
+    monkeypatch.setattr(landing, "run", run)
+    monkeypatch.setattr(landing, "gh", lambda copy, *args, **how: labels.append(args[:2]))
+    monkeypatch.setattr(sys, "argv", ["landing", "on"])
+    said = ""
+    try:
+        landing.main()
+    except SystemExit as stopped:
+        said = stopped.code
+    assert said == refused
+    assert (landing.HOME / "o/new").exists() == (not refused) and labels == ([] if refused else [("label", "create")])
+
+
 def test_the_real_program_with_two_projects_killed_in_the_middle_of_a_check(tmp_path, monkeypatch):
     """`a` never gets an answer from GitHub, and `b` has a change whose check hangs the first time."""
     monkeypatch.setattr(landing, "HOME", tmp_path / "home")

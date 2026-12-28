@@ -20,6 +20,8 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 
 In a project where [Landing](../landing) is on, which the Factory knows by the label `ready to land`, step 7 is different. `factory ship` also puts that label on, so the pull request lands without another step. The chat hears that it landed, or what Landing wrote when it sent it back, and not that it is ready or has a conflict. If neither happens for an hour, it hears that too. `factory ship --hold` opens the pull request without the label, for a change the person has to see first. It works at any moment until the change has landed, also while the pull request is being opened or waits in line. After that, `factory ship <task>` puts it in. `factory fix` with words and `factory cancel` take it out.
 
+In a project without Landing, `factory start` says so when another build is open there, from whichever chat, so that Landing can be on before the work piles up. It says nothing if the `landing` command isn't installed, or in a project where `landing on` would refuse: you may not push there, or GitHub only lets main change through a pull request or after required checks.
+
 ## Where a change is
 
 The code lays out a state machine. `states.py` lists every state a task can be in, who has it there, and where it can go from there, and the Factory runs on that list: the state picks what happens next, and a move that isn't in the list is refused. The code decides which moves are possible, so that no agent has to keep track of them. The agents decide what to do inside each step, such as how to build it and which findings to fix.
