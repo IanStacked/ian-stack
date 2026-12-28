@@ -11,7 +11,7 @@
 A key made here reaches the command as CLOUDFLARE_API_TOKEN, with CLOUDFLARE_ACCOUNT_ID. Any other secret in the Bitwarden
 project reaches it under its own name, such as OPENAI_API_KEY.
 
-To publish a Worker on its own domain: keys make my-site "Workers Scripts Write" "Workers Routes Write" --zone ID
+To publish a Worker on its own domain: keys make cloudflare-workers "Workers Scripts Write" "Workers Routes Write" --zone ID
 """
 
 import argparse
@@ -126,7 +126,7 @@ def show():
 
 def make(name, permissions, zones):
     if not re.fullmatch("[a-z0-9][a-z0-9-]*", name):
-        stop("a name has only small letters, digits and hyphens, such as my-site.")
+        stop("a name has only small letters, digits and hyphens, such as cloudflare-workers.")
     if bad := [zone for zone in zones if not re.fullmatch("[0-9a-f]{32}", zone)]:
         stop(f"{bad[0]} isn't the id of a zone. Those have 32 characters, and are on the domain's overview page at Cloudflare.")
     rows = everything()

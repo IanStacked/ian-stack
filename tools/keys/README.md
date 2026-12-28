@@ -3,15 +3,15 @@
 Lets agents use a secret without handling it. A secret stays in [Bitwarden Secrets Manager](https://bitwarden.com/products/secrets-manager/), and one command gets it for as long as it runs:
 
 ```
-keys run my-site -- npx wrangler deploy
+keys run cloudflare-workers -- npx wrangler deploy
 ```
 
-If the command prints the key, `[my-site, blanked out]` shows in its place, so it doesn't end up in a saved chat. Everything else, and the exit code, comes through as it is.
+If the command prints the key, `[cloudflare-workers, blanked out]` shows in its place, so it doesn't end up in a saved chat. Everything else, and the exit code, comes through as it is.
 
 If there is no Cloudflare key for the job yet, an agent makes one that can do only what it names:
 
 ```
-keys make my-site "Workers Scripts Write" "Workers Routes Write" --zone ID
+keys make cloudflare-workers "Workers Scripts Write" "Workers Routes Write" --zone ID
 ```
 
 | Command | What it does |
@@ -49,7 +49,7 @@ Only you can do this, once:
 
 It needs the two permissions above: Workers Scripts Write on the account and Workers Routes Write on the domain, as [Cloudflare says](https://developers.cloudflare.com/workers/authorization/workers/). The id of the zone, which is what Cloudflare calls a domain, is on its overview page there. `keys` shows it for each key that has one, so an agent can look it up from an earlier key.
 
-- **The key covers all Workers in the account,** because Cloudflare can't limit custom domains to one Worker yet.
+- **One key serves every Worker on the domain,** so one called `cloudflare-workers` is enough. Cloudflare can't limit custom domains to one Worker yet, and the key can change any Worker in the account.
 - **A Worker that uses more may need more.** Creating a D1 database takes `D1 Write`, for example. If a permission is missing, `keys drop` the key and make it again with that one added. A name that Cloudflare doesn't have gets you the closest ones.
 - **Wrangler asks nothing,** because it writes to `keys` and not to a terminal. If the domain already belongs to another Worker or has a DNS record, it takes it over without asking.
 
