@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Tells a chat where else the person has written since their last message here. Keeps how long each saved chat was then."""
+import json
+import os
+import re
+from pathlib import Path
+
+chat = os.environ["SHARED_MEMORY_CHAT"]
+had = Path.home() / "ian-stack/chats-seen" / chat
+now = {file: file.stat().st_size for file in Path.home().glob("ian-stack/data/chats/*.txt")}
+before = json.loads(had.read_text()) if had.exists() else {file.name: size for file, size in now.items()}
+
+news = []
+for file, size in now.items():
+    seen = before.get(file.name, 0)
+    if size > seen:
+        saved = file.read_bytes()[:size]
+        wrote = re.findall(rb"^=== person, ([\d: -]+)\n(?!/compact\n(?:\n===|\Z))", saved[seen:], re.M)
+        if wrote and not saved.startswith(f"chat {chat}\n".encode()):
+            name = re.findall(rb"^=== name.*\n(.*)", saved, re.M)[-1:] or [b"no name yet"]
+            messages = "1 message" if len(wrote) == 1 else f"{len(wrote)} messages"
+            news.append((wrote[-1], f'- "{name[0].decode(errors="replace")}": {messages}, {file.name}'))
+
+if news:
+    note = "Since the person last wrote here, they also wrote in these chats. What they decided there may change things here:"
+    lines = [line for _, line in sorted(news, reverse=True)]
+    for at, line in enumerate(lines):
+        if len(f"{note}\n{line}".encode()) > 1450:  # the check-in cuts what is longer than 1500
+            note += f"\n- and {len(lines) - at} older"
+            break
+        note += f"\n{line}"
+    print(note)
+
+had.parent.mkdir(parents=True, exist_ok=True)
+had.write_text(json.dumps({file.name: size for file, size in now.items()}))

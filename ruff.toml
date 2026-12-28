@@ -1,6 +1,6 @@
 # What ruff looks for: likely mistakes (F, B) and code that Python can't read (E9). Not style.
 target-version = "py311"  # the oldest that a tool here says it works with
-extend-include = ["install", "add-ons/chat-title/chat-title", "tests/stand-in", "tools/intake/examples/**"]
+extend-include = ["install", "add-ons/chat-title/chat-title", "add-ons/other-chats/other-chats", "tests/stand-in", "tools/intake/examples/**"]
 
 [lint]
 select = ["E9", "F", "B"]

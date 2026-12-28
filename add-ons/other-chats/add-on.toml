@@ -1,0 +1,6 @@
+about = "Tells a chat which other chats the person has written in since their last message here"
+needs = ["context-layer"]
+uninstall = ["rm", "-rf", "{home}/ian-stack/chats-seen"]  # how far each chat has heard of the others
+
+[links]
+"{home}/.config/shared-memory/add-ons/other-chats" = "other-chats"
