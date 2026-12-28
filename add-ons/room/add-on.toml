@@ -1,0 +1,4 @@
+about = "Lets heavy tests run side by side for as long as the computer keeps up"
+
+[links]
+"{home}/.local/bin/room" = "{tools}/room/room.py"

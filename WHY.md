@@ -59,6 +59,17 @@ The line is a label on GitHub, and no other record of it is kept. So Landing wor
 
 GitHub has a merge queue of its own, but not for repos that belong to a person instead of an organization.
 
+## Room looks at the computer, not at the test
+
+Browser tests took turns, one at a time, because some failed falsely on a busy computer. On December 27, 2026, eleven runs waited in that line while the computer was mostly idle, and Landing was one of them, so nothing landed in any project.
+
+Any fixed number of slots, or a guess at what a test needs, is wrong again with the next test. How busy the computer is right now can be measured, and it is the same measure for every test. So the next one starts while that is low, and the newest is stopped when it stays too high.
+
+Two things from an earlier system of Ian's shaped it:
+
+- **It counts how much of all processors is in use,** not how long work waits for one. That went up when a test kept to a few processors and queued behind itself, with most of the others idle.
+- **It stops a test and never freezes it.** A game runs on real time, so one that was frozen would fail when nothing is broken.
+
 ## Memory is plain text
 
 Each model's own memory works only for that model, and it is the model that chooses what to keep. Here every chat is saved word for word, whichever model it was with, as text files on your computer that you can read, search and delete.
@@ -73,7 +84,7 @@ Naked is our name for the setups T3 Code already had: the plain models, with not
 
 ## Light tools and add-ons, not one big one
 
-The context layer, the Factory, Landing, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
+The context layer, the Factory, Landing, Room, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
 
 The first four were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 

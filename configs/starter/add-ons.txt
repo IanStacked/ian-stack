@@ -26,4 +26,5 @@ backups-late
 
 # Off until you have what they need
 # phone  a Telegram bot, in ~/.config/intake/telegram.toml
+# room  a project whose heavy tests start through it
 # landing  a project with a ./check that runs all its tests. Turn it on there with `landing on`

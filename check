@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./check           ruff and the tests of every folder that has them, all at the same time. GitHub runs the same ones.
+# ./check           ruff and the tests of every folder that has them, all at the same time. GitHub runs the same ones, all but tools/room.
 # ./check PART...   only these: ruff, or a folder with tests, such as . or tools/factory
 
 cd "$(dirname "$0")" || exit
