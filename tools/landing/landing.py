@@ -23,9 +23,16 @@ LABEL = "ready to land"  # a project uses Landing if it has this label, which is
 HOME = Path(os.environ.get("LANDING_HOME") or Path.home() / ".local/share/landing")  # a copy of each project, and what happened
 LOOK_SECONDS = 30
 LIMIT_MINUTES = 15  # for one run of ./check
+CANT_TELL = 75  # what ./check ends with if it couldn't tell. EX_TEMPFAIL, the usual code for "try again later"
+AGAIN_MINUTES = 5  # until the next try after that
 TRIES = 3  # errors in a row before the waiting pull requests hear of it
 
 errors, passed, said = {}, set(), {}  # errors in a row by project, commits that passed, the last line by project
+again = {}  # when a project gets its next turn, if its check couldn't tell
+
+
+class CantTell(Exception):
+    """./check couldn't tell whether the commit is good, and this is the last line it printed."""
 
 
 def run(*command, cwd=None, text=None):
@@ -87,12 +94,15 @@ def numbers(prs):
 
 
 def turn(copy):
-    if not (prs := in_line(copy)):
+    if time.monotonic() < again.get(copy, 0) or not (prs := in_line(copy)):
         return
     try:
         for pr in [pr for pr in prs if pr["isCrossRepository"]]:
             send_back(copy, pr, "It comes from a fork, where somebody else can change it after your yes.")
         land(copy, [pr for pr in prs if not pr["isCrossRepository"]])
+    except CantTell as reason:
+        again[copy] = time.monotonic() + AGAIN_MINUTES * 60
+        say(copy, f"./check couldn't tell, so it runs again in {AGAIN_MINUTES} minutes: {reason}")
     except Exception as error:
         errors[copy] = errors.get(copy, 0) + 1
         if errors[copy] < TRIES:
@@ -190,7 +200,10 @@ def put(copy, commit):
 
 
 def check(copy, commit):
-    """Run ./check on a commit. Returns its log and whether it was still running at the limit, or ("", False) if it passed."""
+    """Run ./check on a commit. Returns its log and whether it was still running at the limit, or ("", False) if it passed.
+
+    Raises CantTell if the check says so, which ends the project's turn: nothing is known about anything in line.
+    """
     if commit in passed:
         return "", False
     put(copy, commit)
@@ -209,7 +222,10 @@ def check(copy, commit):
             passed.add(commit)
             return "", False
         file.seek(0)
-        return f"{file.read()}\n[{'still running, stopped' if code is None else f'exit {code}'}]", code is None
+        log = file.read()
+        if code == CANT_TELL:
+            raise CantTell((log.strip() or "it gave no reason").splitlines()[-1])
+        return f"{log}\n[{'still running, stopped' if code is None else f'exit {code}'}]", code is None
 
 
 def explain(copy, pr, main, hung):
@@ -217,7 +233,11 @@ def explain(copy, pr, main, hung):
     if hung:
         seen = f"was still running after {LIMIT_MINUTES} minutes and was stopped."
     else:
-        seen = f"failed twice. Main alone {'failed too, the one time it was checked' if check(copy, main)[0] else 'passes'}."
+        try:
+            alone = "Main alone failed too, the one time it was checked." if check(copy, main)[0] else "Main alone passes."
+        except CantTell:
+            alone = "Whether main passes alone couldn't be told."
+        seen = f"failed twice. {alone}"
     return (f"With this change on top of main ({main[:7]}), `./check` {seen} Merging main into the branch gives what was checked."
             f"\n\nWhat came into main since this branch last had it:\n\n{came_in(copy, pr, main) or 'Nothing.'}")  # fmt: skip
 
@@ -314,7 +334,8 @@ def work(args):
 
 
 def main():
-    about = f"Takes finished pull requests to main once they pass ./check together. One is in line when it has the label `{LABEL}`."
+    about = f"Takes finished pull requests to main once they pass ./check together. One is in line when it has the label `{LABEL}`. "
+    about += f"A ./check that couldn't tell exits with {CANT_TELL} and its reason as the last line, and runs again later."
     parser = argparse.ArgumentParser(prog="landing", description=about)
     commands = parser.add_subparsers(metavar="command", required=True)
     for command, do, help in (
