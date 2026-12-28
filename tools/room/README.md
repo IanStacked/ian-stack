@@ -8,7 +8,7 @@ It counts no slots and knows nothing about what it runs. It looks at the compute
 2. **The pressure is high:** nothing new starts, unless nothing is running.
 3. **It stays high,** for two looks in a row: the newest one is stopped, with everything it started, and goes to the back of the line. The oldest is never stopped, so something always finishes.
 
-High is 95% of the processors in use, or something standing still for lack of memory 10% of the time. Those two lines at the top of [`room.py`](room.py) are the only settings, and they are about the computer.
+High is 95% of all processors in use, or something standing still for lack of memory 10% of the time. Those lines at the top of [`room.py`](room.py) are the settings, and they are about the computer. On Ian's, with 24 processor threads and 29 GB, three full browser checks of a game ran together just under them. A fourth took free memory from 8 to 4 GB and went over both, so it was stopped and ran later.
 
 ## In a test
 
@@ -18,7 +18,9 @@ A test can put itself in line, so nobody has to remember to, and just run where 
 [ -n "$ROOM" ] || ! command -v room > /dev/null || exec room "$0" "$@"
 ```
 
-`ROOM` is set in everything it runs. A `room` inside another one runs its command right away, because the outer one has the room already.
+In Node, `process.execve` does what `exec` does here. `ROOM` is set in everything it runs. A `room` inside another one runs its command right away, because the outer one has the room already.
+
+Put it around the heavy part and not the whole check, because all that is in it starts over after a stop.
 
 It can be stopped at any moment and start over, without a chance to clean up, so it has to be a command that this can't hurt. What it printed before the stop stays above the new start.
 
