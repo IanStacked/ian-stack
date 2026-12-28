@@ -10,7 +10,7 @@ from .readers import Unreadable
 
 
 def asked(hook, readers, left_out=()):
-    """(chat, folder) of the chat a person just wrote in, or None when this is not that."""
+    """(chat, folder) of the chat a message was just sent in, whoever sent it, or None when this is not that."""
     own = hook.get("session_id") or hook["conversationId"]
     # Antigravity runs its hook before every model call; the first after a message is number 0.
     if hook.get("invocationNum") or hook.get("rootConversationId", own) != own:
@@ -22,11 +22,11 @@ def asked(hook, readers, left_out=()):
         return None
     for reader in readers:
         try:
-            thread, by_person = reader.thread(own) if hasattr(reader, "thread") else (None, False)
+            thread = reader.thread(own) if hasattr(reader, "thread") else None
         except Unreadable:
             continue                                # an update changed T3's store; other chats go on
         if thread:
-            return (thread, hook["cwd"]) if by_person else None
+            return thread, hook["cwd"]
     return own, hook["cwd"]
 
 

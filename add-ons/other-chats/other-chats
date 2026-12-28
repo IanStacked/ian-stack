@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tells a chat where else the person has written since their last message here. Keeps how long each saved chat was then."""
+"""Tells a chat where else the person has written since it last ran. Keeps how long each saved chat was then."""
 import json
 import os
 import re
@@ -22,7 +22,7 @@ for file, size in now.items():
             news.append((wrote[-1], f'- "{name[0].decode(errors="replace")}": {messages}, {file.name}'))
 
 if news:
-    note = "Since the person last wrote here, they also wrote in these chats. What they decided there may change things here:"
+    note = "Since this chat last ran, the person also wrote in these chats. What they decided there may change things here:"
     lines = [line for _, line in sorted(news, reverse=True)]
     for at, line in enumerate(lines):
         if len(f"{note}\n{line}".encode()) > 1450:  # the check-in cuts what is longer than 1500
