@@ -20,11 +20,17 @@ If main moved during a check, or one of the pull requests was changed, closed or
 - **A clash with main** is sent back with the files and what changed them. One that clashes with another in line waits until that one has landed, and then hears it.
 - **One built on another** goes in together with that one or after it, never before. Landing sees it from the commits: it waits as long as it shares some with another open pull request that aren't on main yet, unless it is the base of that one, which then has all of it or goes into its branch. If neither shows, both wait until one takes in the other's commits. Landing aims it at main just before main moves, because GitHub keeps it open otherwise.
 - **The checks that GitHub runs** on a pull request have to be done and good. Until then it stays in line and the others go on. Landing looks at them again just before main moves, because new ones take a few seconds to show up.
-- **A check that hangs** is stopped after 15 minutes and not run again. Everything in its process group ends with it.
+- **A check that hangs** is stopped after 15 minutes and not run again. Everything in its process group ends with it. Something that moved itself out of that group goes on after the check is stopped.
 - **A step that goes wrong three times in a row,** such as a push that GitHub refuses, sends back everything in line, so a jam reaches somebody. If GitHub can't be reached at all it keeps trying, and `landing show` says so.
 - **A pull request from a fork** is sent back, because its owner could still change it after your yes.
 
 After the push, GitHub runs its checks on main again, on the last commit of it. So when several land together, only the newest one has them on its own merge commit.
+
+## Where a pull request is
+
+The code decides which moves are possible, so only what passed `./check` can land, and agents decide what to do about one that comes back. Landing saves no state, because the label on GitHub is the only one there is, so a restart can't lose it.
+
+`landing show` says where each one is right now, and why one in line isn't landing yet. `factory show` says who has each change that the Factory built, and the [Factory's README](../factory/README.md) has the map of its states, which is tested against its code.
 
 ## With the Factory
 

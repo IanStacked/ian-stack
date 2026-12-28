@@ -20,6 +20,34 @@ Works with any model and in any repo. Our own checks run on our side, and anythi
 
 In a project where [Landing](../landing) is on, which the Factory knows by the label `ready to land`, step 7 is different. `factory ship` also puts that label on, so the pull request lands without another step. The chat hears that it landed, or what Landing wrote when it sent it back, and not that it is ready or has a conflict. If neither happens for an hour, it hears that too. `factory ship --hold` opens the pull request without the label, for a change the person has to see first. It works at any moment until the change has landed, also while the pull request is being opened or waits in line. After that, `factory ship <task>` puts it in. `factory fix` with words and `factory cancel` take it out.
 
+## Where a change is
+
+The code lays out a state machine. `states.py` lists every state a task can be in, who has it there, and where it can go from there, and the Factory runs on that list: the state picks what happens next, and a move that isn't in the list is refused. The code decides which moves are possible, so that no agent has to keep track of them. The agents decide what to do inside each step, such as how to build it and which findings to fix.
+
+| State | Who has it | What it means | Goes on to |
+|---|---|---|---|
+| `queued` | the Factory | It is saved, and work on it hasn't started. | `building` |
+| `building` | the builder | The builder works on the brief, or on what the chat said. | `testing` |
+| `testing` | the Factory | The project's tests run on what was built. | `reviewing`, `building` |
+| `reviewing` | the reviewer | The reviewer reads the change and the test result. | `waiting` |
+| `waiting` | its chat | The chat has a review to decide on, a question from the builder, or an error that stopped the task. | `building`, `shipping`, `queued`, `testing`, `following`, `checking` |
+| `shipping` | the Factory | It is pushed, and the pull request is opened or updated. | `following`, `testing` |
+| `following` | the Factory | The pull request is open, and the Factory watches it, for example while its checks run. | `building`, `checking` |
+| `blocked` | its chat | A check on the pull request failed, or it has a conflict. The chat was told. | `building`, `checking` |
+| `ready` | its chat | The pull request can be merged. The chat was told. | `building`, `checking` |
+| `in line` | Landing | The pull request has the label `ready to land`. | `building`, `checking` |
+| `sent back` | its chat | Landing took the label off and said why on the pull request, or somebody else took it off. | `building`, `checking` |
+| `on hold` | the person | It was shipped with `--hold`, so that the person sees it first. | `building`, `checking` |
+| `checking` | the Factory | It is merged, and the Factory waits for the checks that run after that. | `merged` |
+| `merged` | nobody | It is over. |  |
+| `closed` | nobody | It is over: cancelled, or the pull request was closed without merging. |  |
+
+While the pull request is open, it goes between these as GitHub shows it: `following`, `blocked`, `ready`, `in line`, `sent back`, `on hold`. From every state that isn't over, a task can also go to these, when it needs the chat or is cancelled: `waiting`, `closed`.
+
+`factory show` prints where every change is, who has it now and for how long. A test compares this table with the code.
+
+## Between chats
+
 When other chats have builds in the same project, the review report ends with a list of them: those open now, and those merged since this one started. Each has its id, its chat's title, the start of its brief and where it stands. `factory start` prints the same list, and the message that a pull request is ready to merge has it too.
 
 If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
@@ -97,11 +125,12 @@ A default effort belongs to the default model: a task that names another model g
 
 The builder and the reviewer are ordinary T3 Code threads, so they can be opened there too. The Factory settles each one when its part is done, so one that is still open is at work or stuck.
 
-`factory show` lists every task, and `factory show <task>` prints every step of one: the brief, what each agent was told and answered, the tests, the review, the decisions and the pull request. Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
+`factory show` lists every task, those that aren't over first, and `factory show <task>` prints every step of one: the brief, what each agent was told and answered, the tests, the review, the decisions and the pull request. Everything is saved in `~/.local/share/factory`, or the folder in `FACTORY_HOME`.
 
 ## The code
 
 - `pipeline.py` is what happens to a task, one move at a time.
+- `states.py` is where a task can be, who has it there, and which moves there are.
 - `store.py` is the record, a row per task and a row per step, and reads the default models.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
 - `guard.py` puts the guard in place, and `guard.sh` is the guard.

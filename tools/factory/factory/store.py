@@ -8,13 +8,16 @@ import sqlite3
 import time
 from pathlib import Path
 
+from . import states
+
 HOME = Path(os.environ.get("FACTORY_HOME") or Path.home() / ".local/share/factory")
 
 SCHEMA = """
 create table if not exists tasks (
   id text primary key,
   created real not null,
-  state text not null,      -- queued, building, waiting, shipping, following, ready, checking, merged, closed
+  state text not null,      -- one of states.py
+  since real not null default 0,      -- when it got there; 0 if that was before this was kept
   repo text not null,       -- the checkout the request was made in
   request text not null,    -- the brief from the chat
   conversation text not null default '', -- what the person wrote in the home chat, saved at `factory start`
@@ -72,10 +75,11 @@ def connect():
     db.execute("pragma journal_mode = wal")
     db.executescript(SCHEMA)
     there = [column["name"] for column in db.execute("pragma table_info(tasks)")]
-    for name in ("builder_effort", "reviewer_effort", "conversation", "review_thread", "review_worktree", "reviewed_commit", "decision"):
+    texts = ("builder_effort", "reviewer_effort", "conversation", "review_thread", "review_worktree", "reviewed_commit", "decision")
+    for name, kind in [*((name, "text not null default ''") for name in texts), ("since", "real not null default 0")]:
         if name not in there:  # a record from before this column existed
             try:
-                db.execute(f"alter table tasks add column {name} text not null default ''")
+                db.execute(f"alter table tasks add column {name} {kind}")
             except sqlite3.OperationalError as error:
                 if "duplicate column" not in str(error):  # another connection has just added it
                     raise
@@ -83,7 +87,7 @@ def connect():
 
 
 def add(**fields):
-    fields = {"id": secrets.token_hex(3), "created": time.time(), "state": "queued", **fields}
+    fields = {"id": secrets.token_hex(3), "created": time.time(), "since": time.time(), "state": "queued", **fields}
     names = ", ".join(fields)
     marks = ", ".join("?" * len(fields))
     db = connect()
@@ -110,11 +114,24 @@ def tasks():
 
 
 def update(task_id, **fields):
-    """A closed task stays closed, because `factory cancel` can close one while a step of it is still at work."""
+    """Change a task. A move that states.py doesn't have is refused, and then nothing of it is saved.
+
+    That can happen to a step of the Factory's when `factory cancel` or `factory fix` moved the task while it was at work.
+    """
     db = connect()
-    names = ", ".join("state = case state when 'closed' then state else ? end" if name == "state" else f"{name} = ?" for name in fields)
-    db.execute(f"update tasks set {names} where id = ?", [*fields.values(), task_id])
+    db.execute("begin immediate")  # so that nobody else moves it between the look and the change
+    was = db.execute("select state from tasks where id = ?", [task_id]).fetchone()["state"]
+    to = fields.get("state", was)
+    allowed = states.can_go(was, to)
+    if allowed:
+        if to != was:
+            fields["since"] = time.time()
+        names = ", ".join(f"{name} = ?" for name in fields)
+        db.execute(f"update tasks set {names} where id = ?", [*fields.values(), task_id])
+    db.execute("commit")
     db.close()
+    if not allowed:
+        raise RuntimeError(f"Task {task_id} is {was}, and can't go from there to {to}.")
 
 
 def check_open(task_id):
