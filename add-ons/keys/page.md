@@ -1,0 +1,1 @@
+`keys` gives a command a secret, such as the Cloudflare key to publish with, without showing it to you: `keys run my-site -- npx wrangler deploy`. Run `keys` to see which there are and how to make one. Publishing still waits for the person's yes.

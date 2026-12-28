@@ -42,6 +42,7 @@ class InstallTest(unittest.TestCase):
         computer.bring()
         computer.config("all", *ALL)
         computer.put(".config/intake/telegram.toml", "made up")
+        computer.put(".config/keys/access-token", "made up")
         return computer
 
     def works(self, done):
@@ -49,7 +50,7 @@ class InstallTest(unittest.TestCase):
 
     def changing(self):
         """The commands so far that change something."""
-        return [c for c in self.computer.calls() if c != "crontab -l" and " is-active " not in c]
+        return [c for c in self.computer.calls() if c != "crontab -l" and " is-active " not in c and not c.startswith("bws ")]
 
     # Starting from nothing
 
@@ -87,7 +88,7 @@ class InstallTest(unittest.TestCase):
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
         together = page("working-together")
         factory = (REPO / "tools/factory/factory/page.md").read_text()
-        chats = "\n".join([together, page("repo-layer"), factory, page("plan-limits"), page("context-layer"), page("landing")])
+        chats = "\n".join([together, page("repo-layer"), factory, page("plan-limits"), page("context-layer"), page("keys"), page("landing")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]

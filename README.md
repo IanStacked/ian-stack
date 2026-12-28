@@ -6,7 +6,7 @@ the app you talk to them in. You need T3 Code for this.
 
 ## What's here
 
-Six tools, each in its own folder in [`tools/`](tools). Each does one job and
+Seven tools, each in its own folder in [`tools/`](tools). Each does one job and
 works without the others:
 
 - [Context layer](tools/shared-memory): saves your
@@ -22,6 +22,8 @@ works without the others:
 - [Intake](tools/intake): opens a chat when something
   breaks. It starts out watching only your backups, and you add the rest.
 - [Backups](tools/backups): saves it all every night.
+- [Keys](tools/keys): lets agents use a secret, such as the key to publish
+  with, without handling it. The secrets stay in Bitwarden.
 
 And what connects them:
 

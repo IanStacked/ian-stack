@@ -70,6 +70,14 @@ Two things from an earlier system of Ian's shaped it:
 - **It counts how much of all processors is in use,** not how long work waits for one. That went up when a test kept to a few processors and queued behind itself, with most of the others idle.
 - **It stops a test and never freezes it.** A game runs on real time, so one that was frozen would fail when nothing is broken.
 
+## Keys stops accidents, and says so
+
+Chats don't share keys, so every chat that published something asked Ian for a Cloudflare token again. An earlier system of Ian's had solved half of it: it made narrow keys by itself and kept them in Bitwarden. But using one was left to each project, and each had a script of its own that loaded every secret to get at one.
+
+So Keys is mostly the other half: one command gets one key. It has no service, no queue and no timer, which the earlier one had, because nothing here needs them.
+
+It isn't a wall. Agents run under your account, so whatever Keys can open, they can too. A separate user account would change that, and Ian chose to start without one, because these keys can be cancelled and made again.
+
 ## Memory is plain text
 
 Each model's own memory works only for that model, and it is the model that chooses what to keep. Here every chat is saved word for word, whichever model it was with, as text files on your computer that you can read, search and delete.
@@ -84,7 +92,7 @@ Naked is our name for the setups T3 Code already had: the plain models, with not
 
 ## Light tools and add-ons, not one big one
 
-The context layer, the Factory, Landing, Room, Intake and Backups each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
+The context layer, the Factory, Landing, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
 
 The first four were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 
