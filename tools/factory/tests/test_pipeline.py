@@ -267,25 +267,27 @@ def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_di
     assert world.settled == ["builder-thread", "reviewer-thread"] * 2
 
 
-@pytest.mark.parametrize("lands, given, quick", [(True, "", True), (False, "", False), (None, "", False), (True, "true", False)])
-def test_the_full_check_is_left_to_landing_only_where_it_is_on(world, monkeypatch, lands, given, quick):
-    """`lands` is None when GitHub can't say at the start. A command given at the start may be the full check."""
+@pytest.mark.parametrize("lands, given, named", [(True, "", "true"), (True, "true", ""), (True, "", ""), (False, "", "true"), (None, "", "true")])
+def test_the_full_check_is_left_to_landing_only_where_it_is_on(world, monkeypatch, lands, given, named):
+    """`lands` is None when GitHub can't say at the start."""
     world.lands = lands is not False
     known = github.lands
+    first = build(world)
     if lands is None:
         monkeypatch.setattr(github, "lands", fails(RuntimeError("no internet")))
     store.update(world.task, tests=given)
     world.move()
     monkeypatch.setattr(github, "lands", known)
-    world.results = [build(world), CLEAN, build(world, "two.py"), CLEAN]
+    world.results = [lambda: {**first(), "tests": named}, CLEAN, build(world, "two.py"), CLEAN]
     world.move(2)
     world.decide("fix", "Tighten it.")
     world.move(2)
     builder, review, _, recheck = world.sent
     assert ("the project's quick tests" in builder) == ("a fresh reviewer plays the real product" in builder) == bool(lands)
     assert ("the project's full check from this folder" in builder) == (not lands)
-    for message in (review, recheck):
-        assert ("</tests>\n\nThe builder ran the fast checks, and Landing runs the full one." in message) == quick
+    plays = "Nobody has used this like a person yet"
+    assert (plays in review) == bool(lands)
+    assert plays not in recheck  # the same reviewer has it already, and has used it by then
 
 
 def test_the_reviewer_gets_the_builders_newest_claim_to_verify(world):

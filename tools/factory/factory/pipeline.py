@@ -277,10 +277,8 @@ def format_findings(breaks, can_go):
 def review(task):
     """Have the reviewer look at the change, then send the report to the home chat."""
     lands = github.lands(task["repo"])  # before the reviewer, because an error here starts this over
-    ran, builder_text = last_step(task, "tests"), last_step(task, "from builder")["text"]
-    tests = ran["text"]
-    # Only the builder was asked for quick tests. What `factory start --tests` named can be the full check.
-    quick = lands and task["quick"] and not task["tests"] and ran["data"].get("command")
+    tests, builder_text = last_step(task, "tests")["text"], last_step(task, "from builder")["text"]
+    quick = lands and task["quick"]
     commit = github.head(task["worktree"])
     existing = thread_of(task, "reviewer")
     review_worktree = task["review_worktree"] or (t3.folder(existing) if existing else "")
@@ -291,7 +289,7 @@ def review(task):
         new = {"thread": existing}
         if recheck:
             directives = [s["text"] for s in store.steps(task["id"]) if s["kind"] == "answer" and s["text"]]  # empty is only "try again"
-            message = words.recheck(directives[-1] if directives else "", task["reviewed_commit"], tests, builder_text, quick)
+            message = words.recheck(directives[-1] if directives else "", task["reviewed_commit"], tests, builder_text)
         else:  # first review was interrupted after T3 created its thread and branch
             message = words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text, quick)
     else:

@@ -100,7 +100,7 @@ The project's test results on this commit:
 Your own question tool, if you have one, reaches nobody."""
 
 
-def recheck(directive, since_commit, tests, builder_text, quick):
+def recheck(directive, since_commit, tests, builder_text):
     return f"""The chat that asked for this work read your earlier report and sent this directive to the builder:
 
 <directive>
@@ -113,7 +113,7 @@ def recheck(directive, since_commit, tests, builder_text, quick):
 {tests}
 </tests>
 
-{REVIEWER_LANDS if quick else ""}{_claim(builder_text)}Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
+{_claim(builder_text)}Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
 
 
 def _bullet(items):
