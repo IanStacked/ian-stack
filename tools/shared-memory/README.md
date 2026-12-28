@@ -44,7 +44,7 @@ An agent tool runs it each time a message is sent and gives the chat what it pri
 
 Any other tool can run `shared-memory check-in --chat ID --folder FOLDER`, which prints plain text.
 
-In T3 Code a chat is the thread, whichever model it is on. A message an agent sent runs nothing.
+In T3 Code a chat is the thread, whichever model it is on. The check-in runs for every message, also one that an agent or a program sent.
 
 ### Add-ons
 

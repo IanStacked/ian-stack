@@ -13,7 +13,8 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code |
 | `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as `chat-title`. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
-| `page-changes` | Tells a chat that is already open which lines of its pages are new and which are gone, once, with your next message. After a big change it points to the whole text |
+| `page-changes` | Tells a chat that is already open which lines of its pages are new and which are gone, once, the next time it runs. After a big change it points to the whole text |
+| `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in. Not in the starter yet |
 | `push-guard` | Refuses a push that overwrites commits or deletes main, and a commit or push with a secret |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions |
 | `keep-transcripts` | Claude keeps its own transcripts for ten years |
@@ -38,7 +39,7 @@ To add a page, put a folder in your own config:
    "{home}/.local/share/factory/pages/2-how-i-work.md" = "page.md"
    ```
 3. Add `how-i-work` to `~/my-config/add-ons.txt`, where you want it read, and take `working-together` off if yours replaces it.
-4. Run `./install`. New chats have it, and open ones hear of it with your next message.
+4. Run `./install`. New chats have it, and open ones hear of it the next time they run.
 
 To edit `working-together` instead, copy its folder from `add-ons/` here to `~/my-config/add-ons/` and change the copy.
 

@@ -3,9 +3,11 @@
 import json
 import os
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +17,8 @@ from computer import REPO, Computer
 
 # Every add-on, in the order of the starter config, also the ones that are off in it.
 LISTED = [line.lstrip("# ").split()[0] for line in (REPO / "configs/starter/add-ons.txt").read_text().splitlines() if line]
-ALL = [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
+TRIED = ["other-chats"]  # on Ian's own setup first, so not in the starter yet
+ALL = TRIED + [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
 # The person's, and what Backups keeps about its runs.
 STAYS = (".config/backups/list.toml", ".config/backups/list.last-run.json", ".config/shared-memory/leave-out")
 
@@ -151,6 +154,71 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(told("one"), "")
         pages("Bake rye.", "mine")
         self.assertFalse((self.computer.home / "ian-stack/pages-seen").exists())
+
+    def test_an_open_chat_hears_where_else_the_person_wrote(self):
+        self.computer.config("mine", "context-layer", "other-chats")
+        self.works(self.computer.install("mine"))
+        home, clock = self.computer.home, iter(range(60))
+
+        def line(chat, **more):
+            transcript = home / f"transcripts/{chat}/{chat}.jsonl"  # each chat in a folder of its own
+            transcript.parent.mkdir(parents=True, exist_ok=True)
+            about = {**more, "timestamp": f"2099-01-01T12:{next(clock):02}:00.000Z", "cwd": f"/scratch/{chat}"}
+            with transcript.open("a") as file:
+                file.write(json.dumps(about, separators=(",", ":")) + "\n")
+
+        def writes(chat, text, who="human"):
+            line(chat, type="user", message={"role": "user", "content": text}, origin={"kind": who})
+
+        def shared_memory(*args):
+            done = subprocess.run([sys.executable, "-m", "shared_memory", "--data", home / "ian-stack/data",
+                                   "--chats", home / "transcripts", *args], capture_output=True, text=True,
+                                  env={**self.computer.env, "PYTHONPATH": str(REPO / "tools/shared-memory")})  # fmt: skip
+            self.works(done)
+            return done.stdout
+
+        def told(chat):
+            """Which chats it hears of, and how many messages, in order."""
+            self.note = shared_memory("check-in", "--chat", chat)
+            return re.findall(r'^- "(.*)": (\d+) messages?, \S+_(\w+)\.txt$', self.note, re.M)
+
+        shared_memory("fill")  # the saved folder starts now, and skips what is older
+        for chat in ("rye", "oats", "spelt"):
+            writes(chat, "hello")
+        shared_memory("fill")
+        self.assertEqual(told("rye"), [])  # its first message
+        writes("rye", "bake")
+        writes("oats", "no more oats")
+        line("oats", type="custom-title", customTitle="Oats")
+        shared_memory("fill")
+        writes("oats", "no, some oats")  # not saved yet when rye hears of the first
+        self.assertEqual(told("rye"), [("Oats", "1", "oats")])
+        writes("rye", "bake more")
+        shared_memory("fill")
+        self.assertEqual(told("rye"), [("Oats", "1", "oats")])
+        self.assertEqual(told("rye"), [])
+        writes("oats", "/compact")
+        writes("spelt", "a note from an agent", who="peer")
+        line("spelt", type="assistant", message={"role": "assistant", "content": [{"type": "text", "text": "Noted."}]})
+        shared_memory("fill")
+        self.assertEqual(told("rye"), [])
+        writes("spelt", "one")
+        writes("oats", "/compact")
+        writes("oats", "two")
+        writes("spelt", "/compact keep the recipe")
+        shared_memory("fill")
+        self.assertEqual(told("rye"), [("no name yet", "2", "spelt"), ("Oats", "1", "oats")])
+        for at in range(20):
+            writes(f"new{at}", "hello")
+            line(f"new{at}", type="custom-title", customTitle="é" * 40)
+        shared_memory("fill")
+        heard = [chat for _, _, chat in told("rye")]
+        self.assertEqual(heard, [f"new{19 - at}" for at in range(len(heard))])
+        self.assertIn(f"\n- and {20 - len(heard)} older\n", self.note)
+        self.assertNotIn("[cut", self.note)
+        self.computer.config("mine", "context-layer")
+        self.works(self.computer.install("mine"))
+        self.assertFalse((home / "ian-stack/chats-seen").exists())
 
     # Turning one off
 

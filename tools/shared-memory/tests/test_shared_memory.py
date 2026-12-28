@@ -430,25 +430,24 @@ def session(world, thread, native):
                    (thread, json.dumps({"nativeThreadRef": {"nativeId": native}})))
 
 
-def test_a_t3_chat_is_its_thread_on_every_model_and_only_a_persons_message_counts(world, monkeypatch):
+def test_a_t3_chat_is_its_thread_on_every_model_whoever_sent_the_message(world, monkeypatch):
     add_on(world, "chat", "echo for $SHARED_MEMORY_CHAT")
     def hook(**about):
         return check(world, stdin={"cwd": "/code/bakery", **about}, monkeypatch=monkeypatch)
+    claude = {"session_id": "s-claude", "transcript_path": "/x/claude.jsonl"}
     codex = {"session_id": "s-codex", "transcript_path": "/x/codex.jsonl"}
     gemini = {"conversationId": "s-gemini", "rootConversationId": "s-gemini", "transcriptPath": "/x/g.jsonl",
               "hookEventName": "PreInvocation", "lastUserInput": "hi"}
     world.thread("t-1")
-    session(world, "t-1", "s-codex")
-    world.item("t-1", NOW, "user_message", text="add rye")
-    assert "for t-1\n" in hook(**codex)
-    world.item("t-1", NOW + 6, "user_message", createdBy="agent", text="status?")
-    assert hook(**codex) == ""
-    world.item("t-1", NOW + 7, "user_message", model="model-b", text="go on")
-    session(world, "t-1", "s-gemini")
-    assert hook(session_id="helper", transcript_path=None) == ""
-    assert json.loads(hook(**gemini, invocationNum=1)) == {}
-    step, = json.loads(hook(**gemini, invocationNum=0))["injectSteps"]
-    assert "for t-1\n" in step["systemMessage"]["systemMessage"]
+    for native in ("s-claude", "s-codex", "s-gemini"):
+        session(world, "t-1", native)
+    for at, sender in enumerate(("user", "agent", "system")):
+        world.item("t-1", NOW + at, "user_message", createdBy=sender, text="status?")
+        assert "for t-1\n" in hook(**claude) and "for t-1\n" in hook(**codex)
+        assert hook(session_id="helper", transcript_path=None) == ""
+        assert json.loads(hook(**gemini, invocationNum=1)) == {}
+        step, = json.loads(hook(**gemini, invocationNum=0))["injectSteps"]
+        assert "for t-1\n" in step["systemMessage"]["systemMessage"]
     assert "for own\n" in hook(session_id="own", transcript_path="/x/own.jsonl")
 
 
