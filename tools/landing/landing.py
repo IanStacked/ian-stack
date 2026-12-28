@@ -255,8 +255,27 @@ def copy_of(folder):
     return HOME / run("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner", cwd=folder)
 
 
+def refusal(copy):
+    """Why Landing can't push to the project's main branch, or ""."""
+    query = """query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission defaultBranchRef {
+        rules(first: 100) { nodes { type } } branchProtectionRule { requiresApprovingReviews requiresStatusChecks } } } }"""
+    owner, project = name(copy).split("/")
+    answer = json.loads(run("gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={project}"))
+    repo = answer["data"]["repository"]
+    if repo["viewerPermission"] not in ("ADMIN", "MAINTAIN", "WRITE"):
+        return f"You can't push to {name(copy)}, so what lands there is up to its owners."
+    main = repo["defaultBranchRef"]
+    rules = {rule["type"] for rule in main["rules"]["nodes"]}
+    older = main["branchProtectionRule"] or {}  # branch protection, which isn't among the rules
+    if rules & {"PULL_REQUEST", "REQUIRED_STATUS_CHECKS"} or any(older.values()):
+        return f"Landing can't be used for {name(copy)}, because GitHub only lets its main branch change through a pull request or after checks of its own."
+    return ""
+
+
 def turn_on(args):
     copy = copy_of(args.folder)
+    if why := refusal(copy):
+        sys.exit(f"{why} Nothing changed.")
     if not copy.exists():
         run("gh", "repo", "clone", name(copy), str(copy))
     if not os.access(copy / "check", os.X_OK):

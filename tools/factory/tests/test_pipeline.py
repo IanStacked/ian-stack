@@ -191,7 +191,7 @@ def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatc
     monkeypatch.setattr(cli, "choose", lambda args, role, before: {role: "a:b", f"{role}_effort": "low"})
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
     monkeypatch.setattr(cli.shutil, "which", lambda program: f"/bin/{program}")
-    monkeypatch.setattr(github, "can_push", lambda repo: True)
+    monkeypatch.setattr(github, "can_use_landing", lambda repo: True)
 
     def start():
         """What it prints with the world's task as the only other build. Its own is over afterwards."""
@@ -213,9 +213,9 @@ def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatc
     monkeypatch.setattr(cli.shutil, "which", lambda program: None)
     assert "no Landing" not in start()
     monkeypatch.setattr(cli.shutil, "which", lambda program: f"/bin/{program}")
-    monkeypatch.setattr(github, "can_push", lambda repo: False)  # somebody else's project
+    monkeypatch.setattr(github, "can_use_landing", lambda repo: False)  # such as somebody else's project
     assert "no Landing" not in start()
-    monkeypatch.setattr(github, "can_push", lambda repo: True)
+    monkeypatch.setattr(github, "can_use_landing", lambda repo: True)
     assert "no Landing" in start()
 
     mine = store.get(world.task)
@@ -223,6 +223,20 @@ def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatc
     for other in ({"repo": "/elsewhere", "state": "building"}, {"state": "checking"}):  # the second is merged
         store.add(**{name: mine[name] for name in ("repo", "request", "chat", "builder", "reviewer", "base", "tests")} | other)
         assert "no Landing" not in start()
+
+
+@pytest.mark.parametrize("may, rules, older, usable", [
+    ("ADMIN", ["DELETION", "NON_FAST_FORWARD"], None, True),
+    ("WRITE", [], {"requiresApprovingReviews": False, "requiresStatusChecks": False}, True),
+    ("READ", [], None, False),
+    ("ADMIN", ["DELETION", "PULL_REQUEST"], None, False),
+    ("ADMIN", ["REQUIRED_STATUS_CHECKS"], None, False),
+    ("ADMIN", [], {"requiresApprovingReviews": True, "requiresStatusChecks": False}, False),
+])  # fmt: skip
+def test_where_landing_can_be_used(monkeypatch, may, rules, older, usable):
+    answer = {"data": {"repository": {"viewerPermission": may, "defaultBranchRef": {"rules": {"nodes": [{"type": rule} for rule in rules]}, "branchProtectionRule": older}}}}
+    monkeypatch.setattr(github, "run", lambda *command, **how: json.dumps(answer))
+    assert github.can_use_landing("/repo") is usable
 
 
 def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_diff(world, monkeypatch, capsys):

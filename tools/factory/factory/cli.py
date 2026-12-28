@@ -60,7 +60,7 @@ def start(args):
     print(pipeline.others(store.get(task)))
     builds = sum(t["repo"] == repo and t["state"] not in ("checking", *states.OVER) for t in store.tasks())
     with contextlib.suppress(RuntimeError):  # GitHub can't be asked, and the task is saved all the same
-        if builds > 1 and shutil.which("landing") and github.can_push(repo) and not github.lands(repo):
+        if builds > 1 and shutil.which("landing") and github.can_use_landing(repo) and not github.lands(repo):
             print(says.no_landing(builds))
     if lock := store.hold_lock():
         lock.close()

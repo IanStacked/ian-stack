@@ -39,7 +39,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(github, "checkout_of", lambda folder: "/repo")
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
     monkeypatch.setattr(github, "lands", lambda repo: False)
-    monkeypatch.setattr(github, "can_push", lambda repo: True)
+    monkeypatch.setattr(github, "can_use_landing", lambda repo: True)
     monkeypatch.delenv(t3.CHAT_VARIABLE, raising=False)
 
 

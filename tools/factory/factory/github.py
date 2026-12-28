@@ -118,9 +118,17 @@ def lands(folder):
     return LINE in [label["name"] for label in json.loads(run("gh", "label", "list", "--limit", "1000", "--json", "name", cwd=folder))]
 
 
-def can_push(folder):
-    """Whether the project is the person's own to change, and not somebody else's."""
-    return run("gh", "api", "repos/{owner}/{repo}", "--jq", ".permissions.push", cwd=folder) == "true"
+def can_use_landing(folder):
+    """Whether Landing could push to the main branch: the person may, and GitHub doesn't want a pull request or checks first."""
+    query = """query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission defaultBranchRef {
+        rules(first: 100) { nodes { type } } branchProtectionRule { requiresApprovingReviews requiresStatusChecks } } } }"""
+    asked = run("gh", "api", "graphql", "-f", f"query={query}", "-F", "owner={owner}", "-F", "name={repo}", cwd=folder)
+    repo = json.loads(asked)["data"]["repository"]
+    main = repo["defaultBranchRef"]
+    rules = {rule["type"] for rule in main["rules"]["nodes"]}
+    older = main["branchProtectionRule"] or {}  # branch protection, which isn't among the rules
+    closed = rules & {"PULL_REQUEST", "REQUIRED_STATUS_CHECKS"} or any(older.values())
+    return repo["viewerPermission"] in ("ADMIN", "MAINTAIN", "WRITE") and not closed
 
 
 def join_line(url):
