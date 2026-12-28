@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -1182,33 +1183,45 @@ def running(tmp_path, monkeypatch):
     return task, gone
 
 
-@pytest.mark.parametrize("last, limit, ending", [
-    ("true", 1, "passed"), ("exit 3", 1, "FAILED, exit 3"), ("sleep 60", 0.001, "FAILED, stopped at the 0.001-minute limit"),
-])  # fmt: skip
-def test_a_test_run_ends_with_everything_it_started(running, monkeypatch, last, limit, ending):
+@pytest.mark.parametrize("last, ending", [("true", "passed"), ("exit 3", "FAILED, exit 3")])
+def test_a_test_run_ends_with_everything_it_started(running, last, ending):
     task, gone = running
-    monkeypatch.setattr(pipeline, "TEST_TIMEOUT_MINUTES", limit)
     pipeline.run_tests(task, f"echo $$ > group; echo begun; sleep 60 & {last}")
     step = store.steps(task["id"])[-1]
     assert step["data"]["ending"] == ending and step["text"].endswith("begun") and step["data"]["passed"] == (ending == "passed")
     assert gone() and not pipeline.test_runs
 
 
-@pytest.mark.parametrize("command, limit", [("true", 1), ("exit 3", 1), ("sleep 60", 0.001)])
-def test_a_test_run_records_when_its_process_ran(running, monkeypatch, command, limit):
+@pytest.mark.parametrize("frozen", [False, True])
+def test_the_chat_hears_once_of_a_long_test_run_and_can_end_it(running, monkeypatch, frozen):
+    task, gone = running
+    told, tries = [], []
+
+    def tell(chat, message):
+        tries.append(chat)
+        if len(tries) == 1:
+            raise RuntimeError("T3 Code: not now")
+        told.append(message)
+        assert Path(re.search(r"output so far is in (\S+),", message)[1]).read_text() == "begun\n"
+        if frozen:
+            subprocess.run(re.search(r"`(kill .*?)`", message)[1], shell=True, check=True)
+    monkeypatch.setattr(t3, "tell", tell)
+    monkeypatch.setattr(pipeline, "LONG_TEST_MINUTES", 0)
+    monkeypatch.setattr(pipeline, "POLL_SECONDS", 0)
+    pipeline.run_tests({**task, "chat": "chat"}, f"echo $$ > group; echo begun; sleep 60 & sleep {60 if frozen else 4}")
+    step = store.steps(task["id"])[-1]
+    assert len(told) == 1 and step["data"]["ending"] == ("FAILED, exit -9" if frozen else "passed")
+    assert step["text"].endswith("begun") and store.get(task["id"])["state"] != "closed" and gone()
+
+
+@pytest.mark.parametrize("command", ["true", "exit 3"])
+def test_a_test_run_records_when_its_process_ran(running, monkeypatch, command):
     task, _ = running
-    monkeypatch.setattr(pipeline, "TEST_TIMEOUT_MINUTES", limit)
-    checks, stops = [], []
-    check_open, stop_group = store.check_open, pipeline.stop_group
+    checks, check_open = [], store.check_open
     monkeypatch.setattr(store, "check_open", lambda task_id: (checks.append(time.time()), check_open(task_id)))
-    monkeypatch.setattr(pipeline, "stop_group", lambda process: (stop_group(process), stops.append(time.time())))
     pipeline.run_tests(task, command)
     data = store.steps(task["id"])[-1]["data"]
-    assert checks[0] <= data["started_at"] < data["finished_at"]
-    if command == "sleep 60":
-        assert data["finished_at"] >= stops[0]
-    else:
-        assert data["finished_at"] <= checks[-1]
+    assert checks[0] <= data["started_at"] < data["finished_at"] <= checks[-1]
 
 
 def test_no_test_run_has_no_times(running):
