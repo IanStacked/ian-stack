@@ -161,6 +161,25 @@ def test_the_real_one_runs_a_command_as_if_it_wasnt_there(tmp_path, script, code
     assert (done.returncode, done.stdout, done.stderr) == (code, "said\n", "")
 
 
+def test_a_script_that_puts_itself_in_line_runs_once_where_nothing_can_be_measured(tmp_path):
+    room, script = tmp_path / "room", tmp_path / "script"
+    room.write_text(f"""#!{sys.executable}
+import sys
+sys.path.insert(0, {str(ROOM.parent)!r})
+import room
+room.STALLED = room.Path("/nonexistent")
+room.main()
+""")
+    line = next(line for line in (ROOM.parent / "README.md").read_text().splitlines() if 'exec room "$0"' in line)
+    script.write_text(f"#!/bin/sh\necho start >&2\n{line}\necho said $*\n")
+    room.chmod(0o755)
+    script.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    env.pop("ROOM", None)
+    done = subprocess.run([script, "it"], env=env, capture_output=True, text=True, timeout=10)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "said it\n", "start\nstart\n")  # itself, and once through room
+
+
 def test_a_command_that_does_not_exist_ends_as_in_a_shell(tmp_path):
     done = subprocess.run([ROOM, "nonesuch"], env={**os.environ, "ROOM_HOME": str(tmp_path)}, capture_output=True, text=True)
     assert (done.returncode, done.stdout, done.stderr) == (127, "", "room: nonesuch: not found\n")

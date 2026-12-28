@@ -125,6 +125,7 @@ def main():
         sys.exit(127)  # as a shell does
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it, and the command would too
     if "ROOM" in os.environ or not (STALLED.exists() and CHILDREN.exists()):
+        os.environ["ROOM"] = "1"  # or a script that starts itself again through room would never stop
         os.execvp(command[0], command)  # part of a run already, or not on Linux
     HOME.mkdir(exist_ok=True)
     ctypes.CDLL(None).prctl(36, 1)  # PR_SET_CHILD_SUBREAPER, which end() needs
