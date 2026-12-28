@@ -120,8 +120,12 @@ def review_title(task):
 
 def start(task):
     github.git(task["repo"], "fetch", "origin", task["base"])
-    todo = words.build(task["request"], task["conversation"], task["chat"], branch_of(task), f"origin/{task['base']}")
-    store.update(task["id"], state="building", todo=f"{todo}\n\n{task['todo']}".strip())
+    try:
+        lands = github.lands(task["repo"])
+    except RuntimeError:  # GitHub can't say, and then the full check runs before the review
+        lands = False
+    todo = words.build(task["request"], task["conversation"], task["chat"], branch_of(task), f"origin/{task['base']}", lands)
+    store.update(task["id"], state="building", quick=int(lands), todo=f"{todo}\n\n{task['todo']}".strip())
 
 
 # Building: the builder, the tests, the advisory reviewer.
@@ -267,7 +271,10 @@ def format_findings(breaks, can_go):
 def review(task):
     """Have the reviewer look at the change, then send the report to the home chat."""
     lands = github.lands(task["repo"])  # before the reviewer, because an error here starts this over
-    tests, builder_text = last_step(task, "tests")["text"], last_step(task, "from builder")["text"]
+    ran, builder_text = last_step(task, "tests"), last_step(task, "from builder")["text"]
+    tests = ran["text"]
+    # Only the builder was asked for quick tests. What `factory start --tests` named can be the full check.
+    quick = lands and task["quick"] and not task["tests"] and ran["data"].get("command")
     commit = github.head(task["worktree"])
     existing = thread_of(task, "reviewer")
     review_worktree = task["review_worktree"] or (t3.folder(existing) if existing else "")
@@ -278,11 +285,11 @@ def review(task):
         new = {"thread": existing}
         if recheck:
             directives = [s["text"] for s in store.steps(task["id"]) if s["kind"] == "answer" and s["text"]]  # empty is only "try again"
-            message = words.recheck(directives[-1] if directives else "", task["reviewed_commit"], tests, builder_text)
+            message = words.recheck(directives[-1] if directives else "", task["reviewed_commit"], tests, builder_text, quick)
         else:  # first review was interrupted after T3 created its thread and branch
-            message = words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text)
+            message = words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text, quick)
     else:
-        message = store.pages() + words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text)
+        message = store.pages() + words.review(task["request"], task["conversation"], task["chat"], f"origin/{task['base']}", tests, builder_text, quick)
         branch = f"{branch_of(task)}-review"
         # The commit, not the branch name: T3 Code takes GitHub's copy of a pushed branch, which is the older one.
         new = {
