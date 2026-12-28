@@ -1010,6 +1010,8 @@ def test_the_chat_hears_when_the_work_went_into_a_finished_branch(world, monkeyp
     world.ship_first()
     world.told.clear()
     store.update(world.task, base="factory/first")
+    store.add(repo=repo, request="Menu", chat="menu", builder="a:b", reviewer="c:d", base="main", tests="", state="merged")
+    monkeypatch.setattr(t3, "title", lambda chat, if_open=False: chat)
     monkeypatch.setattr(github, "merged_into", lambda repo, branch: "" if order == "base still open" else "main")
     sh(repo, "git checkout -q -b factory/first && git commit -q --allow-empty -m first")
     base_lands = "git checkout -q main && git merge -q --no-ff --no-edit factory/first && git push -q origin main"
@@ -1022,7 +1024,10 @@ def test_the_chat_hears_when_the_work_went_into_a_finished_branch(world, monkeyp
     world.pr |= {"state": "MERGED", "mergeCommit": {"oid": github.git(repo, "rev-parse", "factory/first")}}
     pipeline.run(world.task)
     news = f"The pull request was merged into factory/first, but that branch had already been merged into main, so this work has not reached main: {PR}"
-    assert world.told == ([said(world, news)] if lost else [])
+    if lost:  # there is something to repair here, so nothing about the other chat
+        assert world.told == [said(world, news)]
+    else:
+        assert len(world.told) == 1 and "another open chat" in world.told[0]
     assert (news in pipeline.last_step(store.get(world.task), "merged")["text"]) == lost
 
 
