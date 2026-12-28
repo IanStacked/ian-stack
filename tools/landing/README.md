@@ -28,17 +28,9 @@ After the push, GitHub runs its checks on main again, on the last commit of it. 
 
 ## Where a pull request is
 
-The code lays out a state machine here too. The code decides which moves are possible, such as that only what passed `./check` can land, and the agents decide what to do about one that was sent back. Landing saves no state of its own: the label and the pull request on GitHub show it, so a restart can't lose it. This table describes what happens.
+The code decides which moves are possible, so only what passed `./check` can land, and agents decide what to do about one that comes back. Landing saves no state, because the label on GitHub is the only one there is, so a restart can't lose it.
 
-| State | Who has it | What it means | Goes on to |
-|---|---|---|---|
-| `in line` | Landing | It has the label, and goes into the next check. | `landed`, `sent back`, `waiting`, `out of line` |
-| `waiting` | GitHub, or whoever has the one it waits for | It has the label, but its checks on GitHub aren't good yet, or it is built on another one that hasn't landed, or clashes with another in line. | `in line`, `sent back`, `out of line` |
-| `sent back` | whoever put it in line | A comment on it says why, and the label is off. | `in line` |
-| `out of line` | whoever took it out, or the person when it is on hold | It has no label. | `in line` |
-| `landed` | nobody | Main has it. | |
-
-`landing show` prints who is in line, and `factory show` who has each change that the Factory built.
+`landing show` says where each one is right now, and why one in line isn't landing yet. `factory show` says who has each change that the Factory built, and the [Factory's README](../factory/README.md) has the map of its states, which is tested against its code.
 
 ## With the Factory
 

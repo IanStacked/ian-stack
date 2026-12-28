@@ -155,7 +155,9 @@ def combine(copy, prs):
             if not files:
                 raise
             git(copy, "merge", "--abort")
-            if not group:  # else it clashes with another in line, and with main once that one has landed
+            if group:  # it clashes with main once the one in line has landed, and hears it then
+                say(copy, f"waiting: #{pr['number']}, which clashes with {'one of ' if len(group) > 1 else ''}{numbers(group)}")
+            else:
                 listed, news = "\n".join(f"- {file}" for file in files), came_in(copy, pr, main, files)
                 send_back(copy, pr, f"It conflicts with main in:\n\n{listed}\n\nWhat changed those on main since this branch last had it:\n\n{news}")
     if left:
