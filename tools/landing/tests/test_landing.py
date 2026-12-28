@@ -86,7 +86,7 @@ class World:
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     monkeypatch.setattr(landing, "HOME", tmp_path / "home")
-    for memory in ("errors", "passed", "said"):
+    for memory in ("errors", "passed", "said", "again"):
         monkeypatch.setattr(landing, memory, type(getattr(landing, memory))())
     w = World(tmp_path)
     monkeypatch.setenv("RUNS", str(w.runs))
@@ -145,6 +145,37 @@ def test_a_check_that_fails_once_is_run_again(world):
     one = world.change("one", 'grep -c run "$RUNS" | grep -q 2')
     assert world.turn() == 2
     assert world.merged(one) and "failed once and then passed" in (landing.HOME / "log").read_text()
+
+
+def test_a_check_that_could_not_tell_keeps_everything_in_line_and_runs_again_later(world):
+    busy = world.runs.with_name("busy")
+    one, two = world.change("one", f"if [ -e {busy} ]; then echo starting; echo too busy to judge; exit 75; fi"), world.change("two")
+    busy.touch()
+    for _ in range(landing.TRIES + 1):  # more often than errors are allowed
+        assert world.turn() == 1
+        assert world.turn() == 0  # not one check after another
+        landing.again.clear()  # as if the time had passed
+    assert one["in"] and two["in"] and not one["said"] + two["said"] and not world.on("main", "t_two")
+    assert "in 5 minutes: too busy to judge\n" in (landing.HOME / "log").read_text()
+    busy.unlink()
+    assert world.turn() == 1
+    assert world.merged(one) and world.merged(two)
+
+
+def test_a_failure_and_then_a_check_that_could_not_tell_is_no_failure(world):
+    one = world.change("one", 'grep -c run "$RUNS" | grep -q 1 && exit 1; exit 75')
+    assert world.turn() == 2
+    assert one["in"] and not one["said"] and "it gave no reason" in (landing.HOME / "log").read_text()
+
+
+def test_nothing_is_claimed_about_main_if_its_check_could_not_tell(world):
+    world.change("unsure", "[ -e t_bad ] || { echo a secret; exit 75; }", **{"in": False})
+    sh(world.mine, "git push -q origin HEAD:main")
+    bad = world.change("bad", "false")
+    world.turn()
+    said, = bad["said"]
+    assert "failed twice. Whether main passes alone couldn't be told. Merging" in said and "secret" not in said
+    assert not bad["in"]
 
 
 def test_a_check_that_hangs_is_ended_and_not_tried_again(world, monkeypatch):
