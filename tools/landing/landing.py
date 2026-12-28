@@ -255,8 +255,23 @@ def copy_of(folder):
     return HOME / run("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner", cwd=folder)
 
 
+def rules(copy):
+    """What GitHub wants for main that a push of a new commit doesn't have."""
+    query = """query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef {
+        rules(first: 100) { nodes { type } } branchProtectionRule { requiresApprovingReviews requiresStatusChecks } } } }"""
+    owner, project = name(copy).split("/")
+    answer = json.loads(run("gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={project}"))
+    main = answer["data"]["repository"]["defaultBranchRef"]
+    new, old = {rule["type"] for rule in main["rules"]["nodes"]}, main["branchProtectionRule"] or {}  # GitHub has two kinds
+    wants = {"a pull request": "PULL_REQUEST" in new or old.get("requiresApprovingReviews"),
+             "passed checks": "REQUIRED_STATUS_CHECKS" in new or old.get("requiresStatusChecks")}  # fmt: skip
+    return " and ".join(what for what, wanted in wants.items() if wanted)
+
+
 def turn_on(args):
     copy = copy_of(args.folder)
+    if wants := rules(copy):
+        sys.exit(f"Landing can't be turned on for {name(copy)}. GitHub's rules for its main branch require {wants} for every change, and Landing pushes to main directly. Nothing was changed.")
     if not copy.exists():
         run("gh", "repo", "clone", name(copy), str(copy))
     if not os.access(copy / "check", os.X_OK):
@@ -321,7 +336,7 @@ def main():
         ("add", add, "puts a pull request in line"),
         ("drop", drop, "takes one out of the line"),
         ("show", show, "prints who is in line in each project and what happened lately, or why one was sent back"),
-        ("on", turn_on, "starts landing a project's pull requests, which is the person's choice to make"),
+        ("on", turn_on, "starts landing a project's pull requests; a chat can do this by itself, and tells the person that it did"),
         ("off", turn_off, "stops that"),
         ("run", work, "lands what is in line until it is stopped"),
     ):

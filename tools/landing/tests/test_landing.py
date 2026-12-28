@@ -265,6 +265,36 @@ def test_a_fork_does_not_land(world):
     assert not world.merged(one) and not one["in"] and "fork" in one["said"][0]
 
 
+@pytest.mark.parametrize("rules, old, wants", [
+    (["DELETION", "NON_FAST_FORWARD"], None, ""),
+    (["DELETION", "PULL_REQUEST"], None, "a pull request"),
+    ([], {"requiresApprovingReviews": False, "requiresStatusChecks": True}, "passed checks"),
+])  # fmt: skip
+def test_it_is_not_turned_on_where_github_would_refuse_its_pushes(world, monkeypatch, capsys, rules, old, wants):
+    real, asked = landing.run, []
+
+    def run(*command, **how):
+        if command[0] != "gh":
+            return real(*command, **how)
+        asked.append(command[1:3])
+        if command[1:3] == ("repo", "view"):
+            return "o/new"
+        if command[1:3] == ("repo", "clone"):
+            return real("git", "clone", "-q", str(world.origin), command[4])
+        main = {"rules": {"nodes": [{"type": rule} for rule in rules]}, "branchProtectionRule": old}
+        return json.dumps({"data": {"repository": {"defaultBranchRef": main}}})
+    monkeypatch.setattr(landing, "run", run)
+    monkeypatch.setattr(landing, "gh", lambda copy, *args, **how: asked.append(args[:2]))
+    monkeypatch.setattr(sys, "argv", ["landing", "on"])
+    if wants:
+        with pytest.raises(SystemExit, match=f"require {wants} for every change"):
+            landing.main()
+    else:
+        landing.main()
+        assert "Landing is on for o/new." in capsys.readouterr().out
+    assert (landing.HOME / "o/new").exists() == (("label", "create") in asked) == (not wants)
+
+
 def test_the_real_program_with_two_projects_killed_in_the_middle_of_a_check(tmp_path, monkeypatch):
     """`a` never gets an answer from GitHub, and `b` has a change whose check hangs the first time."""
     monkeypatch.setattr(landing, "HOME", tmp_path / "home")

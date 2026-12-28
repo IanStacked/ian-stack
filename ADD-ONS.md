@@ -9,7 +9,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `working-together` | How Ian recommends working with agents, and patterns they fall into. The Factory's agents read it too |
 | `repo-layer` | Gives chats three questions a project should be able to answer: is it healthy, does it really work, and what makes a mistake harder to repeat |
 | `factory` | Installs the Factory, keeps it running, and tells chats about it |
-| `landing` | Takes finished pull requests to main once they pass the project's `./check` together. Nothing changes until you turn it on for a project, with `landing on` in its folder. Off in the starter. Before you take it off your list, run `landing off` in each project, or the Factory keeps putting pull requests in a line that nobody works on |
+| `landing` | Takes finished pull requests to main once they pass the project's `./check` together. Nothing changes until you or a chat turns it on for a project, with `landing on` in its folder. A chat tells you when it did. Off in the starter. Before you take it off your list, run `landing off` in each project, or the Factory keeps putting pull requests in a line that nobody works on |
 | `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code |
 | `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as `chat-title`. It keeps the Naked setups, the plain ones T3 Code already had, out of both |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |

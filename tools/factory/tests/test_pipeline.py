@@ -184,6 +184,38 @@ def test_a_chat_hears_what_other_chats_are_building_in_its_project(world, monkey
     assert all(f"- {landed} (merged)" in message for message in world.told) and len(world.told) == 2
 
 
+def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatch, capsys):
+    repo = store.get(world.task)["repo"]
+    monkeypatch.setattr(t3, "said", lambda chat: "")
+    monkeypatch.setattr(t3, "title", lambda chat, **how: "")
+    monkeypatch.setattr(cli, "choose", lambda args, role, before: {role: "a:b", f"{role}_effort": "low"})
+    monkeypatch.setattr(github, "default_branch", lambda repo: "main")
+    monkeypatch.setattr(cli.shutil, "which", lambda program: f"/bin/{program}")
+
+    def start():
+        """What it prints with the world's task as the only other build. Its own is over afterwards."""
+        factory(monkeypatch, "start", "Go", "--repo", repo, "--chat", "another-chat")
+        store.update(store.tasks()[0]["id"], state="closed")
+        out = capsys.readouterr().out
+        assert out.startswith("Task ")
+        return out
+
+    assert "This project has 2 builds open and no Landing" in start()
+    world.lands = True
+    assert "no Landing" not in start()
+
+    def down(folder):
+        raise RuntimeError("no answer")
+    monkeypatch.setattr(github, "lands", down)
+    assert "no Landing" not in start()
+    monkeypatch.setattr(github, "lands", lambda folder: False)
+    monkeypatch.setattr(cli.shutil, "which", lambda program: None)
+    assert "no Landing" not in start()
+    monkeypatch.setattr(cli.shutil, "which", lambda program: f"/bin/{program}")
+    store.update(world.task, state="closed")
+    assert "no Landing" not in start()
+
+
 def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_diff(world, monkeypatch, capsys):
     found = {"breaks": ["bug A", "rare edge B"], "can_go": ["cut C"], "summary": "Look 1."}
     world.results = [build(world, "app.py", "v1\n"), found, build(world, "app.py", "v2\n"), CLEAN]

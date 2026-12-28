@@ -222,6 +222,11 @@ Other chats are changing this project too. These builds of theirs are open now, 
 `factory show <id>` prints the full brief and every step so far."""
 
 
+def no_landing(builds):
+    return f"""
+This project has {builds} builds open and no Landing, so nothing tests them together before they merge. `landing on` turns it on, or says what is in the way. It needs a `./check` on main that runs the project's tests from a fresh clone. A small one that can be trusted is enough to start, and it can grow. This is quickest before the work piles up."""
+
+
 def ready(task_id, url, lands):
     if lands:
         return f"The pull request is on hold, out of the line for Landing, and could land: {url}\n\n`factory ship {task_id}` puts it in line."
