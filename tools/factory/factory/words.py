@@ -41,7 +41,20 @@ The agent's replies are not here, nor is anything a program or another agent sen
 {brief}"""
 
 
-def build(brief, said, chat, branch, base):
+TESTS = "the command that runs the project's full check from this folder, including its real test if it has one. Empty if it has none."
+
+TESTS_LANDS = "the command that runs the project's quick tests from this folder, such as the build and unit tests. The full check comes later, at Landing."
+
+BUILDER_LANDS = """Landing runs the project's full check before this reaches main, so while you work, the parts that cover your change are usually enough. Other builds are often waiting for the same computer.
+
+"""
+
+REVIEWER_LANDS = """These were the quick tests. Landing runs the full check before this reaches main, so running all of it here mostly keeps other builds waiting. The parts that this change puts at risk can be worth running.
+
+"""
+
+
+def build(brief, said, chat, branch, base, lands):
     return f"""The Factory builds changes in a separate copy of the project, while the chat that asked stays in charge of scope and opens the pull request.
 
 {_context(brief, said, chat)}
@@ -50,11 +63,11 @@ The brief can ask for more than the person wants - if a smaller change gives the
 
 This folder is your own copy of the project, on the branch {branch}, started from {base}. When you finish, the Factory runs the project's own tests here, has a fresh reviewer look at the committed change, and sends the result to the chat that asked. Any follow-up comes from that chat.
 
-Your result has four parts:
+{BUILDER_LANDS if lands else ""}Your result has four parts:
 - status: `done`, or `question` if something needs an answer from the chat that asked. Your own question tool, if you have one, reaches nobody.
 - text: with `done`, what changed, how you proved the changed behavior works (for any new test, how you confirmed it fails when the behavior breaks), and what stayed unverified. Temporary proof does not have to stay in the repo - a permanent test earns its keep by catching a realistic break from the outside, not by mirroring internal calls or mocks. With `question`, the question and what is needed to answer it.
 - title: the pull request's title. Empty with a question.
-- tests: the command that runs the project's full check from this folder, including its real test if it has one. Empty if it has none."""
+- tests: {TESTS_LANDS if lands else TESTS}"""
 
 
 def _claim(builder_text):
@@ -66,7 +79,7 @@ def _claim(builder_text):
     )
 
 
-def review(brief, said, chat, base, tests, builder_text):
+def review(brief, said, chat, base, tests, builder_text, quick):
     return f"""Another agent built this change, and you are the fresh reviewer looking at it (`git diff {base}...HEAD`). The chat that talked with the person reads your report and decides what is acted on.
 
 {_context(brief, said, chat)}
@@ -77,7 +90,7 @@ The project's test results on this commit:
 {tests}
 </tests>
 
-{_claim(builder_text)}Your result has three parts:
+{REVIEWER_LANDS if quick else ""}{_claim(builder_text)}Your result has three parts:
 - breaks: concrete failures in normal use, data loss or secret leaks reachable by someone outside this computer, new or changed behavior that the project's real test should exercise and doesn't, or missed parts of what the person agreed to. For each, give where it is, the case you ran or traced, and whether you ran it. Someone who already has access to the person's own computer is not an attacker, and limits the person already accepted in the chat are settled. Empty if none.
 - can_go: code, checks, abstractions, or tests in this diff that could be removed or simplified while keeping what the person asked for, with the simpler version. Flag any new test that would still pass if the behavior it claims to pin broke, pins internal mocks instead of outside behavior, or repeats what existing checks already catch. Empty if none.
 - summary: what you checked and what you found. It is shown on the pull request.
@@ -85,7 +98,7 @@ The project's test results on this commit:
 Your own question tool, if you have one, reaches nobody."""
 
 
-def recheck(directive, since_commit, tests, builder_text):
+def recheck(directive, since_commit, tests, builder_text, quick):
     return f"""The chat that asked for this work read your earlier report and sent this directive to the builder:
 
 <directive>
@@ -98,7 +111,7 @@ def recheck(directive, since_commit, tests, builder_text):
 {tests}
 </tests>
 
-{_claim(builder_text)}Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
+{REVIEWER_LANDS if quick else ""}{_claim(builder_text)}Return the same three parts (`breaks`, `can_go`, `summary`) for what changed in this diff."""
 
 
 def _bullet(items):

@@ -28,6 +28,7 @@ create table if not exists tasks (
   reviewer_effort text not null default '',
   base text not null,       -- the branch the pull request goes into; changes when that is another build's and is merged
   tests text not null,      -- the test command, if given with the request
+  quick integer not null default 0,   -- 1 if the builder was asked for quick tests, because Landing runs the full check
   thread text not null default '',
   worktree text not null default '',
   review_thread text not null default '',
@@ -76,7 +77,8 @@ def connect():
     db.executescript(SCHEMA)
     there = [column["name"] for column in db.execute("pragma table_info(tasks)")]
     texts = ("builder_effort", "reviewer_effort", "conversation", "review_thread", "review_worktree", "reviewed_commit", "decision")
-    for name, kind in [*((name, "text not null default ''") for name in texts), ("since", "real not null default 0")]:
+    numbers = [("since", "real not null default 0"), ("quick", "integer not null default 0")]
+    for name, kind in [*((name, "text not null default ''") for name in texts), *numbers]:
         if name not in there:  # a record from before this column existed
             try:
                 db.execute(f"alter table tasks add column {name} {kind}")

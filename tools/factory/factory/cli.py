@@ -210,7 +210,7 @@ def main():
     model_flags(p, "the one in ~/.local/share/factory/settings.json", "the one saved for the default model")
     p.add_argument("--repo", default=".", help="a folder in the project (default: this one)")
     p.add_argument("--base", default="", help="the branch the pull request goes into (default: the project's default branch)")
-    p.add_argument("--tests", default="", help="the test command (default: the builder finds the project's own)")
+    p.add_argument("--tests", default="", help="the test command to run before the review (default: the builder finds the project's own); where Landing is on, quick tests are enough, because Landing runs the full check")
     p.add_argument("--chat", default=t3.this_chat(), help="the T3 Code chat that owns decisions (default: this one)")
     p.set_defaults(do=start)
 

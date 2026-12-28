@@ -267,6 +267,27 @@ def test_fix_sends_only_home_chat_directive_and_rechecks_same_reviewer_on_fix_di
     assert world.settled == ["builder-thread", "reviewer-thread"] * 2
 
 
+@pytest.mark.parametrize("lands, given, quick", [(True, "", True), (False, "", False), (None, "", False), (True, "true", False)])
+def test_the_full_check_is_left_to_landing_only_where_it_is_on(world, monkeypatch, lands, given, quick):
+    """`lands` is None when GitHub can't say at the start. A command given at the start may be the full check."""
+    world.lands = lands is not False
+    known = github.lands
+    if lands is None:
+        monkeypatch.setattr(github, "lands", fails(RuntimeError("no internet")))
+    store.update(world.task, tests=given)
+    world.move()
+    monkeypatch.setattr(github, "lands", known)
+    world.results = [build(world), CLEAN, build(world, "two.py"), CLEAN]
+    world.move(2)
+    world.decide("fix", "Tighten it.")
+    world.move(2)
+    builder, review, _, recheck = world.sent
+    assert ("the project's quick tests" in builder) == ("Landing runs the project's full check" in builder) == bool(lands)
+    assert ("the project's full check from this folder" in builder) == (not lands)
+    for message in (review, recheck):
+        assert ("</tests>\n\nThese were the quick tests." in message) == quick
+
+
 def test_the_reviewer_gets_the_builders_newest_claim_to_verify(world):
     def built(name, text):
         return lambda: {**build(world, name)(), "text": text}
