@@ -456,17 +456,22 @@ def describe(task, built, notes):
 def follow(task):
     pr = github.look(task["pr"])
     if pr["state"] != "OPEN":
-        state = pr["state"].lower()
-        left = left_behind(task, pr)
+        state, left, news = pr["state"].lower(), left_behind(task, pr), ""
         if state == "closed":
-            tell_chat(task, words.closed(task["pr"]) + left)
+            news = words.closed(task["pr"]) + left
         elif (base := base_now(task)) != task["base"] and github.missing(task["repo"], pr["mergeCommit"]["oid"], base):
-            lost = words.merged_too_late(task["pr"], task["base"], base)
-            tell_chat(task, lost)
-            left = f" {lost}{left}"
+            news = words.merged_too_late(task["pr"], task["base"], base)
+            left = f" {news}{left}"
         elif pr["in_line"]:
-            tell_chat(task, words.landed(task["pr"], base))
-        store.step(task["id"], state, f"The pull request was {state}.{left}")
+            news = words.landed(task["pr"], base)
+        if not last_step(task, state):  # it is there already if the chat couldn't be told the last time
+            store.step(task["id"], state, f"The pull request was {state}.{left}")
+        # After that step, so that of two builds that land together, at least one sees that the other is merged too.
+        if state == "merged" and (chats := other_chats(task)):
+            if news or t3.title(task["chat"], if_open=True):  # this alone is no reason to bring back a settled chat
+                news = f"{news or words.merged(task['pr'])}\n\n{words.other_chats(chats)}"
+        if news:
+            tell_chat(task, news)
         if state == "merged":
             github.drop_copy(task["repo"], task["worktree"])
             if task["review_worktree"]:
@@ -603,3 +608,12 @@ def others(task):
         stands = {**dict.fromkeys(OPEN, "pull request open"), "waiting": "waiting for its chat", "ready": "ready to merge"}
         builds.append((other, "merged" if merged else stands.get(other["state"], "being built"), t3.title(other["chat"])))
     return words.others(task["id"], builds) if builds else ""
+
+
+def other_chats(task):
+    """The other open chats that have built in this project, as (id, title). None while this chat has a build that isn't merged yet."""
+    builds = [b for b in store.tasks() if b["state"] != "closed"]
+    if any(b["chat"] == task["chat"] and b["state"] != "merged" and not last_step(b, "merged") for b in builds):
+        return []
+    chats = dict.fromkeys(b["chat"] for b in builds if b["repo"] == task["repo"] and b["chat"] != task["chat"])
+    return [(chat, title) for chat in chats if (title := t3.title(chat, if_open=True))]
