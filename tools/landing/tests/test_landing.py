@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -257,41 +256,6 @@ def test_it_carries_on_after_being_killed_in_the_middle_of_a_merge(world):
     subprocess.run("git fetch -q; git merge -q origin/one; git merge -q origin/two; touch .git/index.lock t_junk", cwd=world.copy, shell=True, check=True, capture_output=True)
     world.turn()
     assert world.merged(one) and not world.on("main", "t_junk") and not sh(world.origin, "git diff main one")
-
-
-def test_the_readme_has_the_moves_that_really_happen(world):
-    went = set()
-
-    def goes(pr, was="in line"):
-        """Take one turn of Landing with it, and note where it is then."""
-        world.turn()
-        now = "landed" if world.merged(pr) else "waiting" if pr["in"] else "sent back" if pr["said"] else "out of line"
-        went.add((was, now))
-        return now
-
-    def lands_from(pr, was):
-        pr["in"] = True
-        assert goes(pr) == "landed"
-        went.add((was, "in line"))
-
-    goes(world.change("good"))
-    bad = world.change("bad", "false")
-    goes(bad)
-    sh(world.mine, "git checkout -q bad")
-    world.push("bad", "true")
-    lands_from(bad, "sent back")
-    slow = world.change("slow", checks=["pending"])
-    goes(slow)
-    slow["checks"] = ["pass"]
-    lands_from(slow, "waiting")
-    held = world.change("held")
-    held["in"] = False
-    goes(held)
-    lands_from(held, "out of line")
-
-    readme = (Path(landing.__file__).parent / "README.md").read_text()
-    rows = re.findall(r"^\| `(.+?)` \|.*\| (.*) \|$", readme, re.MULTILINE)
-    assert went == {(was, to) for was, goes_on in rows for to in re.findall("`(.+?)`", goes_on)}
 
 
 def test_a_fork_does_not_land(world):

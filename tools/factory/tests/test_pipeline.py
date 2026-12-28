@@ -553,7 +553,7 @@ def test_a_fix_during_a_look_at_the_pull_request_goes_to_the_builder(world, monk
     world.ship_first()
 
     def comments(url):
-        monkeypatch.setattr(github, "comments", lambda url: [])
+        monkeypatch.setattr(github, "comments", lambda url: pytest.fail("the fix was lost, and it looks again"))
         factory(monkeypatch, "fix", world.task, "Make it blue.")
         return []
     monkeypatch.setattr(github, "comments", comments)

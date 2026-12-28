@@ -136,8 +136,14 @@ def cancel(args):
 
 
 def how_long(task):
-    minutes = int(time.time() - (task["since"] or store.steps(task["id"])[-1]["at"])) // 60
-    return f"{minutes // 1440}d {minutes // 60 % 24}h" if minutes >= 1440 else f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"
+    since = task["since"] or store.steps(task["id"])[-1]["at"]
+    hours, minutes = divmod(int(time.time() - since) // 60, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
 
 
 def show(args):
