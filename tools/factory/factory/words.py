@@ -239,6 +239,14 @@ def shipped(task_id, hold):
     return f" Landing takes it to main, and this chat hears when it landed or what broke. `factory ship --hold {task_id}` keeps it out."
 
 
+def long_tests(command, minutes, output, group):
+    return f"""The tests have been running for {minutes} minutes and still are: `{command}`
+
+They may be slow, waiting their turn or frozen, and nothing stops them by itself. Their output so far is in {output}, and their processes are in group {group}.
+
+If they are frozen, `kill -KILL -{group}` ends only this run. It counts as failed, and the build goes on to its review."""
+
+
 def landed(url, branch):
     return f"It landed. The change is on {branch}: {url}"
 

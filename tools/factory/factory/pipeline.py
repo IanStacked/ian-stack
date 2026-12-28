@@ -19,7 +19,7 @@ from . import github, guard, store, t3, words
 from .states import OPEN, OVER
 
 POLL_SECONDS = int(os.environ.get("FACTORY_POLL") or 60)  # between looks at a pull request
-TEST_TIMEOUT_MINUTES = 30
+LONG_TEST_MINUTES = 30  # a test run before the chat hears about it
 AFTER_MERGE_START_MINUTES = 10  # after a merge with nothing started
 AFTER_MERGE_MAX_MINUTES = 120  # after a merge before the task ends anyway
 IN_LINE_MINUTES = 60  # in line for Landing before the chat hears that nothing happened
@@ -196,8 +196,7 @@ def run_tests(task, command):
         text = "The project has no tests."
         return store.step(task["id"], "tests", text, command="", passed=None)
     store.check_open(task["id"])
-    ending = ""
-    with tempfile.TemporaryFile("w+", errors="replace") as file:
+    with tempfile.NamedTemporaryFile("w+", errors="replace", prefix=f"factory-{task['id']}-", suffix=".log") as file:
         with test_runs_lock:
             started_at = time.time()
             process = subprocess.Popen(
@@ -206,23 +205,27 @@ def run_tests(task, command):
             )  # fmt: skip
             test_runs.add(process)
         try:
-            until = time.monotonic() + TEST_TIMEOUT_MINUTES * 60
-            while process.returncode is None and not ending:
+            tell_at = time.monotonic() + LONG_TEST_MINUTES * 60
+            while process.returncode is None:
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     process.wait(timeout=1)
                 finished_at = time.time()
                 store.check_open(task["id"])
-                if process.returncode is None and time.monotonic() > until:
-                    ending = f"FAILED, stopped at the {TEST_TIMEOUT_MINUTES}-minute limit"
+                if process.returncode is None and time.monotonic() > tell_at:
+                    news = words.long_tests(command, LONG_TEST_MINUTES, file.name, process.pid)
+                    try:
+                        tell_chat(task, news)
+                        store.step(task["id"], "note", news)
+                        tell_at = float("inf")
+                    except RuntimeError:  # T3 Code can't be reached, which is no reason to end the run
+                        tell_at = time.monotonic() + POLL_SECONDS
         finally:
             with test_runs_lock:
                 stop_group(process)  # also what the tests left running
-                if ending:  # it ran until stopped here
-                    finished_at = time.time()
                 test_runs.remove(process)
         file.seek(0)
         output = file.read()
-    ending = ending or ("passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}")
+    ending = "passed" if process.returncode == 0 else f"FAILED, exit {process.returncode}"
     text = f"`{command}` {ending}\n\n{output[-20000:].strip()}"
     store.step(
         task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending,
