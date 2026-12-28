@@ -183,15 +183,17 @@ def build(task):
 
 
 def test(task):
-    """Run the project's tests on what is committed."""
-    folder, result = task["worktree"], last_step(task, "from builder")["data"]
+    """Run the project's tests on what is committed, unless they already ran on it since the builder's last turn."""
+    folder, built, ran = task["worktree"], last_step(task, "from builder"), last_step(task, "tests")
+    result = built["data"]
     if status := github.git(folder, "status", "--porcelain"):
         return store.update(task["id"], todo=words.uncommitted(status), sent=0, state="building")
     if not github.git(folder, "rev-list", f"origin/{task['base']}..HEAD"):
         return ask_chat(task, f"The builder finished without changing anything. It said:\n\n{result['text']}")
     if task["pr"] and github.head(folder) == task["reviewed_commit"]:
         return ask_chat(task, f"The builder made no new commits. It said:\n\n{result['text']}")
-    run_tests(task, task["tests"] or result["tests"])
+    if not (ran and ran["id"] > built["id"] and ran["data"].get("commit") == github.head(folder)):
+        run_tests(task, task["tests"] or result["tests"])
     store.update(task["id"], state="reviewing")
 
 
@@ -199,6 +201,7 @@ def run_tests(task, command):
     if not command:
         text = "The project has no tests."
         return store.step(task["id"], "tests", text, command="", passed=None)
+    commit = github.head(task["worktree"])
     store.check_open(task["id"])
     with tempfile.NamedTemporaryFile("w+", errors="replace", prefix=f"factory-{task['id']}-", suffix=".log") as file:
         with test_runs_lock:
@@ -233,7 +236,7 @@ def run_tests(task, command):
     text = f"`{command}` {ending}\n\n{output[-20000:].strip()}"
     store.step(
         task["id"], "tests", text, command=command, passed=process.returncode == 0, ending=ending,
-        started_at=started_at, finished_at=finished_at,
+        started_at=started_at, finished_at=finished_at, commit=commit,
     )  # fmt: skip
 
 
@@ -350,7 +353,7 @@ def wait_for_chat(task):
         elif was in OPEN:
             state = "following"  # the next look says which one it is now
         else:
-            state = "testing" if was == "reviewing" else was  # again, because somebody may have changed the copy meanwhile
+            state = "testing" if was == "reviewing" else was  # which looks whether somebody changed the copy meanwhile
         return store.update(task["id"], question="", answer=None, decision="", todo=todo, sent=sent, state=state)
     if all(s["kind"] == "error" for s in steps[at + 1:]):  # not sent to the chat yet
         if task["chat"]:

@@ -1189,6 +1189,7 @@ def running(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "HOME", tmp_path / "store")
     monkeypatch.setattr(pipeline, "test_runs", set())
     monkeypatch.setattr(pipeline, "test_runs_lock", threading.Lock())
+    sh(tmp_path, "git init -q && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m start")
     fields = {"repo": "", "request": "x", "chat": "", "builder": "a:b", "reviewer": "c:d", "base": "main", "tests": ""}
     task = store.get(store.add(**fields, worktree=str(tmp_path)))
 
@@ -1311,6 +1312,25 @@ def test_after_a_failed_recheck_another_reviewer_goes_straight_to_it(world, monk
     pipeline.run(world.task)
     assert switched == [("reviewer-thread", "e:f", "low")] and world.results == []
     assert "Make it blue." in world.sent[-1] and world.kinds().count("to builder") == 2
+
+
+@pytest.mark.parametrize("ending", ["true", "false"])
+@pytest.mark.parametrize("meanwhile, words, runs", [("nothing", [], 1), ("a commit", [], 2), ("an uncommitted file", [], 2), ("nothing", ["Now it can pass."], 2)])
+def test_after_a_failed_review_the_tests_run_again_only_if_something_may_have_changed(world, monkeypatch, tmp_path, ending, meanwhile, words, runs):
+    store.update(world.task, tests=f"echo ran >> {tmp_path}/runs; {ending}")
+
+    def used_up():
+        if meanwhile == "a commit":
+            world.commit("two.py")
+        elif meanwhile == "an uncommitted file":
+            (world.copy / "two.py").write_text("two")
+        raise t3.RunFailed("used up")
+    again = [build(world, "two.py")] if meanwhile == "an uncommitted file" else [BUILT] if words else []
+    world.results = [build(world), used_up, *again, CLEAN]
+    chat_does(world, monkeypatch, ["fix", *words])
+    pipeline.run(world.task)
+    assert (tmp_path / "runs").read_text().count("ran") == runs and world.results == []
+    assert ("FAILED, exit 1" if ending == "false" else "passed") in world.told[-1]
 
 
 def test_a_refused_switch_leaves_the_task_waiting_as_it_was(world, monkeypatch, switched):
