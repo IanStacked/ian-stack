@@ -50,7 +50,7 @@ While the pull request is open, it goes between these as GitHub shows it: `follo
 
 When other chats have builds in the same project, the review report ends with a list of them: those open now, and those merged since this one started. Each has its id, its chat's title, the start of its brief and where it stands. `factory start` prints the same list, and the message that a pull request is ready to merge has it too.
 
-When a pull request has been merged and its work isn't stuck in a finished branch, its chat is told which other open chats have built in the project, so that what is left can go to one of them. The chat decides whether and when. An open chat is one that isn't settled or archived in T3 Code. While the chat that asked has another build that isn't merged yet, in any project, it isn't told; the last one to be merged brings it. In a project without Landing this is the only message about a clean merge, and a chat that is already settled doesn't get it.
+When a pull request has been merged and its work isn't stuck in a finished branch, its chat is told which other open chats have built in the project, so that it can point one of them to itself and settle. It sends no summary, because the next chat would build on what that got wrong. The chat decides whether and when. An open chat is one that isn't settled or archived in T3 Code. While the chat that asked has another build that isn't merged yet, in any project, it isn't told; the last one to be merged brings it. In a project without Landing this is the only message about a clean merge, and a chat that is already settled doesn't get it.
 
 If the builder has commits that never got to the pull request before it was merged or closed, the chat is told, with the branch and the commit.
 
