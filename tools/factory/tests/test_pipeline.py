@@ -416,8 +416,9 @@ def test_the_news_of_a_merge_names_the_other_open_chats_of_the_project(world, mo
         return world.told
 
     merged, landed = f"The pull request was merged: {PR}", f"It landed. The change is on main: {PR}"
-    ends = "The person likes to end up with one chat per project. Once nothing here is still being discussed, what's left can go to"
-    menu = f'This project also has another open chat: "Menu" (menu). {ends} that chat, and this one can settle itself.'
+    ends = "The person likes to end up with one chat per project. Once nothing here is still being discussed,"
+    look = "can be told that this one is finished and where it is saved, so it can look up what matters there itself. Then this one can settle itself."
+    menu = f'This project also has another open chat: "Menu" (menu). {ends} that chat {look}'
     assert merges() == [] and merges(in_line=True) == [said(world, landed)]  # the second build isn't merged yet
     store.step(second, "merged", "The pull request was merged.")  # and its checks still run
     assert merges() == [said(world, f"{merged}\n\n{menu}")]
@@ -426,7 +427,7 @@ def test_the_news_of_a_merge_names_the_other_open_chats_of_the_project(world, mo
     assert merges() == [] and merges(in_line=True) == [said(world, f"{landed}\n\n{menu}")]
     settled.clear()
     assert merges() == [said(world, f"{merged}\n\nThis project also has other open chats:\n\n"
-                                    f'- "Old" (old)\n- "Menu" (menu)\n\n{ends} one of those chats, and this one can settle itself.')]
+                                    f'- "Old" (old)\n- "Menu" (menu)\n\n{ends} one of those chats {look}')]
     chats.clear()  # T3 Code doesn't answer
     assert merges() == [] and merges(in_line=True) == [said(world, landed)]
 
