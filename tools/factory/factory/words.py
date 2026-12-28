@@ -252,7 +252,7 @@ def other_chats(chats):
         there, where = f"other open chats:\n\n{listed}\n\n", "one of those chats"
     return (
         f"This project also has {there}The person likes to end up with one chat per project. "
-        f"Once nothing here is still being discussed, what's left can go to {where}, and this one can settle."
+        f"Once nothing here is still being discussed, what's left can go to {where}, and this one can settle itself."
     )
 
 
