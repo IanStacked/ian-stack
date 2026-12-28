@@ -136,7 +136,7 @@ def test_a_clash_says_where_and_with_what(world):
     one, two = world.change("one", "true", file="t_same"), world.change("two", "true # two", file="t_same")
     world.turn()
     assert world.merged(one) and two["in"] and not two["said"]  # nobody has to act on it before the first one landed
-    assert "waiting: #2, which clashes with #1\n" in (landing.HOME / "log").read_text()
+    assert "waiting: #2, which clashes with main or what goes in before it: #1\n" in (landing.HOME / "log").read_text()
     world.turn()
     assert not two["in"] and "- t_same\n" in two["said"][0] and "Merge pull request #1 from o/one" in two["said"][0]
 
