@@ -8,4 +8,4 @@ When the review finishes, the Factory sends this chat the diff size, test result
 - `factory fix <task> "<words>"` sends your words to the builder (not the reviewer's list). After a fix, the same reviewer checks the fix diff.
 - `factory ship <task> "<notes>"` pushes and opens (or updates) the pull request. The pull request shows every finding the reviewer raised, fixed or not, beside your notes. If this chat merges it, the person only knows what was left alone if this chat says so.
 
-After the pull request opens, the Factory watches for comments, failed checks and conflicts, and sends news to this chat. After the merge it keeps watching the checks that run then, and messages this chat only if something went wrong, so the chat can be settled once it's merged. The Factory doesn't merge.
+After the pull request opens, the Factory watches for comments, failed checks and conflicts, and sends news to this chat. After the merge it keeps watching the checks that run then, and messages this chat about those only if something went wrong, so the chat can be settled once it's merged. The Factory doesn't merge.

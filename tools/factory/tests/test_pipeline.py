@@ -385,6 +385,73 @@ def test_with_landing_a_chat_says_ship_and_next_hears_that_it_landed(world, monk
     assert len(world.told) == 2 and "It landed. The change is on main: " in world.told[-1]
 
 
+def test_the_news_of_a_merge_names_the_other_open_chats_of_the_project(world, monkeypatch):
+    mine = {name: store.get(world.task)[name] for name in ("repo", "builder", "reviewer", "base", "tests")}
+
+    def built(chat, state="merged", **fields):
+        return store.add(**mine | {"request": "Add more", "chat": chat, "state": state} | fields)
+    chats = {"chat": "Mine", "menu": "Menu", "old": "Old", "away": "Away", "cancelled": "Cancelled", "elsewhere": "Elsewhere"}
+    settled = {"old"}
+
+    def show(*args, **how):  # "gone" was deleted
+        thread = {"title": chats.get(args[2]), "settled": args[2] in settled, "archived": args[2] == "away"}
+        return subprocess.CompletedProcess(args, 0 if args[2] in chats else 1, json.dumps({"thread": thread}), "")
+    monkeypatch.setattr(t3, "_t3", show)
+    for chat in ("menu", "menu", "old", "away", "gone"):
+        built(chat)
+    built("cancelled", "closed")
+    built("elsewhere", repo="/elsewhere")
+    second = built("chat", "building", repo="/elsewhere")
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+
+    def merges(in_line=False):
+        """What the chat hears when the pull request is merged, looked at anew."""
+        with store.connect() as db:
+            db.execute("delete from steps where task = ? and kind = 'merged'", [world.task])
+            db.execute("update tasks set state = 'following' where id = ?", [world.task])
+        world.told.clear()
+        world.pr |= {"state": "MERGED", "in_line": in_line}
+        assert world.move()["state"] == "checking"
+        return world.told
+
+    merged, landed = f"The pull request was merged: {PR}", f"It landed. The change is on main: {PR}"
+    ends = "The person likes to end up with one chat per project. Once nothing here is still being discussed, what's left can go to"
+    menu = f'This project also has another open chat: "Menu" (menu). {ends} that chat, and this one can settle.'
+    assert merges() == [] and merges(in_line=True) == [said(world, landed)]  # the second build isn't merged yet
+    store.step(second, "merged", "The pull request was merged.")  # and its checks still run
+    assert merges() == [said(world, f"{merged}\n\n{menu}")]
+    assert merges(in_line=True) == [said(world, f"{landed}\n\n{menu}")]
+    settled.add("chat")
+    assert merges() == [] and merges(in_line=True) == [said(world, f"{landed}\n\n{menu}")]
+    settled.clear()
+    assert merges() == [said(world, f"{merged}\n\nThis project also has other open chats:\n\n"
+                                    f'- "Old" (old)\n- "Menu" (menu)\n\n{ends} one of those chats, and this one can settle.')]
+    chats.clear()  # T3 Code doesn't answer
+    assert merges() == [] and merges(in_line=True) == [said(world, landed)]
+
+
+def test_two_builds_that_land_together_do_not_wait_for_each_other(world, monkeypatch):
+    """The other build is looked at while the news of this one is on its way."""
+    mine = {name: store.get(world.task)[name] for name in ("repo", "chat", "builder", "reviewer", "base", "tests")}
+    world.results = [build(world), CLEAN]
+    world.ship_first()
+    store.add(**mine | {"request": "Menu", "chat": "menu", "state": "merged"})
+    twin = store.add(**mine | {"request": "Twin", "state": "in line", "pr": PR})
+    monkeypatch.setattr(t3, "title", lambda chat, if_open=False: chat)
+    monkeypatch.setattr(pipeline, "left_behind", lambda task, pr: "")
+    world.told.clear()
+    world.pr |= {"state": "MERGED", "in_line": True}
+
+    def tell(chat, message):
+        monkeypatch.setattr(t3, "tell", lambda chat, message: world.told.append(message))
+        pipeline.follow(store.get(twin))
+        world.told.append(message)
+    monkeypatch.setattr(t3, "tell", tell)
+    world.move()
+    assert len(world.told) == 2 and any("another open chat" in message for message in world.told)
+
+
 def test_what_landing_sends_back_goes_in_again_with_the_fix(world, monkeypatch):
     world.lands, world.results = True, [build(world), CLEAN, build(world, "two.py"), CLEAN]
     world.move(3)
@@ -943,6 +1010,8 @@ def test_the_chat_hears_when_the_work_went_into_a_finished_branch(world, monkeyp
     world.ship_first()
     world.told.clear()
     store.update(world.task, base="factory/first")
+    store.add(repo=repo, request="Menu", chat="menu", builder="a:b", reviewer="c:d", base="main", tests="", state="merged")
+    monkeypatch.setattr(t3, "title", lambda chat, if_open=False: chat)
     monkeypatch.setattr(github, "merged_into", lambda repo, branch: "" if order == "base still open" else "main")
     sh(repo, "git checkout -q -b factory/first && git commit -q --allow-empty -m first")
     base_lands = "git checkout -q main && git merge -q --no-ff --no-edit factory/first && git push -q origin main"
@@ -955,7 +1024,10 @@ def test_the_chat_hears_when_the_work_went_into_a_finished_branch(world, monkeyp
     world.pr |= {"state": "MERGED", "mergeCommit": {"oid": github.git(repo, "rev-parse", "factory/first")}}
     pipeline.run(world.task)
     news = f"The pull request was merged into factory/first, but that branch had already been merged into main, so this work has not reached main: {PR}"
-    assert world.told == ([said(world, news)] if lost else [])
+    if lost:  # there is something to repair here, so nothing about the other chat
+        assert world.told == [said(world, news)]
+    else:
+        assert len(world.told) == 1 and "another open chat" in world.told[0]
     assert (news in pipeline.last_step(store.get(world.task), "merged")["text"]) == lost
 
 

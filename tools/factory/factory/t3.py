@@ -159,10 +159,13 @@ def folder(thread):
     return _json(_t3("thread", "show", thread, "--json"))["thread"]["worktreePath"]
 
 
-def title(chat):
-    """What a chat is called, or "" if T3 Code can't say, as with a deleted one."""
+def title(chat, if_open=False):
+    """What a chat is called, or "" if T3 Code can't say, as with a deleted one. With `if_open`, also "" if it is settled or archived."""
     done = _t3("thread", "show", chat, "--json") if chat else None
-    return json.loads(done.stdout)["thread"]["title"] if done and not done.returncode else ""
+    if not done or done.returncode:
+        return ""
+    thread = json.loads(done.stdout)["thread"]
+    return "" if if_open and (thread["settled"] or thread["archived"]) else thread["title"]
 
 
 def settle(thread):

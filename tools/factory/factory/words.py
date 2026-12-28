@@ -238,6 +238,24 @@ def landed(url, branch):
     return f"It landed. The change is on {branch}: {url}"
 
 
+def merged(url):
+    return f"The pull request was merged: {url}"
+
+
+def other_chats(chats):
+    """`chats` is (id, title) for each."""
+    if len(chats) == 1:
+        [(chat, title)] = chats
+        there, where = f'another open chat: "{title}" ({chat}). ', "that chat"
+    else:
+        listed = "\n".join(f'- "{title}" ({chat})' for chat, title in chats)
+        there, where = f"other open chats:\n\n{listed}\n\n", "one of those chats"
+    return (
+        f"This project also has {there}The person likes to end up with one chat per project. "
+        f"Once nothing here is still being discussed, what's left can go to {where}, and this one can settle."
+    )
+
+
 def still_in_line(url, minutes):
     return f"The pull request has been in line for {minutes} minutes and hasn't landed or been sent back: {url}\n\n`landing show` prints who is in line and what Landing did lately."
 
