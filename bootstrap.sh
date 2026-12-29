@@ -87,6 +87,10 @@ END
   4. Choose the models for the Factory and Intake. ADD-ONS.md says how, and what else you can set.
   5. See whether everything works:                 $code/install --check
 
+Your own Claude setup, such as your CLAUDE.md, skills and permission rules, is active in IS chats too, unless clean-slate
+is on your list. If a chat acts oddly, ask it to compare your CLAUDE.md with the pages from Ian Stack, and to show you
+where they disagree.
+
 Open a new terminal first, so it finds t3 and uv. What is yours is in ${config:-your config}.
 END
   exit "$status"
