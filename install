@@ -262,17 +262,13 @@ def plan(add_ons):
 
 
 class Model:
-    """What is different about one kind of agent. This much works for every kind that T3 Code has: its chats get the variables,
-    and those bring the push guard. So a new model is a line in MODELS, and what follows is for one that can do more."""
+    """What is different about one kind of agent. A new one is a line in MODELS: `Model()` gives its chats the variables, and
+    those bring the push guard. A class of its own is for one that can also read pages or run something with each message."""
 
     only_if_on = True  # T3 Code has it switched off at first, so it is left alone until the person switches it on
 
     def config(self, whole):
         """What goes in `config` of its setup in T3 Code: launchArgs or binaryPath."""
-        return {}
-
-    def environment(self, whole):
-        """Variables that only this model needs."""
         return {}
 
     def files(self, whole, ids):
@@ -341,34 +337,18 @@ class Gemini(Model):
                 found[GEMINI(id) / "AGENTS.md"] = theirs + text
             for hook in hooks(whole):
                 found[GEMINI(id) / "config/hooks.json"] = json.dumps({"check-in": {"PreInvocation": [hook]}}) + "\n"
-        if "antigravity" in ids:
-            nothing_lost({path: text for path, text in found.items() if path.is_relative_to(GEMINI("antigravity"))},
-                         "Your Gemini in T3 Code", "put own-entries on your list, which gives Ian Stack setups of its own")  # fmt: skip
-        return found
-
-
-class Grok(Model):
-    """T3 Code runs it on Cursor's software, and calls it cursor. That has one file of hooks for the whole computer, so the
-    script in it only speaks where this variable is."""
-
-    def environment(self, whole):
-        return {"IAN_STACK_GROK": "1"} if whole["pages"] or whole["message"] else {}
-
-    def files(self, whole, ids):
-        messages = [hook["command"] for hook in hooks(whole)]
-        events = ["sessionStart"] if whole["pages"] else []
-        events += ["beforeSubmitPrompt", "postToolUse"] if messages else []
-        if not ids or not events:
-            return {}
-        command = shlex.join([str(HERE / "connect/grok"), *messages])
-        text = json.dumps({"version": 1, "hooks": {event: [{"command": command, "timeout": 15}] for event in events}}, indent=1)
-        found = {HOME / ".cursor/hooks.json": text + "\n"}
-        nothing_lost(found, "Cursor", "switch Grok Build off in T3 Code")
+        ours = recorded()["files"]
+        for path, content in found.items():
+            if path.is_relative_to(GEMINI("antigravity")) and path.is_file() and not path.is_symlink():
+                there = path.read_bytes()
+                if there.strip() and there != content.encode() and mark(there) != ours.get(str(path)):
+                    stop(f"Your Gemini in T3 Code has something of its own in {path}, where Ian Stack's goes. Move it, or put own-entries on "
+                         "your list, which gives Ian Stack setups of its own.")  # fmt: skip
         return found
 
 
 # T3 Code's own setups, by their ids. This is where a new model goes.
-MODELS = {"claudeAgent": Claude(), "codex": ChatGPT(), "antigravity": Gemini(), "cursor": Grok()}
+MODELS = {"claudeAgent": Claude(), "codex": ChatGPT(), "antigravity": Gemini()}
 
 
 def pages(whole):
@@ -378,16 +358,6 @@ def pages(whole):
 def hooks(whole):
     """The command that runs with each message, one at most, in the form that most agents take it."""
     return [{"type": "command", "command": command, "timeout": 15} for command in whole["message"].values()]
-
-
-def nothing_lost(files, whose, instead):
-    """Stop if the person put something of their own where ours would go."""
-    ours = recorded()["files"]
-    for path, content in files.items():
-        if path.is_file() and not path.is_symlink():
-            there = path.read_bytes()
-            if there.strip() and there != content.encode() and mark(there) != ours.get(str(path)):
-                stop(f"{whose} has something of its own in {path}, where Ian Stack's goes. Move it, or {instead}.")
 
 
 def connected(whole):
@@ -416,8 +386,7 @@ def connected(whole):
 
 def brings(model, whole):
     """What a setup for this model needs, so its chats get what is on the list."""
-    variables = whole["environment"] | MODELS[model].environment(whole)
-    environment = [{"name": name, "value": value, "sensitive": False} for name, value in variables.items()]
+    environment = [{"name": name, "value": value, "sensitive": False} for name, value in whole["environment"].items()]
     return {"config": MODELS[model].config(whole), "environment": environment}
 
 

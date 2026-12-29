@@ -2,8 +2,8 @@
 
 A few small additions to [T3 Code](https://t3.codes), the app you talk to AI
 agents in. It backs up your chats every night, and stops an agent from
-overwriting your work on GitHub by accident. It works with Claude, ChatGPT,
-Gemini and Grok.
+overwriting your work on GitHub by accident. It works with Claude, ChatGPT and
+Gemini.
 
 ## What you get
 
@@ -17,9 +17,9 @@ Gemini and Grok.
   in it, such as a GitHub token. It's there for accidents. It doesn't know every
   kind of secret, and an agent that means to can get around it.
 
-You work the way you did. It goes on the Claude, ChatGPT, Gemini and Grok you
-already have in T3 Code, so there is nothing new to pick or sign in to. Nothing
-is added to what your agents read, and what you set up yourself stays.
+You work the way you did. It goes on the Claude, ChatGPT and Gemini you already
+have in T3 Code, so there is nothing new to pick or sign in to. Nothing is added
+to what your agents read, and what you set up yourself stays.
 
 ## If you run a lot of chats at once
 
