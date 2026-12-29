@@ -150,6 +150,13 @@ class InstallTest(unittest.TestCase):
         self.assertIn("something of its own", self.computer.install("mine").stderr)
         self.assertEqual(self.computer.everything(), before)
 
+    def test_a_chat_that_installs_is_told_that_it_stops(self):
+        self.computer.config("mine", "push-guard")
+        self.computer.env["T3CODE_THREAD_ID"] = "one"
+        says = "Send the chat a new message to go on."
+        self.assertIn(says, self.computer.install("mine").stdout)
+        self.assertNotIn(says, self.computer.install("mine").stdout)  # nothing changed
+
     def test_what_chatgpt_is_told(self):
         """The script that starts it, with a stand-in for Codex that says what it was given."""
         codex = self.computer.put(".local/bin/codex", '#!/bin/sh\nprintf "[%s]\\n" "$@"\n')
@@ -856,6 +863,7 @@ class InstallTest(unittest.TestCase):
             systemctl.write_text("#!/bin/sh\nexit 1\n")
             systemctl.chmod(0o755)
             self.assertNotEqual(self.computer.install("all").returncode, 0)
+            self.assertFalse(self.computer.settings.exists())  # T3 Code stops chats when that changes, so it comes last
             systemctl.unlink()
             systemctl.symlink_to(stand_in)
             self.computer.config("all", *then)

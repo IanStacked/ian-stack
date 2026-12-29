@@ -134,6 +134,8 @@ Your list stays as it is, also when the starter list changes. It can already nam
 
 If one of the repos has changes that aren't committed, commits that its remote doesn't have while the remote has new ones, or a file in the way of a new one, it says which, and nothing in place has changed. No repo has either, unless the one in the way is of a tool that only the newest version here uses: then this repo and your config's are already pulled. Solve it and run the update again.
 
+When an install changes what your chats start with, such as the first time or when you turn on `context-layer`, T3 Code stops the ones that are busy on it. Send such a chat a new message, and it goes on.
+
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
 
 **If you set this up before December 27, 2026,** four of the tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.

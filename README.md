@@ -61,7 +61,9 @@ to this page and ask it to set up Ian Stack:
    `loginctl enable-linger`, so it keeps running when you sign out.
 3. Copy `configs/starter/add-ons.txt` into a new folder, such as `~/my-config`.
 4. In this repo's folder, run `./install ~/my-config`. Every check should say
-   `ok`.
+   `ok`. T3 Code stops the chats that are busy while it does this, also the one
+   you run it from. Send a new message there, and `./install --check` shows the
+   rest.
 5. Run `t3 service install`, which keeps T3 Code running.
 
 ## Change it

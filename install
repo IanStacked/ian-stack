@@ -511,8 +511,12 @@ def change(whole, record, updating=False):
         take_away(whole, record)  # first, so a file can become a link in the same place, or a link a file
         put(whole, crontab, record, updating)
     finally:
-        RECORD.parent.mkdir(parents=True, exist_ok=True)
-        RECORD.write_text(json.dumps(record, indent=1) + "\n")
+        save(record)
+
+
+def save(record):
+    RECORD.parent.mkdir(parents=True, exist_ok=True)
+    RECORD.write_text(json.dumps(record, indent=1) + "\n")
 
 
 def remove():
@@ -546,7 +550,6 @@ def put(whole, crontab, record, updating):
     for place, (text, executable) in whole["starters"].items():
         if not os.path.lexists(place):
             write(Path(place), text.encode(), executable, {})
-    connect(whole, record)
     for version in whole["version"].values():
         update_t3(version, updating)
     for tool in whole["tools"]:  # this can fail, so everything above is in place by now
@@ -559,6 +562,7 @@ def put(whole, crontab, record, updating):
     if lines != crontab:
         run("crontab", "-", input="".join(f"{line}\n" for line in lines))
     record["cron"] = whole["cron"]
+    connect(whole, record)  # last, because T3 Code then stops the busy chats on a setup that changed, and one can be running this
 
 
 def write(path, content, executable, written):
@@ -609,10 +613,15 @@ def connect(whole, record):
         before = made[name]["before"] if name in made else {name: settings[name]} if name in settings else {}
         made[name] = {"before": before, "value": value}
         new[name] = value
+    record["setups"], record["entries"], record["settings"] = whole["setups"], entries, made
+    save(record)  # before T3 Code sees it, so that a chat it stops doesn't leave something install doesn't know of
     theme, themed = new.pop(THEME, None), settings.get(THEME)
     new |= {THEME: themed} if themed else {}  # `t3 theme` changes this one, and tells open windows to switch
     if new != settings:
         T3.mkdir(parents=True, exist_ok=True)
+        if "T3CODE_THREAD_ID" in os.environ and any(there.get(id) != setup for id, setup in setups.items()):
+            print("T3 Code now stops the chats that are busy on what changed, and that can be this one. Everything is in place. "
+                  "Send the chat a new message to go on.", flush=True)  # fmt: skip
         if settings:
             shutil.copy2(T3 / "settings.json", T3 / f"settings.json.before-ian-stack-{int(time.time())}")
         file = T3 / "settings.json.new"
@@ -621,7 +630,7 @@ def connect(whole, record):
     if theme != themed and not tried("t3", "theme", *(["set", theme] if theme else ["clear"])):
         made.pop(THEME, None)
         made |= {name: was for name, was in record["settings"].items() if name == THEME}  # as it was, to try again
-    record["setups"], record["entries"], record["settings"] = whole["setups"], entries, made
+    record["settings"] = made
 
 
 def says(there, value):
