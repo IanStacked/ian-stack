@@ -48,22 +48,59 @@ def said(chat):
     return "[earlier messages omitted]\n\n" + text.encode()[-SAID_LIMIT:].decode(errors="ignore")
 
 
+def _setups():
+    """What T3 Code last saw of each setup that is turned on, by its id.
+
+    T3 Code's settings have only the setups somebody made or changed, and leave out "enabled" when that is as usual.
+    The others it saw are built in, with the name of their driver as id, or were removed since.
+    """
+    home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
+    settings = home / "userdata/settings.json"
+    listed = json.loads(settings.read_text()).get("providerInstances", {}) if settings.exists() else {}
+    found = {}
+    for file in sorted((home / "caches").glob("*.json")):
+        name, seen = file.stem, json.loads(file.read_text())
+        setup = listed.get(name, seen if seen.get("driver") == name else {"enabled": False})
+        if setup.get("enabled", True):
+            found[name] = {**seen, "label": setup.get("displayName", name)}
+    return found
+
+
 def models():
-    """Every provider:model T3 Code offers here, from what it last saw of each provider.
+    """Every provider:model T3 Code offers here.
 
     Each has its provider's label, its effort levels, the built-in one of those ("" if T3 Code doesn't say),
     and the option T3 Code sets the effort with.
     """
-    home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
-    instances = json.loads((home / "userdata/settings.json").read_text())["providerInstances"]
-    found = {}
-    for name, instance in instances.items():
-        cache = home / "caches" / f"{name}.json"
-        if instance.get("enabled") and cache.exists():
-            label = instance.get("displayName", name)
-            for model in json.loads(cache.read_text())["models"]:
-                found[f"{name}:{model['slug']}"] = {"label": label, **_effort(model)}
+    found = {
+        f"{name}:{model['slug']}": {"label": setup["label"], **_effort(model)}
+        for name, setup in _setups().items() for model in setup["models"]
+    }  # fmt: skip
+    if not found:
+        raise RuntimeError("T3 Code offers no models here yet. Start it, and sign in to Claude, ChatGPT or Gemini.")
     return found
+
+
+def model_of(chat):
+    """The model a chat runs on, as provider:model, for an agent that isn't a chat.
+
+    The chat's setup can add instructions that are for chats. So this names the provider's built-in setup if that is
+    signed in to the same account and has the model, and otherwise the chat's own.
+    """
+    thread = _json(_t3("thread", "show", chat, "--json"))["thread"]
+    name, model = thread["providerInstanceId"], thread["model"]
+    setups = _setups()
+    own = setups.get(name, {})
+    plain = setups.get(own.get("driver"), {})
+    if _same_account(own, plain) and any(m["slug"] == model for m in plain["models"]):
+        name = own["driver"]
+    return f"{name}:{model}"
+
+
+def _same_account(one, other):
+    """Whether two setups share a sign-in, or signed in separately with the same email address."""
+    sign_in, email = [[(s.get(part) or {}).get(key) for s in (one, other)] for part, key in (("continuation", "groupKey"), ("auth", "email"))]
+    return any(a and a == b for a, b in (sign_in, email))
 
 
 def _effort(model):

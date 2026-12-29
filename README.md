@@ -75,10 +75,10 @@ agent the link to this page and ask it to set up Ian Stack.
    `configs/starter/add-ons.txt` into it, and delete the lines you don't want.
 4. **Install.** In this repo's folder, run `./install ~/my-config`. Every check
    should say `ok`.
-5. **Choose models and try it.** Set the models for the Factory and Intake, as
-   their READMEs say. [Which ones to pick](ADD-ONS.md#settings-outside-your-config)
-   differs for the two. Then open T3 Code and start a chat marked **IS**, for Ian
-   Stack. Ask it what it knows about working with you.
+5. **Try it.** Open T3 Code and start a chat marked **IS**, for Ian Stack. Ask it
+   what it knows about working with you. The Factory works on the model of the
+   chat that uses it. For the chats Intake opens,
+   [choose a model](ADD-ONS.md#settings-outside-your-config).
 
 The setups you already had in T3 Code stay as they are. We call those Naked.
 

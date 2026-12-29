@@ -84,7 +84,7 @@ What only you can do:
 END
   if [ "$(uname -s)" = Linux ]; then echo "     and when you are signed out:                  loginctl enable-linger"; fi
   cat <<END
-  4. Choose the models for the Factory and Intake. ADD-ONS.md says how, and what else you can set.
+  4. Choose the model for the chats Intake opens. ADD-ONS.md says how, and what else you can set.
   5. See whether everything works:                 $code/install --check
 
 Open a new terminal first, so it finds t3 and uv. What is yours is in ${config:-your config}.
