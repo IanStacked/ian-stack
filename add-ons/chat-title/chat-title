@@ -13,5 +13,6 @@ if store.exists():
         print(f'This chat\'s title is "{row[0]}". Before you finish, make its tag match: '
               "[you] needs your eyes or decision, [working] background work is running, "
               "[settle] finished and safe to settle. "
+              'After the tag, start with the project or topic, such as "[you] Zombies: the giant is ready to play". '
               "When only background work is left to wait on, snooze this chat, and unsnooze it when there is something "
               "for the person to see.")
