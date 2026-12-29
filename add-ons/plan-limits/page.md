@@ -1,1 +1,0 @@
-`t3 usage limits` shows the latest limits T3 Code has on record for each AI plan signed in to it: the percentage left, when that was checked and, where available, when it resets. Some limits apply to particular models. Times are in UTC.

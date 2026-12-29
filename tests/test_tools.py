@@ -1,7 +1,6 @@
 """The tools stay independent: each works without the others, so none imports another's code."""
 
 import ast
-import re
 import unittest
 from pathlib import Path
 
@@ -39,12 +38,6 @@ class ToolsTest(unittest.TestCase):
             for file in programs(tool):
                 with self.subTest(str(file.relative_to(TOOLS))):
                     self.assertEqual(others & set(imports(file)), set(), "Each tool has to work without the others.")
-
-    def test_the_factory_and_landing_mean_the_same_label(self):
-        """It is all they share. If it differs, what the Factory ships never lands."""
-        landing = re.search(r'^LABEL = "(.+?)"', (TOOLS / "landing/landing.py").read_text(), re.M)[1]
-        factory = re.search(r'^LINE = "(.+?)"', (TOOLS / "factory/factory/github.py").read_text(), re.M)[1]
-        self.assertEqual(landing, factory)
 
 
 if __name__ == "__main__":

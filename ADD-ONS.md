@@ -47,6 +47,7 @@ These are what Ian has in his own stack. He doesn't recommend them unless you ex
 | `clean-slate` | Claude chats leave out your own Claude setup: the settings, permission rules, `CLAUDE.md`, skills and MCP servers you have for all your projects, and Claude's memory. Without it they have all of that, plus what is on your list. What is in a project's folder counts either way. It also leaves out rules that protect you | |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions | |
 | `naked` | Adds a second Claude, ChatGPT and Gemini that get nothing from this list | [See below](#naked) |
+| `own-entries` | Ian Stack has setups of its own in T3 Code, marked **IS**, and yours stay as they are. With `context-layer` the chats on yours are saved too, until you [leave them out](#settings-outside-your-config). It was always so [before December 29, 2026](#update) | |
 | `keep-transcripts` | Claude keeps its own transcripts for ten years | |
 | `room` | The command `room`, which a project's heavy tests can start through, so they run side by side for as long as the computer keeps up | [A project that uses it](tools/room/README.md#in-a-test) |
 | `keys` | The command `keys`, which gives a command one secret from Bitwarden without showing it to the chat, and makes Cloudflare keys that can do one job. It tells chats so | [Bitwarden Secrets Manager](tools/keys/README.md#set-it-up) |
@@ -63,18 +64,6 @@ Ian sometimes wants a chat that has nothing from here: to see what a model does 
 
 - **The model for the chats Intake opens:** T3 Code picks it, and that can be one you don't have. To choose it, write it in `~/.config/intake/settings.toml`, as [its README](tools/intake/README.md#install) says. T3 Code calls them `claudeAgent`, `codex` and `antigravity`.
 - **The phone:** make a Telegram bot and put it in `~/.config/intake/telegram.toml`. [`examples/phone`](tools/intake/examples/phone) says at the top what goes in it.
-
-## What Ian stopped using
-
-These still work if they are on your list, but Ian took them out of his own stack in December 2026, and [WHY.md](WHY.md#what-ian-stopped-using) says why. They aren't on the starter list.
-
-| Add-on | What it does |
-| --- | --- |
-| [`factory`](tools/factory) | One agent builds a change and another reviews it, and you get a pull request |
-| [`landing`](tools/landing) | Takes finished pull requests to main once they pass the project's `./check` together. Before you take it off your list, run `landing off` in each project |
-| `working-together`, `repo-layer`, `plan-limits` | Pages of advice for chats |
-| `page-changes` | Tells an open chat what changed in its pages |
-| `own-entries` | Ian Stack has setups of its own in T3 Code, marked **IS**, and yours stay as they are. With `context-layer` the chats on yours are saved too, until you [leave them out](#settings-outside-your-config). It was always so [before December 29, 2026](#update) |
 
 ## Your own pages
 
@@ -120,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap
 
 ## Turn something off, or take it all out
 
-To turn something off, put a `#` before its line, or delete the line, and run `./install`. That takes away what the add-on put in place and nothing else. What belongs to you stays: files install didn't make, everything a tool saved (chats, the Factory's record, backups, sign-ins), the backup list, the list of setups to leave out, the Factory's settings, and the code of tools. If another add-on on the list needs the one you turned off, install says which and changes nothing.
+To turn something off, put a `#` before its line, or delete the line, and run `./install`. That takes away what the add-on put in place and nothing else. What belongs to you stays: files install didn't make, everything a tool saved (chats, backups, sign-ins), the backup list, the list of setups to leave out, and the code of tools. If another add-on on the list needs the one you turned off, install says which and changes nothing.
 
 `./install --remove` takes out everything, and your Claude, ChatGPT and Gemini in T3 Code are as you had them, with what you changed there since. Run it from a terminal. It needs no config, and ends with a list of what is still there and where. That is yours, and it never deletes it.
 
@@ -128,7 +117,7 @@ On Linux, `loginctl disable-linger` undoes the one thing setup did outside of `i
 
 ## Update
 
-Run `./install --update`. It pulls this repo, your config if it is in a repo with a remote, and the repos of other tools your config uses. Then it installs, and restarts the services on your list, such as the Factory, so they use the new code. The Factory picks up its tasks where they were.
+Run `./install --update`. It pulls this repo, your config if it is in a repo with a remote, and the repos of other tools your config uses. Then it installs, and restarts the services on your list, so they use the new code.
 
 Your list stays as it is, also when the starter list changes. It can already name an add-on that only the newest version here has.
 
@@ -147,7 +136,7 @@ It moves T3 Code only if your config [asks for a version](#t3-codes-version-them
 - **Keep the IS ones,** and the chats you had on them: add `own-entries` to your list. Nothing else changes.
 - **Switch.** Your older IS chats can still be read, but to go on with one on Claude or ChatGPT, pick your normal one for it. One on Gemini can't move. If `context-layer` is on, first look in `~/.config/shared-memory/leave-out`: it names `t3:claudeAgent`, `t3:codex` and `t3:antigravity`, whose chats weren't saved. With those lines, none will be. Without them, new and older chats on those are saved once they go on. Then run `./install --remove`, and `./install ~/my-config`. If `~/.config/intake/settings.toml` names an `ian-stack-` setup, name your normal one there.
 
-After a plain `./install`, a running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
+**If your list names `factory`, `landing`, `working-together`, `repo-layer`, `plan-limits` or `page-changes`,** those are no longer here, and [WHY.md](WHY.md#what-ian-took-out) says why. An install skips them, says so, and takes away what they put in place. The Factory's own record stays in `~/.local/share/factory`. Let it finish what it is working on before you update. To keep using one, copy what you need from [the last version that had them](https://github.com/IanStacked/ian-stack/tree/94db328).
 
 ## T3 Code's version, theme and settings
 
@@ -267,13 +256,13 @@ What your list says goes on the Claude, ChatGPT and Gemini you have in T3 Code: 
 ./check
 ```
 
-It runs the tests here and those of each tool, and [ruff](https://docs.astral.sh/ruff/), which finds likely mistakes in the Python code. The last line says what failed. `./check tools/factory` runs only that part, and `./check ruff` only ruff.
+It runs the tests here and those of each tool, and [ruff](https://docs.astral.sh/ruff/), which finds likely mistakes in the Python code. The last line says what failed. `./check tools/intake` runs only that part, and `./check ruff` only ruff.
 
-GitHub runs the same parts, all but Room, on every pull request, and again on main after each merge, with Backups, the Factory and Landing on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
+GitHub runs the same parts, all but Room, on every pull request, and again on main after each merge, with Backups and the push guard on a Mac too. The tests here check that no tool imports from another, and run `install` on a made-up computer in a temporary folder, with stand-ins for every program that could reach the real one. The tests of `--update` and `bootstrap.sh` use the real git, with folders in place of GitHub. `install`'s macOS part is tested the same way, on Linux: it hasn't run on a real Mac yet. Don't try `install` out with another `HOME`: `systemctl`, `launchctl` and `crontab` would still change this computer.
 
 ## Restore a computer
 
-Set it up with [the command for a config of your own](#your-config). To bring the old chats back too, copy from the newest dated folder on a backup drive before you install, or [from the other computer](tools/backups/README.md#getting-it-back-from-the-other-computer) if you send your nights to one: `saved-chats` goes to `~/ian-stack/data`, and `factory` holds the Factory's record, which goes in `~/.local/share/factory`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
+Set it up with [the command for a config of your own](#your-config). To bring the old chats back too, copy from the newest dated folder on a backup drive before you install, or [from the other computer](tools/backups/README.md#getting-it-back-from-the-other-computer) if you send your nights to one: `saved-chats` goes to `~/ian-stack/data`. For T3 Code's own chats, stop T3 Code (on Linux, `systemctl --user list-units` shows its name), then put what is in `t3-code` in `~/.t3/userdata`.
 
 Before copying a restored SQLite database over the live one, stop the program that uses it and move aside any leftover `-wal` and `-shm` files beside it, or they can corrupt the restored one.
 
