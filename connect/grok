@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Cursor's software, which Grok runs on in T3 Code, starts this for each hook in ~/.cursor/hooks.json. It gives Grok your
+pages when a chat starts, and what runs with each message after the first thing Grok does for that message, because Cursor
+leaves out what a hook says at the message itself. Outside the setups of Ian Stack in T3 Code it says nothing."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+MOST = 9500  # characters: Cursor refuses more than 10,000
+
+
+def says(hook):
+    event = hook["hook_event_name"]
+    if event == "sessionStart":
+        pages = Path("~/.config/t3-setups/ian-stack.md").expanduser()
+        text = pages.read_text().strip()
+        return text if len(text) <= MOST else f"{text[:MOST]}\n[The rest is in {pages}]"
+    folder = Path(tempfile.gettempdir()) / f"ian-stack-grok-{os.getuid()}"
+    new = folder / Path(hook["session_id"]).name  # there while a message has not been answered for yet
+    if event == "beforeSubmitPrompt":
+        folder.mkdir(mode=0o700, exist_ok=True)
+        new.touch()
+    elif new.exists():
+        new.unlink(missing_ok=True)
+        about = {"session_id": hook["session_id"], "transcript_path": hook["transcript_path"], "cwd": hook["workspace_roots"][0]}
+        done = subprocess.run(sys.argv[1], shell=True, input=json.dumps(about), capture_output=True, text=True, timeout=12)
+        return done.stdout.strip()[:MOST]
+    return ""
+
+
+if os.environ.get("IAN_STACK_GROK"):
+    text = says(json.load(sys.stdin))
+    print(json.dumps({"additional_context": text} if text else {}))

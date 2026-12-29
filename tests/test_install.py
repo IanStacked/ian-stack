@@ -297,6 +297,79 @@ class InstallTest(unittest.TestCase):
         # Codex's own fingerprint of this hook. With another one, it doesn't run it.
         self.assertIn('trusted_hash="sha256:fc45de22d25606b787f147f859104ea343287c3adf6e22ed8614b94e126441bb"', codex)
 
+    def grok(self, on=True, **more):
+        """A computer whose person has these switched on in T3 Code."""
+        self.computer = self.new()
+        there = {"cursor": {"driver": "cursor", "displayName": "Grok Build", "enabled": on}, **more}
+        self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": there}))
+        self.computer.add_on("hello", 'message = "cat > $HOME/asked; echo Good morning"\npage = "page.md"')
+        (self.computer.repo / "add-ons/hello/page.md").write_text("Bake rye.\n")
+        self.computer.config("mine", "hello", "push-guard")
+        return there
+
+    def test_grok_gets_what_is_on_the_list_once_the_person_has_it_on(self):
+        for on in (False, True):
+            with self.subTest(on=on):
+                there = self.grok(on)
+                self.works(self.computer.install("mine"))
+                self.works(self.computer.install("--check"))
+                variables = [one["name"] for one in self.computer.setups()["cursor"].get("environment", [])]
+                self.assertEqual("GIT_CONFIG_COUNT" in variables and "IAN_STACK_GROK" in variables, on)
+                self.assertEqual((self.computer.home / ".cursor/hooks.json").exists(), on)
+                self.works(self.computer.install("--remove"))
+                self.assertEqual(self.computer.setups(), there)
+                self.assertFalse((self.computer.home / ".cursor/hooks.json").exists())
+
+    def test_what_grok_is_told_and_when(self):
+        self.grok()
+        self.works(self.computer.install("mine"))
+        hooks = json.loads(self.computer.text(".cursor/hooks.json"))["hooks"]
+        (self.computer.home / "tmp").mkdir()
+
+        def told(event, chat="agent-1", **env):
+            about = {"hook_event_name": event, "session_id": chat, "workspace_roots": ["/code/bakery"], "transcript_path": None}
+            [hook] = hooks[event]
+            done = subprocess.run(hook["command"], shell=True, input=json.dumps(about), capture_output=True, text=True,
+                                  env=self.computer.env | {"TMPDIR": str(self.computer.home / "tmp"), "IAN_STACK_GROK": "1", **env})  # fmt: skip
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            return json.loads(done.stdout or "{}").get("additional_context")
+
+        self.assertEqual(told("sessionStart"), "Bake rye.")
+        self.assertIsNone(told("postToolUse"))  # no message was sent yet
+        for _ in range(2):
+            self.assertIsNone(told("beforeSubmitPrompt"))
+            self.assertIsNone(told("postToolUse", chat="agent-2"))  # an agent inside this chat
+            self.assertEqual(told("postToolUse"), "Good morning")
+            self.assertIsNone(told("postToolUse"))  # once for each message
+        asked = json.loads(self.computer.text("asked"))
+        self.assertEqual((asked["session_id"], asked["cwd"]), ("agent-1", "/code/bakery"))
+        for event in hooks:  # Cursor itself, or a setup that gets nothing from the list
+            self.assertIsNone(told(event, IAN_STACK_GROK=""))
+        self.computer.put(".config/t3-setups/ian-stack.md", "rye " * 5000)
+        self.assertLess(len(told("sessionStart")), 10_000)
+
+    def test_it_stops_before_it_would_replace_cursors_hooks(self):
+        self.grok()
+        self.computer.put(".cursor/hooks.json", '{"version": 1}')
+        before = self.computer.everything()
+        self.assertIn("something of its own in", self.computer.install("mine").stderr)
+        self.assertEqual(self.computer.everything(), before)
+        self.computer.config("mine", "push-guard")  # this needs no hooks
+        self.works(self.computer.install("mine"))
+        self.assertEqual(self.computer.text(".cursor/hooks.json"), '{"version": 1}')
+
+    def test_a_new_model_is_one_line(self):
+        there = self.grok(on=False, opencode={"driver": "opencode", "enabled": True})
+        install = self.computer.repo / "install"
+        text = install.read_text()
+        self.assertEqual(text.count('"cursor": Grok()}'), 1)
+        install.write_text(text.replace('"cursor": Grok()}', '"cursor": Grok(), "opencode": Model()}'))
+        self.works(self.computer.install("mine"))
+        hooks = str(self.computer.home / "ian-stack/git-hooks")
+        self.assertIn(hooks, [one["value"] for one in self.computer.setups()["opencode"]["environment"]])
+        self.works(self.computer.install("--remove"))
+        self.assertEqual(self.computer.setups(), there)
+
     def test_an_open_chat_hears_where_else_the_person_wrote(self):
         self.computer.config("mine", "context-layer", "other-chats")
         self.works(self.computer.install("mine"))

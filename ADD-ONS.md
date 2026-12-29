@@ -245,7 +245,19 @@ Everything an `add-on.toml` can say, all of it optional:
 - If something else is where a file should be written, a copy of it is kept beside the new one, ending in `.before-ian-stack-` and a number.
 - Services are systemd's on Linux and launchd's on macOS, where they are named `com.ianstacked.NAME` and write what they print to `~/Library/Logs`.
 
-What your list says goes on the Claude, ChatGPT and Gemini you have in T3 Code: a few flags, the script in [`connect/`](connect) that starts ChatGPT if chats get a page or a message, and variables for git. Everything you set there stays, and so does what you set up for all your projects, such as your own `CLAUDE.md` or `AGENTS.md`, skills and MCP servers. For Claude, `clean-slate` leaves yours out. If you already use a flag, variable or file that it needs, install says so and changes nothing.
+What your list says goes on the Claude, ChatGPT and Gemini you have in T3 Code, and on Grok if it was on there when you ran `./install`: a few flags, the scripts in [`connect/`](connect) for ChatGPT and Grok if chats get a page or a message, and variables, such as those for git. Everything you set there stays, and so does what you set up for all your projects, such as your own `CLAUDE.md` or `AGENTS.md`, skills and MCP servers. For Claude, `clean-slate` leaves yours out. If you already use a flag, variable or file that it needs, install says so and changes nothing.
+
+### Models
+
+Each model is one block in [`install`](install), and `MODELS` under them names them all. To add one that T3 Code has, put its id there with a plain `Model()`, such as `"opencode": Model()`. Whoever has it on in T3 Code then gets the push guard on it, and other variables of add-ons. For pages and what runs with each message, it needs a block of its own that says where that kind of agent reads them. `Grok` is an example.
+
+**Grok** differs from the others in three ways:
+
+- What runs with each message reaches it after the first thing it does for that message. In an answer without any tool, it hears nothing.
+- It reads at most about 9,500 characters of pages.
+- Cursor has one file of hooks, `~/.cursor/hooks.json`, also for its own app. What install puts there says nothing outside T3 Code. If you have hooks of your own there and chats get a page or a message, install stops and says so.
+
+`own-entries` and `naked` don't have one for Grok, because each needs its own sign-in.
 
 ## Test
 
