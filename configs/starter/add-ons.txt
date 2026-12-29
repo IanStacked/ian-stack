@@ -18,6 +18,7 @@ page-changes
 push-guard
 closed-to-other-chats
 keep-transcripts
+# clean-slate  leaves your own Claude setup out of these chats: your CLAUDE.md, skills, MCP servers, permission rules and memory
 
 # What runs on its own
 backups

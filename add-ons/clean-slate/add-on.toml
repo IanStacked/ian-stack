@@ -1,0 +1,7 @@
+about = "Claude leaves out what the person set for all their projects, so a chat has only what is on the list"
+
+claude_flags = "--setting-sources project,local"  # not the settings, skills and MCP servers of the user
+
+[claude]
+claudeMdExcludes = ["{home}/.claude/**"]
+autoMemoryEnabled = false
