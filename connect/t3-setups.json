@@ -5,7 +5,7 @@
     "enabled": true,
     "usageAccess": "allowed",
     "config": {
-      "launchArgs": "--setting-sources project,local --settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md"
+      "launchArgs": "{claude_flags}--settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md"
     }
   },
   "ian-stack-chatgpt": {

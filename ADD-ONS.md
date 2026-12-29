@@ -19,6 +19,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in. Not in the starter yet |
 | `push-guard` | Refuses a push that overwrites commits or deletes main, and a commit or push with a secret |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions |
+| `clean-slate` | Claude chats leave out your own Claude setup: the settings, permission rules, `CLAUDE.md`, skills and MCP servers you have for all your projects, and Claude's memory. Without it they have all of that, plus what is on your list. What is in a project's folder counts either way. Off in the starter, because it also leaves out rules that protect you |
 | `keep-transcripts` | Claude keeps its own transcripts for ten years |
 | `backups` | Saves the chats and records every night |
 | `intake` | Runs Intake every minute |
@@ -86,6 +87,8 @@ If one of the repos has changes that aren't committed, commits that its remote d
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
 
 **If you set this up before December 27, 2026,** four of the tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
+
+**If you set this up before December 29, 2026,** Claude chats left out your own Claude setup. Now they have it. To keep them as they were, add `clean-slate` to your list.
 
 After a plain `./install`, a running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
 
@@ -167,6 +170,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `page` | A page that every chat starts with |
 | `message` | A command that runs with each message and whose text the chat gets. One add-on can have it, and in the starter that is the context layer |
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
+| `claude_flags` | Flags to start Claude with, as in `claude --help`. They count for every Claude setup that is `like` the base's too |
 | `[environment]` | Environment variables for chats |
 | `[setups.ID]` | Another setup in T3 Code, `like` one of the base's, with what is different |
 | `[t3]` | T3 Code's [version, theme and settings](#t3-codes-version-theme-and-settings) |
@@ -199,7 +203,7 @@ Everything an `add-on.toml` can say, all of it optional:
 - If something else is where a file should be written, a copy of it is kept beside the new one, ending in `.before-ian-stack-` and a number.
 - Services are systemd's on Linux and launchd's on macOS, where they are named `com.ianstacked.NAME` and write what they print to `~/Library/Logs`.
 
-The base is [`connect/`](connect): the three setups in T3 Code, Claude's settings, and the script that starts ChatGPT. Gemini's part is written by `install` directly. Claude under IS leaves out what you set for all your projects, such as your own `CLAUDE.md`, skills and MCP servers. What is in a project's folder still counts.
+The base is [`connect/`](connect): the three setups in T3 Code, and the script that starts ChatGPT. Gemini's part is written by `install` directly. Claude and ChatGPT under IS start from what you set up for all your projects, such as your own `CLAUDE.md` or `AGENTS.md`, skills and MCP servers, and get your list on top. For Claude, `clean-slate` leaves yours out.
 
 ## Test
 

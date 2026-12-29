@@ -59,11 +59,7 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("empty"))
         home = self.computer.home
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "")
-        # A Naked setup has these two as well: they keep out what Claude would add by itself.
-        self.assertEqual(
-            json.loads(self.computer.text(".config/t3-setups/ian-stack.json")),
-            {"claudeMdExcludes": [f"{home}/.claude/**"], "autoMemoryEnabled": False},
-        )
+        self.assertEqual(json.loads(self.computer.text(".config/t3-setups/ian-stack.json")), {})
         self.assertNotIn("hooks", self.computer.text(".config/t3-setups/ian-stack-codex"))
         self.assertEqual(list(home.glob(".t3/userdata/providers/**/*")), [])  # nothing for Gemini
         self.assertEqual(list(self.computer.setups()), ["ian-stack-claude-1", "ian-stack-chatgpt", "ian-stack-gemini"])
@@ -93,6 +89,22 @@ class InstallTest(unittest.TestCase):
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
         self.assertEqual(read(".local/share/factory/pages"), [together])  # the Factory's agents
+
+    def test_only_clean_slate_leaves_out_the_persons_own_claude_setup(self):
+        self.computer.add_on("second", '[setups.second]\nlike = "ian-stack-claude-1"\nconfig.homePath = "{home}/.claude-b"')
+        home = self.computer.home
+        ours = f"--settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md"
+        own = {"claudeMdExcludes": [f"{home}/.claude/**"], "autoMemoryEnabled": False}
+        for add_ons, flags, settings in (
+            (["second"], ours, {}),
+            (["second", "clean-slate"], f"--setting-sources project,local {ours}", own),
+            (["second"], ours, {}),  # and off again
+        ):
+            self.computer.config("mine", *add_ons)
+            self.works(self.computer.install("mine"))
+            setups = self.computer.setups()
+            self.assertEqual([setups[id]["config"]["launchArgs"] for id in ("ian-stack-claude-1", "second")], [flags, flags])
+            self.assertEqual(json.loads(self.computer.text(".config/t3-setups/ian-stack.json")), settings)
 
     def test_the_context_layer_keeps_the_naked_setups_out(self):
         self.computer.config("mine", "context-layer")
@@ -962,6 +974,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
             "no-command": "install = []",
             "misspelled-service": '[services.x]\ncommand = ["x"]\nrestrat = true',
             "a-date": "[claude]\nsince = 2026-12-24",
+            "flags-in-a-list": 'claude_flags = ["--verbose"]',
             "endless": "[setups.x]\nlike = 'ian-stack-gemini'\nconfig.size = inf",
             "t3-misspelled": '[t3]\nverzion = "stable"',
             "t3-no-version": '[t3]\nversion = "newest"',

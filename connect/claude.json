@@ -1,6 +1,0 @@
-{
- "claudeMdExcludes": [
-  "{home}/.claude/**"
- ],
- "autoMemoryEnabled": false
-}
