@@ -255,8 +255,8 @@ class InstallTest(unittest.TestCase):
                 self.works(self.computer.install("mine"))
                 self.assertEqual(self.computer.setups()["claudeAgent"], {"driver": "claudeAgent", **own})
 
-    def test_the_setups_of_before_are_kept_or_it_stops(self):
-        """Chats belong to them, and what the person left out are the ones it would go on now."""
+    def test_own_entries_does_not_come_off_by_only_deleting_its_line(self):
+        """Chats belong to its setups, and what the person left out are the ones it would go on then."""
         self.computer.config("mine", "context-layer", "push-guard", "own-entries")
         self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": self.persons()}))
         self.works(self.computer.install("mine"))
@@ -273,7 +273,7 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("mine"))
 
     def test_a_file_that_became_a_starter_keeps_what_is_in_it(self):
-        """The list of setups to leave out was once written on every install. Losing a line of it would save private chats."""
+        """In the list of setups to leave out, for one, losing a line would save private chats."""
         folder = self.computer.add_on("list", '[files]\n"{home}/.config/mine" = "text"')
         (folder / "text").write_text("one\ntwo\n")
         self.computer.config("mine", "list")
@@ -408,7 +408,7 @@ class InstallTest(unittest.TestCase):
         kept = {
             place: self.computer.put(place, "saved")
             for place in (
-                "ian-stack/data/chats/one.txt", ".local/share/factory/factory.db", ".local/share/intake/record.json",
+                "ian-stack/data/chats/one.txt", ".local/share/intake/record.json",
                 "backups/nights/2026-01-01_030000/a", ".config/intake/telegram.toml",
                 ".config/backups/list.toml", ".config/shared-memory/leave-out", "code/ian-stack/tools/intake/mine.py",
             )
@@ -588,24 +588,6 @@ class InstallTest(unittest.TestCase):
         repo = self.computer.repo.resolve()
         self.assertEqual(folders, {str(repo / "tools/shared-memory"), str(repo / "tools/agent-trace"), str(repo.parent / "another")})
 
-    def test_a_computer_where_each_tool_had_its_own_repo(self):
-        """Before December 2026 the four tools were repos next to this one, and add-ons found them there."""
-        self.works(self.computer.install("all"))
-        new, record = comparable(self.computer.everything()), self.computer.record.read_text()
-        self.computer = self.new()
-        for tool in (self.computer.repo / "tools").iterdir():
-            tool.rename(self.computer.repo.parent / tool.name)
-        for file in self.computer.repo.glob("add-ons/*/add-on.toml"):
-            file.write_text(file.read_text().replace("{tools}", "{code}"))
-        self.works(self.computer.install("all"))
-        self.assertIn("code/intake/", self.computer.record.read_text())
-        self.computer.bring()
-        self.computer.config("all", *ALL)
-        self.works(self.computer.install())
-        self.assertEqual(comparable(self.computer.everything()), new)
-        in_any_order = lambda text: {kind: sorted(things, key=str) if isinstance(things, list) else things for kind, things in json.loads(text).items()}
-        self.assertEqual(in_any_order(self.computer.record.read_text()), in_any_order(record))
-
     def test_it_does_not_install_from_the_folder_the_saved_chats_go_in(self):
         self.computer.repo = self.computer.home / "ian-stack"
         self.computer.bring()
@@ -707,7 +689,7 @@ class InstallTest(unittest.TestCase):
     # The push guard
 
     def test_the_push_guard_works_and_takes_the_place_of_a_link_install_made(self):
-        """It was once a link to another tool's folder, which must not be written in."""
+        """The link can lead to another tool's folder, which must not be written in."""
         others = self.computer.put("another/hooks/pre-push", "the other's")
         folder = self.computer.home / "ian-stack/git-hooks"
         folder.parent.mkdir()
@@ -1052,34 +1034,6 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("mine", "--update"))
         self.assertIn("Hello.", self.computer.text(".config/t3-setups/ian-stack.md"))
         self.assertEqual(self.computer.text("code/another/code"), "2")
-
-    def test_an_update_from_when_the_factory_was_still_here(self):
-        """Its service, command and page go, what it saved stays, and a list that still names it is no reason to stop."""
-        commit = self.computer.github()
-        old = {"factory": '[services.factory]\ncommand = ["/bin/true"]', "landing": 'tool = "another"', "working-together": 'page = "page.md"'}
-        for name, says in old.items():
-            (self.computer.add_on(name, says) / "page.md").write_text("Old advice.")
-        self.computer.config("empty")
-        commit("another", {"code": "1"})
-        commit("ian-stack", tree=self.computer.repo)
-        shutil.rmtree(self.computer.repo)
-        subprocess.run(["git", "clone", "-q", "https://github.com/IanStacked/ian-stack.git", self.computer.repo], env=self.computer.env, check=True)
-        self.computer.put("my-config/add-ons.txt", "\n".join([*old, "push-guard"]))
-        saved = self.computer.put(".local/share/factory/factory.db", "saved")
-        self.works(self.computer.install("my-config"))
-        self.assertEqual(self.computer.running(), ["factory.service"])
-        for name in old:
-            shutil.rmtree(self.computer.state / f"github/ian-stack.git/add-ons/{name}")
-        commit("ian-stack")
-        done = self.computer.install("--update")
-        self.works(done)
-        for name in old:
-            self.assertEqual(done.stdout.count(f"{name} is no longer part of Ian Stack"), 1)
-        self.assertEqual(self.computer.running(), [])
-        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "")
-        self.assertEqual(saved.read_text(), "saved")
-        self.assertEqual(self.computer.text("my-config/add-ons.txt"), "\n".join([*old, "push-guard"]))
-        self.assertTrue((self.computer.home / "ian-stack/git-hooks/pre-push").exists())
 
     def test_an_update_moves_t3_to_the_newest_of_its_channel(self):
         commit = self.with_repos()
