@@ -1,0 +1,17 @@
+about = "A second Claude, ChatGPT and Gemini, marked Naked, that get nothing from this list"
+install = ["{here}/leave-out"]  # their chats aren't saved
+
+[setups.naked-claude]
+driver = "claudeAgent"
+displayName = "Naked"
+enabled = true
+
+[setups.naked-chatgpt]
+driver = "codex"
+displayName = "Naked"
+enabled = true
+
+[setups.naked-gemini]
+driver = "antigravity"
+displayName = "Naked"
+enabled = true

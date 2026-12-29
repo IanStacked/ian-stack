@@ -89,7 +89,7 @@ class Computer:
         return (self.state / "calls").read_text().splitlines()
 
     def setups(self):
-        return json.loads(self.settings.read_text())["providerInstances"]
+        return json.loads(self.settings.read_text())["providerInstances"] if self.settings.exists() else {}
 
     def everything(self):
         """{place: what is there}, without the repos and install's record. A link counts as what it leads to."""

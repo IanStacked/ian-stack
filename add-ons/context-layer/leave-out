@@ -1,4 +1,1 @@
-# The Naked setups in T3 Code. Their chats stay out of the saved chats and the check-in. Add your own below.
-t3:claudeAgent
-t3:codex
-t3:antigravity
+# Setups in T3 Code whose chats stay out of the saved chats and the check-in, one a line, such as t3:codex.

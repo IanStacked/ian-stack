@@ -79,7 +79,7 @@ def models():
 def model_of(chat):
     """The model a chat runs on, as provider:model, for an agent that isn't a chat.
 
-    The chat's setup can add instructions that are for chats. So this names the provider's built-in setup if that is
+    The chat can be on a setup that adds instructions for chats. So this names the provider's built-in setup if that is
     signed in to the same account and has the model, and otherwise the chat's own.
     """
     thread = _json(_t3("thread", "show", chat, "--json"))["thread"]

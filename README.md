@@ -17,16 +17,15 @@ Gemini.
   in it, such as a GitHub token. It's there for accidents. It doesn't know every
   kind of secret, and an agent that means to can get around it.
 
-You work the way you did. T3 Code gets a new setup marked **IS**, for Ian Stack,
-for each of the three models, and the push guard is on in those chats. Nothing is
-added to what your agents read, and for Claude and ChatGPT your own instructions
-and skills count there too. The setups you already had stay as they are.
+You work the way you did. It goes on the Claude, ChatGPT and Gemini you already
+have in T3 Code, so there is nothing new to pick or sign in to. Nothing is added
+to what your agents read, and what you set up yourself stays.
 
 ## If you run a lot of chats at once
 
 You can also turn on [the boardroom](ADD-ONS.md#the-boardroom). You start chats
 wherever a thought hits you, and come back to a list that shows which ones need
-you: IS chats keep `[you]`, `[working]` or `[settle]` at the start of their
+you: chats keep `[you]`, `[working]` or `[settle]` at the start of their
 title. Each also hears which others you've written in since, and can read them.
 
 It's off at first, because it changes how your chats behave, and because it
@@ -45,8 +44,8 @@ curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap
 this repo to `~/code/ian-stack`, puts the list of what is on in
 `~/my-config/add-ons.txt`, and runs `./install`. If something else is missing, it
 says what and stops. It never uses sudo. At the end it lists what only you can
-do, such as signing in and keeping T3 Code running. Then start a chat marked
-**IS**.
+do, such as signing in and keeping T3 Code running. Then start a chat as you
+always do.
 
 **To read everything before it runs,** do it by hand, or give an agent the link
 to this page and ask it to set up Ian Stack:
@@ -62,9 +61,10 @@ to this page and ask it to set up Ian Stack:
    `loginctl enable-linger`, so it keeps running when you sign out.
 3. Copy `configs/starter/add-ons.txt` into a new folder, such as `~/my-config`.
 4. In this repo's folder, run `./install ~/my-config`. Every check should say
-   `ok`.
-5. Run `t3 service install`, which keeps T3 Code running. If you use Gemini, sign
-   in once more for the IS one, in T3 Code under Settings → Providers.
+   `ok`. T3 Code stops the chats that are busy while it does this, also the one
+   you run it from. Send a new message there, and `./install --check` shows the
+   rest.
+5. Run `t3 service install`, which keeps T3 Code running.
 
 ## Change it
 
@@ -84,6 +84,8 @@ better for everyone.
 
 - [Intake](tools/intake): opens a chat when something breaks.
 - [Keys](tools/keys): lets agents use a secret without seeing it.
+- [Naked](ADD-ONS.md#naked): a second, plain Claude, ChatGPT and Gemini, for the
+  odd chat that should have nothing from here and not be saved.
 - [Room](tools/room): holds back heavy tests while the computer is busy.
 - Smaller things, such as a question at each push: has a fresh agent looked at
   this?
