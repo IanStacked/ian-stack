@@ -77,17 +77,21 @@ main() {
 
 What only you can do:
 
-  1. Install GitHub's command line, and sign in:   gh auth login
-  2. Install Claude Code or Codex, and sign in:    claude, codex
-  3. Keep T3 Code running:                         t3 service install
+  1. Install Claude Code or Codex, and sign in:    claude, codex
+  2. Keep T3 Code running:                         t3 service install
      or, to also use it from your other devices:   t3 up
 END
   if [ "$(uname -s)" = Linux ]; then echo "     and when you are signed out:                  loginctl enable-linger"; fi
   cat <<END
-  4. Choose the models for the Factory and Intake. ADD-ONS.md says how, and what else you can set.
-  5. See whether everything works:                 $code/install --check
+  3. See whether everything works:                 $code/install --check
 
-Open a new terminal first, so it finds t3 and uv. What is yours is in ${config:-your config}.
+Open a new terminal first, so it finds t3 and uv. Then start a chat marked IS in T3 Code.
+
+Your own Claude setup, such as your CLAUDE.md, skills and permission rules, is active in IS chats too, unless clean-slate
+is on your list. If a chat acts oddly, ask it to compare your CLAUDE.md with the pages from Ian Stack, and to show you
+where they disagree.
+
+What is yours is in ${config:-your config}. ADD-ONS.md says what else you can turn on there, and what that needs.
 END
   exit "$status"
 }

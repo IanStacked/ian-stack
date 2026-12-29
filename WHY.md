@@ -6,9 +6,17 @@ What each piece does is in the [README](README.md). This is why it is that way, 
 
 [T3 Code](https://t3.codes) is the app you talk to agents in, and Ian Stack needs it. It doesn't replace T3 Code or compete with it. Some of the tools here, such as Backups, can also be used on their own.
 
-Ian Stack uses what T3 Code does well and adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. Only the Factory covers some of the same ground, for [the reasons below](#why-not-t3-codes-own-subagents). It runs its agents as T3 Code chats, and Intake opens its chats there.
+Ian Stack uses what T3 Code does well and adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. If you turn it on, the Factory covers some of the same ground, for [the reasons below](#why-not-t3-codes-own-subagents). It runs its agents as T3 Code chats, and Intake opens its chats there.
 
 **To see everything T3 Code can do, with Ian Stack on top, look at T3 Code itself before you build anything new:** [its own site and docs](https://t3.codes), or the live tools it gives agents.
+
+## The base is small
+
+A new person gets three add-ons: the context layer, backups and the push guard. They help from the first day, and nobody has to work differently for them.
+
+The starter once turned on almost everything, and a new chat began with over a thousand words of instructions: wait for a yes, hand building to the Factory, keep the title right. That is how Ian works. Somebody who only wants their chats to remember things shouldn't have to take that on, or read about it first.
+
+So the rest is off. Most of it changes how a person works, or solves a problem that most people don't have. It stays in the same list, because then turning it on is one line, and Ian uses the same parts as everybody else.
 
 ## T3 Code has the scheduler
 
@@ -92,7 +100,7 @@ Naked is our name for the setups T3 Code already had: the plain models, with not
 
 ## Light tools and add-ons, not one big one
 
-The context layer, the Factory, Landing, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing.
+The context layer, the Factory, Landing, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing. Most of them are off [until you turn them on](#the-base-is-small).
 
 The first four were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 

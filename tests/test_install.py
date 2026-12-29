@@ -88,7 +88,7 @@ class InstallTest(unittest.TestCase):
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
         together = page("working-together")
         factory = (REPO / "tools/factory/factory/page.md").read_text()
-        chats = "\n".join([together, page("repo-layer"), factory, page("plan-limits"), page("context-layer"), page("keys"), page("landing")])
+        chats = "\n".join([page("context-layer"), together, page("repo-layer"), page("plan-limits"), factory, page("landing"), page("keys")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
@@ -384,6 +384,33 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(set(ALL), {folder.name for folder in (REPO / "add-ons").iterdir()})
         self.works(self.computer.install("starter"))
 
+    def test_the_starter_asks_nobody_to_work_differently(self):
+        """What it brings a chat is where the saved chats are, and nothing with each message."""
+        self.works(self.computer.install("starter"))
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), (REPO / "add-ons/context-layer/page.md").read_text())
+        self.assertFalse((self.computer.home / ".config/shared-memory/add-ons").exists())
+        self.assertEqual(self.computer.running(), ["backups-send.timer", "backups.timer"])
+
+    def test_turning_something_on_is_taking_away_the_first_sign_of_its_line(self):
+        self.works(self.computer.install("starter"))
+        file = self.computer.repo / "configs/starter/add-ons.txt"
+        lines = file.read_text().splitlines(keepends=True)
+
+        def on(*names):
+            file.write_text("".join(line[2:] if line.startswith(tuple(f"# {name} " for name in names)) else line for line in lines))
+
+        for name in ALL:
+            if name not in TRIED:
+                with self.subTest(name):
+                    on(name)
+                    done = self.computer.install("starter")
+                    if name in ("backups-late", "phone"):
+                        self.assertIn(f"{name} needs intake, which isn't on the list.", done.stderr)
+                        on("intake", name)
+                        done = self.computer.install("starter")
+                    self.works(done)
+                    self.assertIn(f"{name}: ", done.stdout)
+
     def test_a_config_of_your_own_in_another_folder(self):
         for place, text in {
             "add-ons.txt": "working-together\nplain-words\nfactory\n",
@@ -430,7 +457,8 @@ class InstallTest(unittest.TestCase):
         self.computer.config("all", *ALL)
         self.works(self.computer.install())
         self.assertEqual(comparable(self.computer.everything()), new)
-        self.assertEqual(json.loads(self.computer.record.read_text()), json.loads(record))
+        in_any_order = lambda text: {kind: sorted(things, key=str) if isinstance(things, list) else things for kind, things in json.loads(text).items()}
+        self.assertEqual(in_any_order(self.computer.record.read_text()), in_any_order(record))
 
     def test_it_does_not_install_from_the_folder_the_saved_chats_go_in(self):
         self.computer.repo = self.computer.home / "ian-stack"
@@ -495,7 +523,7 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("empty"))
         self.assertEqual({p: w for p, w in comparable(self.computer.everything()).items() if p not in STAYS}, never)
 
-    # Backups that are late: the real Intake, wake and Backups, as the starter puts them in place
+    # Backups that are late: the real Intake, wake and Backups, as install puts them in place
 
     def told_about_backups(self):
         """What Intake's chats have heard after two of its runs. It waits for the second before it opens a chat."""
@@ -519,7 +547,8 @@ class InstallTest(unittest.TestCase):
         for happens, says in ((fail, "t3-code: "), (be_late, "late: the last good night is more than a day old")):
             with self.subTest(says):
                 self.computer = self.new()
-                self.works(self.computer.install("starter"))
+                self.computer.config("late", "backups", "intake", "backups-late")
+                self.works(self.computer.install("late"))
                 self.assertEqual(self.told_about_backups(), "")
                 happens()
                 self.assertIn(says, self.told_about_backups())
@@ -896,7 +925,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
         self.works(done)
         self.assertEqual(self.computer.text("my-config/add-ons.txt"), (REPO / "configs/starter/add-ons.txt").read_text())
         self.assertIn("ian-stack-claude-1", self.computer.setups())
-        self.assertIn("gh auth login", done.stdout)
+        self.assertNotIn("gh auth login", done.stdout)  # only what the base needs
         self.computer.put("my-config/add-ons.txt", "working-together\n")
         self.works(self.bootstrap())  # again: what is the person's stays, and nothing is installed twice
         self.assertEqual(self.computer.text("my-config/add-ons.txt"), "working-together\n")
