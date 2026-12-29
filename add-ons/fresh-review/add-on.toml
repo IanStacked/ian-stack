@@ -1,0 +1,5 @@
+about = "At a push, says how big the change is and asks whether a fresh agent has looked at it"
+needs = ["context-layer", "push-guard"]
+
+[links]
+"{home}/.config/shared-memory/at-push/fresh-review" = "fresh-review"

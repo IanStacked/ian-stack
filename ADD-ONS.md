@@ -2,60 +2,67 @@
 
 What you can turn on and off, and how to add your own. The [README](README.md) says how to set Ian Stack up. Run `./install` in this repo's folder, wherever you cloned it.
 
-Each add-on is a line in the `add-ons.txt` of your config. A line that starts with `#` is off. The [starter list](configs/starter/add-ons.txt) has nearly all of them, with the base on and the rest off.
+Each add-on is a line in your list, `~/my-config/add-ons.txt`. A line that starts with `#` is off. To turn one on, take away that `#` and run `./install`. If it needs another one, or a program that isn't there, install says which and changes nothing. Chats you start after that have it.
 
 ## The base
 
-These help from the first day and don't ask you to work differently.
+These two are on. They help from the first day and don't ask you to work differently.
 
 | Add-on | What it does |
 | --- | --- |
-| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It keeps the plain Claude, ChatGPT and Gemini setups, which we call Naked, out of both. It also runs the small scripts that go with each message, if you turn any on, such as `chat-title` |
-| `backups` | Saves the chats and records every night at 03:00. A night that failed is only told to you by `./install --check`, unless you turn on `backups-late` |
+| `backups` | Every night at 03:00, saves T3 Code's chats, and the text files of the boardroom if it is on. A night that failed is only told to you by `./install --check`, unless you turn on `backups-late` |
 | `push-guard` | Refuses a push from an IS chat that overwrites commits or deletes main, and a commit or push with a secret |
+
+## The boardroom
+
+For when you run a lot of chats at once, and come back to them later.
+
+| Add-on | What it does |
+| --- | --- |
+| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as the two below, which need it |
+| `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
+| `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in |
+
+T3 Code can search its own chats too, and for most people that is enough. The saved files are for finding every mention of something, and they also have your Claude Code chats from a plain terminal.
+
+**What it saves:**
+
+- **Chats on the IS setups, and yours with Claude Code in a terminal,** as plain text in `~/ian-stack/data/chats`. It starts when you turn it on, so what you said before isn't copied.
+- **Not chats on the plain Claude, ChatGPT and Gemini setups,** which we call Naked. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you [leave it out](#settings-outside-your-config).
+
+What you type is saved word for word, passwords included. Only your account can open the files, and the agents you run there can read them. A chat whose file you delete isn't saved again, and the backups lose it after 14 days.
 
 ## Everything else
 
 These are what Ian has in his own stack. He doesn't recommend them unless you explicitly want them, because they usually cover behavior that isn't better for everyone.
 
-To turn one on, take away the `#` at the start of its line and run `./install`. If it needs another one, or a program that isn't there, install says which and changes nothing. Chats you start after that have it.
-
 | Add-on | What it does | What it needs |
 | --- | --- | --- |
-| `working-together` | How Ian recommends working with agents, and patterns they fall into. Chats then wait for your yes before they start something new. The Factory's agents read it too | |
-| `repo-layer` | Gives chats three questions a project should be able to answer: is it healthy, does it really work, and what makes a mistake harder to repeat | |
-| `plan-limits` | Tells chats the command that shows what is left on each AI plan signed in to T3 Code | |
-| `factory` | Installs the Factory, keeps it running, and tells chats about it | [GitHub](#the-factory-and-landing) |
-| `landing` | Takes finished pull requests to main once they pass the project's `./check` together | [GitHub, and turning it on for each project](#the-factory-and-landing) |
 | `intake` | Runs Intake every minute. It opens a chat when something you have it watch breaks, and watches nothing until you turn on `backups-late` or [add your own](tools/intake/README.md#add-your-own-wake) | [See below](#intake-and-the-phone) |
 | `backups-late` | Intake looks for backups that are late or failed | `intake` |
 | `phone` | One line to the phone when Intake opens a chat | `intake`, and [a Telegram bot](#intake-and-the-phone) |
+| `fresh-review` | When a chat pushes, says how many lines its branch changes and asks whether a fresh agent has looked at it. It stops nothing | `context-layer` |
 | `clean-slate` | Claude chats leave out your own Claude setup: the settings, permission rules, `CLAUDE.md`, skills and MCP servers you have for all your projects, and Claude's memory. Without it they have all of that, plus what is on your list. What is in a project's folder counts either way. It also leaves out rules that protect you | |
-| `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished | |
-| `page-changes` | Tells a chat that is already open which lines of its pages are new and which are gone, once, the next time it runs. After a big change it points to the whole text | |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions | |
 | `keep-transcripts` | Claude keeps its own transcripts for ten years | |
 | `room` | The command `room`, which a project's heavy tests can start through, so they run side by side for as long as the computer keeps up | [A project that uses it](tools/room/README.md#in-a-test) |
 | `keys` | The command `keys`, which gives a command one secret from Bitwarden without showing it to the chat, and makes Cloudflare keys that can do one job. It tells chats so | [Bitwarden Secrets Manager](tools/keys/README.md#set-it-up) |
-| `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in. Not in the starter yet, so add its line yourself | |
-
-### The Factory and Landing
-
-Both work on projects that are on GitHub.
-
-1. Install GitHub's command line, `gh`, and sign in: `gh auth login`.
-2. Turn on `factory`, `landing` or both, and run `./install`.
-3. In a new IS chat, ask for a change in one of your projects, and tell it to use the Factory.
-
-The Factory goes by the model of the chat that asked. To choose others, put them in `~/.local/share/factory/settings.json`, as [its README](tools/factory/README.md#run-it) shows. Use the plain setups, `claudeAgent`, `codex` or `antigravity` (Gemini), because the Factory tells its agents what they need. `factory models` prints what there is.
-
-Landing changes nothing until you or a chat turns it on for a project, with `landing on` in its folder. A chat tells you when it did. Before you take it off your list, run `landing off` in each project, or the Factory keeps putting pull requests in a line that nobody works on.
 
 ### Intake and the phone
 
 - **The model for the chats Intake opens:** T3 Code picks it, and that can be one you don't have. To choose it, write it in `~/.config/intake/settings.toml`, as [its README](tools/intake/README.md#install) says. Use an IS setup: `ian-stack-claude-1`, `ian-stack-chatgpt` or `ian-stack-gemini`.
-- **Without the Factory:** Intake tells its chats to hand a fix to the Factory. If you don't use that, say in the chat how you want it fixed.
 - **The phone:** make a Telegram bot and put it in `~/.config/intake/telegram.toml`. [`examples/phone`](tools/intake/examples/phone) says at the top what goes in it.
+
+## What Ian stopped using
+
+These still work if they are on your list, but Ian took them out of his own stack in December 2026, and [WHY.md](WHY.md#what-ian-stopped-using) says why. They aren't on the starter list.
+
+| Add-on | What it does |
+| --- | --- |
+| [`factory`](tools/factory) | One agent builds a change and another reviews it, and you get a pull request |
+| [`landing`](tools/landing) | Takes finished pull requests to main once they pass the project's `./check` together. Before you take it off your list, run `landing off` in each project |
+| `working-together`, `repo-layer`, `plan-limits` | Pages of advice for chats |
+| `page-changes` | Tells an open chat what changed in its pages |
 
 ## Your own pages
 
@@ -64,30 +71,26 @@ A page is text you wrote. Every IS chat gets the whole of it at its start, on an
 To add a page, put a folder in your own config:
 
 1. Write the page in `~/my-config/add-ons/how-i-work/page.md`.
-2. Beside it, make `add-on.toml`. The last two lines also give the page to the Factory's builder and reviewer. Leave them out if only chats should read it, or if you don't use the Factory. Those agents read their pages in the order of the file names, so the `2-` puts yours after `1-working-together.md`.
+2. Beside it, make `add-on.toml`:
    ```toml
    about = "How I work"
    page = "page.md"
-
-   [links]
-   "{home}/.local/share/factory/pages/2-how-i-work.md" = "page.md"
    ```
-3. Add `how-i-work` to `~/my-config/add-ons.txt`, where you want it read.
-4. Run `./install`. New chats have it. With `page-changes` on, open ones hear of it the next time they run.
+3. Add `how-i-work` to `~/my-config/add-ons.txt`. Chats read their pages in the order of the list.
+4. Run `./install`. New chats have it.
 
-To start from Ian's page instead, turn on `working-together`. To change it, copy its folder from `add-ons/` here to `~/my-config/add-ons/` and change the copy.
-
-Every chat reads the whole page, so keep it short. **Changing the words of `working-together` in this repo waits for Ian.** Your own pages are yours.
+Every chat reads the whole page, so keep it short. Ian has one page of about 470 words, and a new line in it takes the place of an old one.
 
 ## Your config
 
-Leave this repo as you cloned it, with no fork and no changes, so that [an update](#update) stays simple. What is yours goes in a folder outside it. That can be a private repo, under any name you like.
+Your choices are a folder outside this repo, and for most people the list is all there is in it. Leave this repo as you cloned it, with no fork and no changes, so that [an update](#update) stays simple.
 
-`./install ~/my-config` puts it in place. After that, `./install` on its own uses the same config again. Run it after every change in your config. If you move the folder, give `install` its new path once. Chats read their pages in the order of the list. `#` starts a comment.
+`./install ~/my-config` puts it in place. After that, `./install` on its own uses the same folder again. If you move it, give `install` its new path once.
+
+What only you need goes there too, such as a page of your own:
 
 ```
 my-config/
-  README.md            what it is built on
   add-ons.txt          the list
   add-ons/             add-ons that are only yours
     how-i-work/
@@ -95,15 +98,13 @@ my-config/
       page.md
 ```
 
-An add-on in your config comes before one here with the same name. So to change one, copy its folder into yours and edit it. The seven tools are in this repo, and any other that an add-on names is fetched from Ian's GitHub account.
+An add-on there comes before one here with the same name. So to change one, copy its folder into yours and edit it. Any tool that an add-on names and that isn't in this repo is fetched from Ian's GitHub account.
 
-If it is in a repo, this sets up another computer with it. For a private one, sign in first with `gh auth login`:
+**You don't need a repo for it.** One is useful when you want the same setup on another computer. Make it private if it says things about you, sign in with `gh auth login`, and this sets up the other computer:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap.sh | sh -s -- YOU/YOUR-CONFIG
 ```
-
-Give it a short `README.md` that says it is built on [Ian Stack](https://github.com/IanStacked/ian-stack) and holds only what is yours, so whoever finds it knows where the rest comes from.
 
 ## Turn something off, or take it all out
 
@@ -159,7 +160,7 @@ When it comes off the list, the theme and settings go back to what they were bef
 
 ## Settings outside your config
 
-What the Factory, Landing, Intake and the phone need is [above](#everything-else).
+What Intake and the phone need is [above](#intake-and-the-phone).
 
 - **Gemini's sign-in**, in T3 Code under Settings → Providers, where it is called Antigravity. After `./install`, sign in once more for the IS one.
 - **Who can reach T3 Code.** `t3 up` asks how your other devices may. If only this computer should, run `t3 service install` in its place, which also keeps T3 Code running.
@@ -204,6 +205,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `needs` | Other add-ons it can't work without |
 | `programs` | Programs that have to be on the computer |
 | `page` | A page that every chat starts with |
+| `only_page` | With `true`, chats start with this add-on's page and none of the others on the list |
 | `message` | A command that runs with each message and whose text the chat gets. One add-on can have it, and in the starter that is the context layer |
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
 | `claude_flags` | Flags to start Claude with, as in `claude --help`. They count for every Claude setup that is `like` the base's too |

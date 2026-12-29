@@ -116,7 +116,11 @@ factory show
 factory show <task>
 ```
 
-The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. `factory start` refuses a chat it can't read, because the reports would reach nobody. Without the flags, a task uses the defaults in `~/.local/share/factory/settings.json`:
+The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. `factory start` refuses a chat it can't read, because the reports would reach nobody.
+
+Without the flags, a task goes by the model of the chat that asked, at that model's built-in effort. A chat's setup can add instructions that are for chats, so its model runs on the provider's built-in setup in T3 Code (`claudeAgent`, `codex` or `antigravity`) if that is signed in to the same account, and otherwise on the chat's own setup.
+
+To use other models, or efforts, put them in `~/.local/share/factory/settings.json`:
 
 ```json
 {
@@ -137,7 +141,7 @@ The builder and the reviewer are ordinary T3 Code threads, so they can be opened
 
 - `pipeline.py` is what happens to a task, one move at a time.
 - `states.py` is where a task can be, who has it there, and which moves there are.
-- `store.py` is the record, a row per task and a row per step, and reads the default models.
+- `store.py` is the record, a row per task and a row per step, and reads the models the person chose.
 - `words.py` and `page.md` are what agents read, along with the command's help in `cli.py`.
 - `guard.py` puts the guard in place, and `guard.sh` is the guard.
 - `t3.py` is everything that knows about T3 Code. Another front end is another file like it.

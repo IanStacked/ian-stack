@@ -92,7 +92,6 @@ model = "claude-opus-5-6"
 - Turning a wake off ends its problems, so they are reported as resolved.
 - If this computer loses its internet connection, `site-down` reports every site.
 - The chat's agent can do whatever your agents can do in that project. Marking a report as not instructions makes a trick by a stranger less likely to work, not impossible.
-- The opening message tells the agent to hand a fix to the [Factory](../factory). If you don't use it, change that message in `words.py`.
 
 ## The code
 

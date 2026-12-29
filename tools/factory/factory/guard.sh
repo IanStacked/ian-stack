@@ -79,6 +79,10 @@ if [ "$hook" = pre-push ]; then
             exit 1 ;;
         esac
     done || exit 1
+    # What add-ons say at a push. They can't stop it.
+    for program in "$HOME"/.config/shared-memory/at-push/*; do
+        [ -x "$program" ] && printf '%s\n' "$lines" | "$program" "$1" >&2 || :
+    done
 fi
 
 # The folder git would use without the guard. Settings that came with this one command are left out, because

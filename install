@@ -48,7 +48,7 @@ KEPT = {  # what the tools saved and the person set, which --remove leaves
     str(GEMINI): "Gemini under IS, with its sign-in",
 }
 # What an add-on.toml can say. ADD-ONS.md tells what each one does.
-IN_CHATS = {"page", "message", "claude", "claude_flags", "environment", "setups"}
+IN_CHATS = {"page", "only_page", "message", "claude", "claude_flags", "environment", "setups"}
 KEYS = IN_CHATS | {"about", "needs", "programs", "repo", "tool", "files", "links", "starters", "services", "restart",
                    "cron", "install", "uninstall", "checks", "t3"}  # fmt: skip
 CHANNELS = ("stable", "nightly", "preview")
@@ -207,6 +207,7 @@ def part(a):
         services = [file for file, _ in made.values()]
     return {
         "pages": [content(a["page"])[0].strip()] if "page" in a else [],
+        "only_page": [content(a["page"])[0].strip()] if a.get("only_page") else [],
         "message": {"the command that runs with each message": a["message"].strip()} if "message" in a else {},
         "claude": [a["claude"]] if "claude" in a else [],
         "claude_flags": [a["claude_flags"].strip()] if "claude_flags" in a else [],
@@ -244,6 +245,7 @@ def plan(add_ons):
     for service in whole["services"] + whole["restart"]:
         if str(UNITS / service) not in {**whole["files"], **whole["links"]}:
             stop(f"The service {service} needs a file in {UNITS}, and no add-on on the list puts it there.")
+    whole["pages"] = whole["only_page"] or whole["pages"]
     flags = "".join(f"{flags} " for flags in whole["claude_flags"])
     for setup in whole["setups"].values():
         if "launchArgs" in setup.get("config", {}):

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs at a push, with the remote's name, and a line from git for each branch.
+for main in HEAD main master; do
+    main=$(git rev-parse -q --verify "refs/remotes/$1/$main") && break
+done
+[ "$main" ] || exit 0
+while read -r _ new _; do
+    case $new in *[!0]*) ;; *) continue ;; esac  # a branch that is being deleted
+    lines=$(git diff --numstat "$main...$new" -- . ':(exclude)*.lock' ':(exclude)*-lock.*' 2>/dev/null | awk '{ n += $1 + $2 } END { print n + 0 }')
+    [ "$lines" -gt 0 ] || continue
+    [ "$lines" = 1 ] && lines="1 line" || lines="$lines lines"
+    echo "This branch changes $lines. Has a fresh agent looked at it? The bigger the change, the more they tend to find."
+done

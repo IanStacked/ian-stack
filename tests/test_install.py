@@ -17,8 +17,8 @@ from computer import REPO, Computer
 
 # Every add-on, in the order of the starter config, also the ones that are off in it.
 LISTED = [line.lstrip("# ").split()[0] for line in (REPO / "configs/starter/add-ons.txt").read_text().splitlines() if line]
-TRIED = ["other-chats"]  # on Ian's own setup first, so not in the starter yet
-ALL = TRIED + [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
+STOPPED = ["working-together", "repo-layer", "plan-limits", "factory", "landing", "page-changes"]  # Ian doesn't use them any more, so not in the starter
+ALL = STOPPED + [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
 # The person's, and what Backups keeps about its runs.
 STAYS = (".config/backups/list.toml", ".config/backups/list.last-run.json", ".config/shared-memory/leave-out")
 
@@ -84,11 +84,18 @@ class InstallTest(unittest.TestCase):
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
         together = page("working-together")
         factory = (REPO / "tools/factory/factory/page.md").read_text()
-        chats = "\n".join([page("context-layer"), together, page("repo-layer"), page("plan-limits"), factory, page("landing"), page("keys")])
+        chats = "\n".join([together, page("repo-layer"), page("plan-limits"), factory, page("landing"), page("context-layer"), page("keys")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
         self.assertEqual(read(".local/share/factory/pages"), [together])  # the Factory's agents
+
+    def test_one_page_can_stand_in_for_all_the_others(self):
+        mine = self.computer.add_on("mine", 'page = "page.md"\nonly_page = true')
+        (mine / "page.md").write_text("Bake rye.\n")
+        self.computer.config("mine", "working-together", "mine", "context-layer")
+        self.works(self.computer.install("mine"))
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "Bake rye.\n")
 
     def test_only_clean_slate_leaves_out_the_persons_own_claude_setup(self):
         self.computer.add_on("second", '[setups.second]\nlike = "ian-stack-claude-1"\nconfig.homePath = "{home}/.claude-b"')
@@ -397,9 +404,9 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("starter"))
 
     def test_the_starter_asks_nobody_to_work_differently(self):
-        """What it brings a chat is where the saved chats are, and nothing with each message."""
+        """A chat gets nothing to read, at its start or with each message."""
         self.works(self.computer.install("starter"))
-        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), (REPO / "add-ons/context-layer/page.md").read_text())
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "")
         self.assertFalse((self.computer.home / ".config/shared-memory/add-ons").exists())
         self.assertEqual(self.computer.running(), ["backups-send.timer", "backups.timer"])
         self.assertTrue(os.access(self.computer.home / "ian-stack/git-hooks/pre-push", os.X_OK))
@@ -414,14 +421,15 @@ class InstallTest(unittest.TestCase):
         def on(*names):
             file.write_text("".join(line[2:] if line.startswith(tuple(f"# {name} " for name in names)) else line for line in lines))
 
+        needs = {"backups-late": "intake", "phone": "intake"} | dict.fromkeys(("chat-title", "other-chats", "fresh-review"), "context-layer")
         for name in ALL:
-            if name not in TRIED:
+            if name not in STOPPED:
                 with self.subTest(name):
                     on(name)
                     done = self.computer.install("starter")
-                    if name in ("backups-late", "phone"):
-                        self.assertIn(f"{name} needs intake, which isn't on the list.", done.stderr)
-                        on("intake", name)
+                    if first := needs.get(name):
+                        self.assertIn(f"{name} needs {first}, which isn't on the list.", done.stderr)
+                        on(first, name)
                         done = self.computer.install("starter")
                     self.works(done)
                     self.assertIn(f"{name}: ", done.stdout)
@@ -602,6 +610,34 @@ class InstallTest(unittest.TestCase):
         (project / ".env").write_text("made up")
         git("add", ".env")
         self.assertIn("Commit refused: .env", git("commit", "-m", "two").stderr)
+
+    def test_a_push_says_how_much_changed_and_asks_for_fresh_eyes(self):
+        self.computer.config("mine", "context-layer", "push-guard", "fresh-review")
+        self.works(self.computer.install("mine"))
+        project, remote = self.folder / "project", self.folder / "remote"
+        env = {"HOME": str(self.computer.home), "PATH": os.environ["PATH"], "GIT_CONFIG_COUNT": "1",
+               "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": str(self.computer.home / "ian-stack/git-hooks")}  # fmt: skip
+        for name in ("AUTHOR", "COMMITTER"):
+            env |= {f"GIT_{name}_NAME": "Made up", f"GIT_{name}_EMAIL": "made@up"}
+        project.mkdir()
+
+        def git(*args):
+            done = subprocess.run(["git", "-C", project, *args], env=env, capture_output=True, text=True)
+            self.works(done)
+            return done.stderr
+
+        git("init", "-b", "main")
+        git("init", "--bare", remote)
+        git("remote", "add", "origin", remote)
+        git("commit", "--allow-empty", "-m", "one")
+        self.assertNotIn("fresh agent", git("push", "origin", "main"))  # nothing to compare with yet
+        git("switch", "-c", "bread")
+        (project / "bread").write_text("rye\n" * 30)
+        (project / "uv.lock").write_text("made by a tool\n" * 500)
+        git("add", ".")
+        git("commit", "-m", "two")
+        self.assertIn("This branch changes 30 lines. Has a fresh agent looked at it?", git("push", "origin", "bread"))
+        self.assertNotIn("fresh agent", git("push", "origin", "--delete", "bread"))
 
     # Repairing, and running it again
 

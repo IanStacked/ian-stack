@@ -160,7 +160,7 @@ def test_a_chat_hears_what_other_chats_are_building_in_its_project(world, monkey
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
 
     def start(chat):
-        monkeypatch.setattr(sys, "argv", ["factory", "start", "Go", "--repo", mine["repo"], "--chat", chat])
+        monkeypatch.setattr(sys, "argv", ["factory", "start", "Go", "--repo", mine["repo"], "--chat", chat, "--builder", "a:b", "--reviewer", "a:b"])
         cli.main()
         return capsys.readouterr().out
 
@@ -196,7 +196,7 @@ def test_a_second_open_build_brings_up_landing_where_it_is_off(world, monkeypatc
 
     def start():
         """What it prints with the world's task as the only other build. Its own is over afterwards."""
-        factory(monkeypatch, "start", "Go", "--repo", repo, "--chat", "another-chat")
+        factory(monkeypatch, "start", "Go", "--repo", repo, "--chat", "another-chat", "--builder", "a:b", "--reviewer", "a:b")
         store.update(store.tasks()[0]["id"], state="closed")
         out = capsys.readouterr().out
         assert out.startswith("Task ")

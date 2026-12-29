@@ -88,10 +88,9 @@ END
 Open a new terminal first, so it finds t3 and uv. Then start a chat marked IS in T3 Code.
 
 Your own Claude setup, such as your CLAUDE.md, skills and permission rules, is active in IS chats too, unless clean-slate
-is on your list. If a chat acts oddly, ask it to compare your CLAUDE.md with the pages from Ian Stack, and to show you
-where they disagree.
+is on your list.
 
-What is yours is in ${config:-your config}. ADD-ONS.md says what else you can turn on there, and what that needs.
+The list of what is on is in ${config:-your config}. ADD-ONS.md says what else you can turn on there, and what that needs.
 END
   exit "$status"
 }

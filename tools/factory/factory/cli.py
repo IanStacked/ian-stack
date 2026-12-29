@@ -35,7 +35,7 @@ def choose(args, role, before):
     """The model and effort for a role: what the flags name, else what it was in `before`."""
     model = getattr(args, role) or before.get(role)
     if not model:
-        sys.exit(f"There is no default {role}. Pass --{role} PROVIDER:MODEL, or set \"{role}\" in {store.HOME / 'settings.json'}.")
+        sys.exit(f"There is no default {role}, and no chat to take its model from. Pass --{role} PROVIDER:MODEL, or set \"{role}\" in {store.HOME / 'settings.json'}.")
     # The effort from before was chosen for the model from before, so it doesn't go to another one.
     effort = getattr(args, f"{role}_effort") or (before.get(f"{role}_effort") if model == before.get(role) else "")
     offered = t3.models()
@@ -49,6 +49,9 @@ def start(args):
     if not request.strip():
         sys.exit("The brief is empty.")
     saved = store.settings()
+    if args.chat and not all(getattr(args, role) or saved.get(role) for role in ("builder", "reviewer")):
+        model = t3.model_of(args.chat)
+        saved = {"builder": model, "reviewer": model, **saved}
     chosen = choose(args, "builder", saved) | choose(args, "reviewer", saved)
     repo = github.checkout_of(args.repo)
     base = args.base or github.default_branch(repo)
@@ -207,7 +210,7 @@ def main():
 
     p = commands.add_parser("start", description="Saves a brief and what the person wrote in the chat, and prints its task id.")
     p.add_argument("request", help="a short brief of what was agreed, or - to read it from stdin")
-    model_flags(p, "the one in ~/.local/share/factory/settings.json", "the one saved for the default model")
+    model_flags(p, "the one in ~/.local/share/factory/settings.json, or else this chat's", "the one saved for the default model")
     p.add_argument("--repo", default=".", help="a folder in the project (default: this one)")
     p.add_argument("--base", default="", help="the branch the pull request goes into (default: the project's default branch)")
     p.add_argument("--tests", default="", help="the test command to run before the review (default: the builder finds the project's own); where Landing is on, quick tests are enough, because Landing runs the full check")

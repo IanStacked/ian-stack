@@ -6,17 +6,25 @@ What each piece does is in the [README](README.md). This is why it is that way, 
 
 [T3 Code](https://t3.codes) is the app you talk to agents in, and Ian Stack needs it. It doesn't replace T3 Code or compete with it. Some of the tools here, such as Backups, can also be used on their own.
 
-Ian Stack uses what T3 Code does well and adds what goes around the chats: what they are told, what they know of each other, how approved work gets built and reviewed, and who notices when something breaks. If you turn it on, the Factory covers some of the same ground, for [the reasons below](#why-not-t3-codes-own-subagents). It runs its agents as T3 Code chats, and Intake opens its chats there.
+Ian Stack uses what T3 Code does well and adds what goes around the chats: what they are told, what they know of each other, and who notices when something breaks. Intake opens its chats in T3 Code.
 
 **To see everything T3 Code can do, with Ian Stack on top, look at T3 Code itself before you build anything new:** [its own site and docs](https://t3.codes), or the live tools it gives agents.
 
 ## The base is small
 
-A new person gets three add-ons: the context layer, backups and the push guard. They help from the first day, and nobody has to work differently for them.
+A new person gets two add-ons: backups and the push guard. They help from the first day, and nobody has to work differently for them.
 
-The starter once turned on almost everything, and a new chat began with over a thousand words of instructions: wait for a yes, hand building to the Factory, keep the title right. That is how Ian works. Somebody who only wants their chats to remember things shouldn't have to take that on, or read about it first.
+The starter once turned on almost everything, and a new chat began with over a thousand words of instructions about how Ian works. Then Ian cut his own stack down too. So the rest is off. Most of it changes how a person works, or solves a problem that most people don't have. It stays in the same list, because then turning it on is one line, and Ian uses the same parts as everybody else.
 
-So the rest is off. Most of it changes how a person works, or solves a problem that most people don't have. It stays in the same list, because then turning it on is one line, and Ian uses the same parts as everybody else.
+## What Ian stopped using
+
+Ian's stack grew for months, and most of what was added was meant to make agents work better: pages of advice, a fixed way to build and review, a line for merging. In December 2026 he took most of that out.
+
+- **[The Factory](tools/factory)** had one agent build a change and another review it. The review was worth it: in 57 of 117 builds it found something real, mostly in the bigger changes. But a chat can start agents for that itself. What stays is a question at each push, `fresh-review`.
+- **[Landing](tools/landing)** checked finished changes together before they went to main. It never caught two that clashed. Now a chat merges its own change, once the project's `./check` passes with the newest main in it.
+- **Eleven pages, about 2,200 words,** became one of about 470.
+
+What makes agents do better work is mostly in the project: a check or a real test that can tell them they are wrong. That belongs there, and not here.
 
 ## T3 Code has the scheduler
 
@@ -28,48 +36,9 @@ There is no scheduler here, because T3 Code has one. Which to use:
 | Something looked at every minute, and a chat only when it is wrong | Intake. The looking is a small script, so no agent runs while all is well |
 | A page, a check or a program of your own that keeps running | An add-on in your config |
 
-## Building happens in the Factory, not in the chat
-
-A chat is where you think and decide. If it also writes the code, that fills up with building, and the agent that made the change is the one judging it.
-
-So the chat hands over what you agreed. A builder works in its own copy of the project, where it can't get in the way of yours, and gets your own words too, not only a summary of them. Then a reviewer that had no part in the building looks at the change.
-
-The reviewer advises, and the chat decides. It used to be that a change went back to the builder until a reviewer passed it. Now the chat that knows what you wanted chooses what is worth fixing, and the pull request shows what was left alone. You decide on the merge.
-
-### Why not T3 Code's own subagents?
-
-They are good, and for research or a quick second opinion a chat should just use them. They run in parallel, on any model, each in its own copy of the project if the chat asks for that. One can review what another built, and T3 Code can watch a pull request and wake the chat until it is merged.
-
-But the chat has to arrange all of that each time, and to remember to. In the Factory it is fixed:
-
-- **The builder and the reviewer get your own words.** A subagent starts from what the chat writes for it, so what the chat got wrong or left out is lost. The Factory's agents get what you wrote in the chat and where to read the rest, and are told that your words count over the chat's brief.
-- **The project's tests and a fresh review happen every time,** for every change, before there is a pull request.
-- **What the reviewer found and the chat left alone is on the pull request,** so you see it before you merge.
-- **It keeps watching after the merge,** until the checks that run then are done, such as a deploy. T3 Code's own watching ends at the merge.
-
-You could build much of this yourself as a T3 Code workflow. The Factory is that, made already.
-
-Two things from Ian's own use decided it. Several builds can go on at once without filling the chat where the deciding happens. And in a look at 19 merged tasks on December 25, 2026, the fresh reviewer had caught something the builder missed in 13.
-
-## Landing moves main, and agents don't
-
-On December 27, 2026, several chats each had several changes finished, and each chat had to work out by itself when to merge, in what order, and what to do when main had moved. Two changes to this repo that each passed their own tests went in within minutes, and together they broke main.
-
-So agents make changes, find out what is wrong and fix it, and everything mechanical belongs to the Factory and Landing. A chat says once that a change should go in. What it hears next is that it landed, or what broke.
-
-Uber does the same, and so does Bors, the merge bot that Rust used: check the exact combination that main will become, and only then move main. An earlier system of Ian's did it too. Three things from there shaped this one:
-
-- **Everything waiting is checked together.** When it went one at a time, each change was checked again whenever main moved, and once nothing landed for almost seven hours.
-- **It only lands.** Nearly every fix the earlier one needed was for something else it had taken on, such as approvals and deploys.
-- **A jam has to be heard.** Those seven hours were long because nobody was told.
-
-The line is a label on GitHub, and no other record of it is kept. So Landing works for any pull request, and after a crash nothing can disagree with GitHub. It sends a change back by taking the label off, so a later push never lands without somebody saying so again.
-
-GitHub has a merge queue of its own, but not for repos that belong to a person instead of an organization.
-
 ## Room looks at the computer, not at the test
 
-Browser tests took turns, one at a time, because some failed falsely on a busy computer. On December 27, 2026, eleven runs waited in that line while the computer was mostly idle, and Landing was one of them, so nothing landed in any project.
+Browser tests took turns, one at a time, because some failed falsely on a busy computer. On December 27, 2026, eleven runs waited in that line while the computer was mostly idle.
 
 Any fixed number of slots, or a guess at what a test needs, is wrong again with the next test. How busy the computer is right now can be measured, and it is the same measure for every test. So the next one starts while that is low, and the newest is stopped when it stays too high.
 
@@ -92,6 +61,8 @@ Each model's own memory works only for that model, and it is the model that choo
 
 A chat starts with where those files are and why they are worth a look, and looks for itself. Nothing sums them up for it, because a summary can be wrong and the next chat would build on it.
 
+T3 Code can search its own chats, and for most people that is enough, so this is off until you turn it on. Files have two things more: a plain text search finds every mention, and Claude Code chats from a terminal are there too.
+
 Two earlier versions did more. One had a lookup tool with a word index. It went: agents can already search text files. The other pasted what you had said in your other chats on the project into each message. Most of Ian's chats open in a folder of their own, so it almost never had anything to paste, and agents were already looking through the saved chats themselves.
 
 ## Naked setups stay separate
@@ -108,10 +79,10 @@ It stays small on purpose. A new tool has to be for something people keep runnin
 
 ## Principles
 
-What makes something fit in this stack. How to work with agents is a page of its own: [working together](add-ons/working-together/page.md).
+What makes something fit in this stack.
 
 1. **One job each.** Every piece has its own folder and works without the others.
 2. **Easy to make yours.** Each piece has one obvious place to add your own: a page, a number, a wake-up. In this repo that is an add-on.
 3. **Any model, any repo.** Nothing gets special handling for one of them.
-4. **One chat is home for a task.** It sees the work through to the end, together with the Factory.
+4. **One chat is home for a task.** It sees the work through to the end.
 5. **An open chat means something.** What's finished gets out of the way.
