@@ -30,3 +30,4 @@ backups-late
 # keys  Bitwarden Secrets Manager, set up as the README of tools/keys says
 # room  a project whose heavy tests start through it
 # landing  a project with a ./check that runs all its tests. Turn it on there with `landing on`
+# fresh-review  chats that build without the Factory. At a push, it asks whether a fresh agent has looked at the change
