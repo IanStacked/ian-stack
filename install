@@ -126,7 +126,8 @@ def read(config, updating=False):
         folder = next((f for f in (config / "add-ons" / name, HERE / "add-ons" / name) if f.is_dir()), None)
         if not folder:
             if name in RETIRED:
-                print(f"{name} is no longer part of Ian Stack, so it is skipped. You can take it off {file}.", flush=True)
+                if not updating:  # an update reads the list again after it
+                    print(f"{name} is no longer part of Ian Stack, so it is skipped. You can take it off {file}.", flush=True)
                 continue
             if updating and in_newest(name):
                 continue

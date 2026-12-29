@@ -1074,7 +1074,7 @@ class InstallTest(unittest.TestCase):
         done = self.computer.install("--update")
         self.works(done)
         for name in old:
-            self.assertIn(f"{name} is no longer part of Ian Stack", done.stdout)
+            self.assertEqual(done.stdout.count(f"{name} is no longer part of Ian Stack"), 1)
         self.assertEqual(self.computer.running(), [])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "")
         self.assertEqual(saved.read_text(), "saved")
