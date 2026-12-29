@@ -11,11 +11,11 @@ These two are on. They help from the first day and don't ask you to work differe
 | Add-on | What it does |
 | --- | --- |
 | `backups` | Every night at 03:00, saves T3 Code's chats, and the text files of the boardroom if it is on. A night that failed is only told to you by `./install --check`, unless you turn on `backups-late` |
-| `push-guard` | Refuses a push from an IS chat that overwrites commits or deletes main, and a commit or push with a secret |
+| `push-guard` | Refuses a push from an IS chat that overwrites commits or deletes main, and a commit or push with a file or key it knows as a secret, such as `.env` or a GitHub token. It is for accidents: it doesn't know every kind, and `--no-verify` skips it |
 
 ## The boardroom
 
-For when you run a lot of chats at once, and come back to them later.
+For when you run a lot of chats at once, and come back to them later. It works in IS chats, and needs `uv` and cron.
 
 | Add-on | What it does |
 | --- | --- |
@@ -23,14 +23,14 @@ For when you run a lot of chats at once, and come back to them later.
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
 | `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in |
 
-T3 Code can search its own chats too, and for most people that is enough. The saved files are for finding every mention of something, and they also have your Claude Code chats from a plain terminal.
+T3 Code can search its own chats too, and for most people that is enough. The saved files are for finding every mention of something, and they also have your Claude Code chats from outside T3 Code.
 
 **What it saves:**
 
-- **Chats on the IS setups, and yours with Claude Code in a terminal,** as plain text in `~/ian-stack/data/chats`. It starts when you turn it on, so what you said before isn't copied.
+- **Chats on the IS setups, and yours with Claude Code outside T3 Code,** such as in a terminal or an editor, as plain text in `~/ian-stack/data/chats`. It starts when you first turn it on, so what you said before isn't copied. If you turn it off and on again later, what you said in between is added.
 - **Not chats on the plain Claude, ChatGPT and Gemini setups,** which we call Naked. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you [leave it out](#settings-outside-your-config).
 
-What you type is saved word for word, passwords included. Only your account can open the files, and the agents you run there can read them. A chat whose file you delete isn't saved again, and the backups lose it after 14 days.
+What you type is saved word for word, passwords included. Only your account can open the files, and the agents you run there can read them. A chat whose file you delete isn't saved there again. Copies of it stay in the backups, which keep the last 14 good nights, and in T3 Code itself, whose chats are backed up too.
 
 ## Everything else
 
@@ -39,9 +39,9 @@ These are what Ian has in his own stack. He doesn't recommend them unless you ex
 | Add-on | What it does | What it needs |
 | --- | --- | --- |
 | `intake` | Runs Intake every minute. It opens a chat when something you have it watch breaks, and watches nothing until you turn on `backups-late` or [add your own](tools/intake/README.md#add-your-own-wake) | [See below](#intake-and-the-phone) |
-| `backups-late` | Intake looks for backups that are late or failed | `intake` |
+| `backups-late` | Intake looks for backups that are late or failed | `intake` and `backups` |
 | `phone` | One line to the phone when Intake opens a chat | `intake`, and [a Telegram bot](#intake-and-the-phone) |
-| `fresh-review` | When a chat pushes, says how many lines its branch changes and asks whether a fresh agent has looked at it. It stops nothing | `context-layer` |
+| `fresh-review` | When a chat pushes, says how many lines its branch changes and asks whether a fresh agent has looked at it. It stops nothing | `context-layer` and `push-guard` |
 | `clean-slate` | Claude chats leave out your own Claude setup: the settings, permission rules, `CLAUDE.md`, skills and MCP servers you have for all your projects, and Claude's memory. Without it they have all of that, plus what is on your list. What is in a project's folder counts either way. It also leaves out rules that protect you | |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions | |
 | `keep-transcripts` | Claude keeps its own transcripts for ten years | |

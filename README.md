@@ -2,36 +2,40 @@
 
 A few small additions to [T3 Code](https://t3.codes), the app you talk to AI
 agents in. It backs up your chats every night, and stops an agent from
-overwriting your work on GitHub or committing a secret. It works with Claude,
-ChatGPT and Gemini.
+overwriting your work on GitHub by accident. It works with Claude, ChatGPT and
+Gemini.
 
 ## What you get
 
 - **[Backups](tools/backups).** Every night at 03:00 it copies T3 Code's record
   of your chats, and what you attached to them, to `~/backups/nights`, and keeps
-  the last 14 nights. They're on the same drive until you
-  [add another place](tools/backups), so a lost computer takes both.
+  the last 14 good ones. They're on the same drive until you
+  [add another place](ADD-ONS.md#settings-outside-your-config), so a lost
+  computer takes both.
 - **[A push guard](ADD-ONS.md#the-base).** It refuses a push that would
-  overwrite commits or delete main, and a commit or push with a secret in it.
+  overwrite commits or delete main, and a commit or push with a common kind of key
+  in it, such as a GitHub token. It's there for accidents. It doesn't know every
+  kind of secret, and an agent that means to can get around it.
 
 You work the way you did. T3 Code gets a new setup marked **IS**, for Ian Stack,
-for each of the three models, and the push guard is on in those chats. Your own
-`CLAUDE.md`, skills and other settings count there too, and nothing is added to
-what your agents read. The setups you already had stay as they are.
+for each of the three models, and the push guard is on in those chats. Nothing is
+added to what your agents read, and for Claude and ChatGPT your own instructions
+and skills count there too. The setups you already had stay as they are.
 
 ## If you run a lot of chats at once
 
 You can also turn on [the boardroom](ADD-ONS.md#the-boardroom). You start chats
 wherever a thought hits you, and come back to a list that shows which ones need
-you: the title of each says `[you]`, `[working]` or `[settle]`. Each chat also
-hears which others you've written in since, and can read them.
+you: IS chats keep `[you]`, `[working]` or `[settle]` at the start of their
+title. Each also hears which others you've written in since, and can read them.
 
 It's off at first, because it changes how your chats behave, and because it
 saves what is said in them as text files on your computer.
 
 ## Set it up
 
-On Linux or macOS, or on Windows inside WSL, one command does it:
+On Linux, or on Windows inside WSL, one command does it. It should work on macOS
+too, but nobody has tried that on a real Mac yet.
 
 ```
 curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap.sh | sh
@@ -41,7 +45,8 @@ curl -fsSL https://raw.githubusercontent.com/IanStacked/ian-stack/main/bootstrap
 this repo to `~/code/ian-stack`, puts the list of what is on in
 `~/my-config/add-ons.txt`, and runs `./install`. If something else is missing, it
 says what and stops. It never uses sudo. At the end it lists what only you can
-do, such as signing in. Then start a chat marked **IS**.
+do, such as signing in and keeping T3 Code running. Then start a chat marked
+**IS**.
 
 **To read everything before it runs,** do it by hand, or give an agent the link
 to this page and ask it to set up Ian Stack:
@@ -58,11 +63,13 @@ to this page and ask it to set up Ian Stack:
 3. Copy `configs/starter/add-ons.txt` into a new folder, such as `~/my-config`.
 4. In this repo's folder, run `./install ~/my-config`. Every check should say
    `ok`.
+5. Run `t3 service install`, which keeps T3 Code running. If you use Gemini, sign
+   in once more for the IS one, in T3 Code under Settings → Providers.
 
 ## Change it
 
-Your choices are one text file, `~/my-config/add-ons.txt`, and this repo stays
-as it is. Run these in this repo's folder:
+Your choices are one text file on your computer, `~/my-config/add-ons.txt`. It
+doesn't have to be in a repo. Run these in this repo's folder:
 
 - **Turn something on or off:** edit that file and run `./install`.
 - **See whether it all works,** also the last backup: `./install --check`.

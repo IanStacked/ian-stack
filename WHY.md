@@ -61,7 +61,7 @@ Each model's own memory works only for that model, and it is the model that choo
 
 A chat starts with where those files are and why they are worth a look, and looks for itself. Nothing sums them up for it, because a summary can be wrong and the next chat would build on it.
 
-T3 Code can search its own chats, and for most people that is enough, so this is off until you turn it on. Files have two things more: a plain text search finds every mention, and Claude Code chats from a terminal are there too.
+T3 Code can search its own chats, and for most people that is enough, so this is off until you turn it on. Files have two things more: a plain text search finds every mention, and Claude Code chats from outside T3 Code are there too.
 
 Two earlier versions did more. One had a lookup tool with a word index. It went: agents can already search text files. The other pasted what you had said in your other chats on the project into each message. Most of Ian's chats open in a folder of their own, so it almost never had anything to paste, and agents were already looking through the saved chats themselves.
 
@@ -73,7 +73,7 @@ Naked is our name for T3 Code's plain Claude, ChatGPT and Gemini setups, with no
 
 The context layer, the Factory, Landing, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing. Most of them are off [until you turn them on](#the-base-is-small).
 
-The first four were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
+Four of them were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 
 It stays small on purpose. A new tool has to be for something people keep running into, and that T3 Code or an add-on can't already do. What only you need goes in your own config.
 

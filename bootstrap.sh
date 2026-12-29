@@ -83,7 +83,8 @@ What only you can do:
 END
   if [ "$(uname -s)" = Linux ]; then echo "     and when you are signed out:                  loginctl enable-linger"; fi
   cat <<END
-  3. See whether everything works:                 $code/install --check
+  3. If you use Gemini, sign in for the IS one:    in T3 Code, Settings, Providers
+  4. See whether everything works:                 $code/install --check
 
 Open a new terminal first, so it finds t3 and uv. Then start a chat marked IS in T3 Code.
 
