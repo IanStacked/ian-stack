@@ -51,19 +51,14 @@ def said(chat):
 def _setups():
     """What T3 Code last saw of each setup that is turned on, by its id.
 
-    T3 Code's settings have only the setups somebody made or changed, and leave out "enabled" when that is as usual.
-    The others it saw are built in, with the name of their driver as id, or were removed since.
+    T3 Code keeps that after a setup is removed. Those it still has are in its settings, or built in, with the name of
+    their driver as id.
     """
     home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
     settings = home / "userdata/settings.json"
     listed = json.loads(settings.read_text()).get("providerInstances", {}) if settings.exists() else {}
-    found = {}
-    for file in sorted((home / "caches").glob("*.json")):
-        name, seen = file.stem, json.loads(file.read_text())
-        setup = listed.get(name, seen if seen.get("driver") == name else {"enabled": False})
-        if setup.get("enabled", True):
-            found[name] = {**seen, "label": setup.get("displayName", name)}
-    return found
+    seen = {file.stem: json.loads(file.read_text()) for file in sorted((home / "caches").glob("*.json"))}
+    return {name: setup for name, setup in seen.items() if setup.get("enabled") and (name in listed or name == setup["driver"])}
 
 
 def models():
@@ -73,7 +68,7 @@ def models():
     and the option T3 Code sets the effort with.
     """
     found = {
-        f"{name}:{model['slug']}": {"label": setup["label"], **_effort(model)}
+        f"{name}:{model['slug']}": {"label": setup["displayName"], **_effort(model)}
         for name, setup in _setups().items() for model in setup["models"]
     }  # fmt: skip
     if not found:
@@ -88,19 +83,18 @@ def model_of(chat):
     signed in to the same account and has the model, and otherwise the chat's own.
     """
     thread = _json(_t3("thread", "show", chat, "--json"))["thread"]
-    name, model = thread["providerInstanceId"], thread["model"]
-    setups = _setups()
-    own = setups.get(name, {})
+    name, model, setups = thread["providerInstanceId"], thread["model"], _setups()
+    own = setups.get(name, {"models": []})
     plain = setups.get(own.get("driver"), {})
-    if _same_account(own, plain) and any(m["slug"] == model for m in plain["models"]):
+    model = next((m["slug"] for m in own["models"] if model in m.get("aliases", [])), model)  # a chat can be on "opus"
+    if _accounts(own) & _accounts(plain) and any(m["slug"] == model for m in plain["models"]):
         name = own["driver"]
     return f"{name}:{model}"
 
 
-def _same_account(one, other):
-    """Whether two setups share a sign-in, or signed in separately with the same email address."""
-    sign_in, email = [[(s.get(part) or {}).get(key) for s in (one, other)] for part, key in (("continuation", "groupKey"), ("auth", "email"))]
-    return any(a and a == b for a, b in (sign_in, email))
+def _accounts(setup):
+    """Where a setup's sign-in is kept, and its email address if T3 Code knows it. Two setups that share either share an account."""
+    return {setup.get("continuation", {}).get("groupKey"), setup.get("auth", {}).get("email")} - {None}
 
 
 def _effort(model):
