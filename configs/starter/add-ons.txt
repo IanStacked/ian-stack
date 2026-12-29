@@ -1,33 +1,32 @@
 # Built on Ian Stack: https://github.com/IanStacked/ian-stack
 # To update, run ./install --update in the ian-stack folder. This list stays yours.
 
-# A config to start from. Each line is a folder in add-ons/. To turn one off, delete its line and run ./install.
-# A line that starts with # is off.
+# Each line is a folder in add-ons/. A line that starts with # is off.
+# To turn one on, take away the # it starts with. To turn one off, put it back. Then run ./install.
 
-# What chats read, in this order. The first page is how Ian recommends working with agents. Keep it, or put your own in
-# your config: a changed copy of its folder, or a page under another name.
-working-together
-repo-layer
-factory
-plan-limits
+# The base
+backups
+push-guard
+
+# The boardroom, for when you run a lot of chats at once. The other two need the first one on.
+# context-layer       # saves your chats as text files, and tells new chats where they are
+# chat-title          # the title of a chat shows whether it needs you
+# other-chats         # a chat hears which others you have written in since it last ran
+
+# The rest is off. Ian has it in his own stack, and doesn't recommend it unless you explicitly want it.
+# ADD-ONS.md says what each one does, and which ones need something set up first.
+
+# Chats that open when something breaks
+# intake              # when you want that. The other two need this one on
+# backups-late        # when a late or failed backup should open a chat
+# phone               # when your phone should hear of it too, by Telegram
 
 # How chats behave
-context-layer
-chat-title
-page-changes
-push-guard
-closed-to-other-chats
-keep-transcripts
-# clean-slate  leaves your own Claude setup out of these chats: your CLAUDE.md, skills, MCP servers, permission rules and memory
+# fresh-review        # when a push should ask whether a fresh agent has looked. Needs context-layer
+# clean-slate         # when your own Claude setup should stay out of IS chats
+# closed-to-other-chats    # when no other Claude session should be able to send your Claude chats a message
+# keep-transcripts    # when Claude should keep its own transcripts for longer than a month
 
-# What runs on its own
-backups
-intake
-backups-late
-
-# Off until you have what they need
-# phone  a Telegram bot, in ~/.config/intake/telegram.toml
-# keys  Bitwarden Secrets Manager, set up as the README of tools/keys says
-# room  a project whose heavy tests start through it
-# landing  a project with a ./check that runs all its tests. Turn it on there with `landing on`
-# fresh-review  chats that build without the Factory. At a push, it asks whether a fresh agent has looked at the change
+# For heavy tests and secrets
+# room                # when heavy tests slow the computer down or fail because it is busy
+# keys                # when agents should use secrets from Bitwarden without seeing them

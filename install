@@ -355,7 +355,7 @@ def install(config, add_ons, updating=False):
         fetch(repo)
     whole, record = plan(add_ons), recorded()
     if missing := missing_programs(whole):
-        stop(f"Install these first: {', '.join(missing)}. Step 2 in README.md lists all it needs.")
+        stop(f"Install these first: {', '.join(missing)}. README.md and ADD-ONS.md say what each part needs.")
     record["config"] = str(config)
     change(whole, record, updating)
 
