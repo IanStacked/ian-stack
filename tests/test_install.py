@@ -90,6 +90,13 @@ class InstallTest(unittest.TestCase):
         read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
         self.assertEqual(read(".local/share/factory/pages"), [together])  # the Factory's agents
 
+    def test_one_page_can_stand_in_for_all_the_others(self):
+        mine = self.computer.add_on("mine", 'page = "page.md"\nonly_page = true')
+        (mine / "page.md").write_text("Bake rye.\n")
+        self.computer.config("mine", "working-together", "mine", "context-layer")
+        self.works(self.computer.install("mine"))
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "Bake rye.\n")
+
     def test_only_clean_slate_leaves_out_the_persons_own_claude_setup(self):
         self.computer.add_on("second", '[setups.second]\nlike = "ian-stack-claude-1"\nconfig.homePath = "{home}/.claude-b"')
         home = self.computer.home
@@ -570,6 +577,34 @@ class InstallTest(unittest.TestCase):
         (project / ".env").write_text("made up")
         git("add", ".env")
         self.assertIn("Commit refused: .env", git("commit", "-m", "two").stderr)
+
+    def test_a_push_says_how_much_changed_and_asks_for_fresh_eyes(self):
+        self.computer.config("mine", "context-layer", "push-guard", "fresh-review")
+        self.works(self.computer.install("mine"))
+        project, remote = self.folder / "project", self.folder / "remote"
+        env = {"HOME": str(self.computer.home), "PATH": os.environ["PATH"], "GIT_CONFIG_COUNT": "1",
+               "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": str(self.computer.home / "ian-stack/git-hooks")}  # fmt: skip
+        for name in ("AUTHOR", "COMMITTER"):
+            env |= {f"GIT_{name}_NAME": "Made up", f"GIT_{name}_EMAIL": "made@up"}
+        project.mkdir()
+
+        def git(*args):
+            done = subprocess.run(["git", "-C", project, *args], env=env, capture_output=True, text=True)
+            self.works(done)
+            return done.stderr
+
+        git("init", "-b", "main")
+        git("init", "--bare", remote)
+        git("remote", "add", "origin", remote)
+        git("commit", "--allow-empty", "-m", "one")
+        self.assertNotIn("fresh agent", git("push", "origin", "main"))  # nothing to compare with yet
+        git("switch", "-c", "bread")
+        (project / "bread").write_text("rye\n" * 30)
+        (project / "uv.lock").write_text("made by a tool\n" * 500)
+        git("add", ".")
+        git("commit", "-m", "two")
+        self.assertIn("This branch changes 30 lines. Has a fresh agent looked at it?", git("push", "origin", "bread"))
+        self.assertNotIn("fresh agent", git("push", "origin", "--delete", "bread"))
 
     # Repairing, and running it again
 

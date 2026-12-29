@@ -17,6 +17,7 @@ What you can turn on and off, and how to add your own. The [README](README.md) s
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
 | `page-changes` | Tells a chat that is already open which lines of its pages are new and which are gone, once, the next time it runs. After a big change it points to the whole text |
 | `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in. Not in the starter yet |
+| `fresh-review` | When a chat pushes, says how many lines its branch changes and asks whether a fresh agent has looked at it. It stops nothing. Off in the starter |
 | `push-guard` | Refuses a push that overwrites commits or deletes main, and a commit or push with a secret |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions |
 | `clean-slate` | Claude chats leave out your own Claude setup: the settings, permission rules, `CLAUDE.md`, skills and MCP servers you have for all your projects, and Claude's memory. Without it they have all of that, plus what is on your list. What is in a project's folder counts either way. Off in the starter, because it also leaves out rules that protect you |
@@ -168,6 +169,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `needs` | Other add-ons it can't work without |
 | `programs` | Programs that have to be on the computer |
 | `page` | A page that every chat starts with |
+| `only_page` | With `true`, chats start with this add-on's page and none of the others on the list |
 | `message` | A command that runs with each message and whose text the chat gets. One add-on can have it, and in the starter that is the context layer |
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
 | `claude_flags` | Flags to start Claude with, as in `claude --help`. They count for every Claude setup that is `like` the base's too |
