@@ -297,6 +297,24 @@ class InstallTest(unittest.TestCase):
         # Codex's own fingerprint of this hook. With another one, it doesn't run it.
         self.assertIn('trusted_hash="sha256:fc45de22d25606b787f147f859104ea343287c3adf6e22ed8614b94e126441bb"', codex)
 
+    def test_a_new_model_is_one_line(self):
+        for on in (False, True):
+            with self.subTest(on=on):
+                self.computer = self.new()
+                there = {"opencode": {"driver": "opencode", "enabled": on}}
+                self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": there}))
+                install = self.computer.repo / "install"
+                text = install.read_text()
+                self.assertEqual(text.count('"antigravity": Gemini()}'), 1)
+                install.write_text(text.replace('"antigravity": Gemini()}', '"antigravity": Gemini(), "opencode": Model()}'))
+                self.computer.config("mine", *ALL)
+                self.works(self.computer.install("mine"))
+                self.works(self.computer.install("--check"))
+                variables = [one["value"] for one in self.computer.setups()["opencode"].get("environment", [])]
+                self.assertEqual(str(self.computer.home / "ian-stack/git-hooks") in variables, on)
+                self.works(self.computer.install("--remove"))
+                self.assertEqual(self.computer.setups(), there)
+
     def test_an_open_chat_hears_where_else_the_person_wrote(self):
         self.computer.config("mine", "context-layer", "other-chats")
         self.works(self.computer.install("mine"))
