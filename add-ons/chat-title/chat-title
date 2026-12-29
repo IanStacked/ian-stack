@@ -12,5 +12,4 @@ if store.exists():
     if row:
         print(f'This chat\'s title is "{row[0]}". Before you finish, make its tag match: '
               "[you] needs your eyes or decision, [working] background work is running, "
-              "[settle] finished and safe to settle. "
-              "When only background work is left to wait on, snooze this chat; its next message brings it back.")
+              "[settle] finished and safe to settle.")
