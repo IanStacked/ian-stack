@@ -65,9 +65,11 @@ T3 Code can search its own chats, and for most people that is enough, so this is
 
 Two earlier versions did more. One had a lookup tool with a word index. It went: agents can already search text files. The other pasted what you had said in your other chats on the project into each message. Most of Ian's chats open in a folder of their own, so it almost never had anything to paste, and agents were already looking through the saved chats themselves.
 
-## Naked setups stay separate
+## It goes on the setups you already have
 
-Naked is our name for T3 Code's plain Claude, ChatGPT and Gemini setups, with nothing from here. They let you see what a model does by itself, so you can tell whether an add-on helps. That only works if nothing leaks in either direction, so they get no pages and no check-in, and their chats aren't saved with the others. Chats on any other setup in T3 Code are saved until you [leave it out](ADD-ONS.md#settings-outside-your-config).
+Ian Stack once put three setups of its own in T3 Code, marked IS, next to the Claude, ChatGPT and Gemini that were there. That made sense when chats got pages of instructions, because the plain ones showed what a model does without them. But everybody had to learn which one to pick, and a chat on the wrong one had no push guard and didn't say so. Now that the base adds nothing to what an agent reads, there is one of each.
+
+Naked is Ian's name for a plain one. He still uses them, for chats that should stay out of the saved ones and to see whether an add-on helps. So [`naked`](ADD-ONS.md#naked) is an add-on, for who wants that too.
 
 ## Light tools and add-ons, not one big one
 

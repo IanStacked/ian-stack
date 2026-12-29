@@ -62,8 +62,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(json.loads(self.computer.text(".config/t3-setups/ian-stack.json")), {})
         self.assertNotIn("hooks", self.computer.text(".config/t3-setups/ian-stack-codex"))
         self.assertEqual(list(home.glob(".t3/userdata/providers/**/*")), [])  # nothing for Gemini
-        self.assertEqual(list(self.computer.setups()), ["ian-stack-claude-1", "ian-stack-chatgpt", "ian-stack-gemini"])
-        self.assertFalse([setup for setup in self.computer.setups().values() if "environment" in setup])
+        self.assertFalse(self.computer.settings.exists())
         self.assertEqual([self.computer.crontab(), self.computer.running(), self.changing()], ["", [], []])
 
     def test_taking_everything_off_is_like_never_having_had_it(self):
@@ -75,7 +74,7 @@ class InstallTest(unittest.TestCase):
         self.computer.config("empty")
         self.works(self.computer.install("empty"))
         self.assertEqual({p: w for p, w in comparable(self.computer.everything()).items() if p not in STAYS}, never)
-        self.assertEqual(self.computer.setups().keys(), {"ian-stack-claude-1", "ian-stack-chatgpt", "ian-stack-gemini"})
+        self.assertEqual(self.computer.setups(), {})
 
     # What chats and agents get
 
@@ -102,22 +101,128 @@ class InstallTest(unittest.TestCase):
         home = self.computer.home
         ours = f"--settings {home}/.config/t3-setups/ian-stack.json --append-system-prompt-file {home}/.config/t3-setups/ian-stack.md"
         own = {"claudeMdExcludes": [f"{home}/.claude/**"], "autoMemoryEnabled": False}
+        page = self.computer.add_on("page", 'page = "page.md"\n[claude]\nsame = 1')
+        (page / "page.md").write_text("Bake rye.")
         for add_ons, flags, settings in (
             (["second"], ours, {}),
             (["second", "clean-slate"], f"--setting-sources project,local {ours}", own),
             (["second"], ours, {}),  # and off again
         ):
-            self.computer.config("mine", *add_ons)
+            self.computer.config("mine", "page", *add_ons)
             self.works(self.computer.install("mine"))
             setups = self.computer.setups()
-            self.assertEqual([setups[id]["config"]["launchArgs"] for id in ("ian-stack-claude-1", "second")], [flags, flags])
-            self.assertEqual(json.loads(self.computer.text(".config/t3-setups/ian-stack.json")), settings)
+            self.assertEqual([setups[id]["config"]["launchArgs"] for id in ("claudeAgent", "second")], [flags, flags])
+            self.assertEqual(json.loads(self.computer.text(".config/t3-setups/ian-stack.json")), {"same": 1, **settings})
 
-    def test_the_context_layer_keeps_the_naked_setups_out(self):
-        self.computer.config("mine", "context-layer")
+    def test_a_naked_chat_gets_nothing_and_is_not_saved(self):
+        self.computer.config("mine", *ALL)
         self.works(self.computer.install("mine"))
-        left_out = self.computer.text(".config/shared-memory/leave-out").splitlines()
-        self.assertLessEqual({"t3:claudeAgent", "t3:codex", "t3:antigravity"}, set(left_out))
+        naked = {id: setup for id, setup in self.computer.setups().items() if id.startswith("naked-")}
+        self.assertEqual([setup["driver"] for setup in naked.values()], ["claudeAgent", "codex", "antigravity"])
+        for setup in naked.values():
+            self.assertEqual(setup.keys(), {"driver", "displayName", "enabled"})
+        left_out = {line for line in self.computer.text(".config/shared-memory/leave-out").splitlines() if not line.startswith("#")}
+        self.assertEqual(left_out, {f"t3:{id}" for id in naked})  # and the person's normal chats are saved
+
+    # The setups the person already has
+
+    def persons(self):
+        """What somebody could have set in T3 Code themselves."""
+        return {
+            "claudeAgent": {"driver": "claudeAgent", "enabled": True, "accentColor": "#2563eb",
+                            "environment": [{"name": "ANTHROPIC_BASE_URL", "value": "http://hub", "sensitive": False}],
+                            "config": {"launchArgs": "--chrome  --plugin-dir 'my  plugins'", "homePath": "~/.claude-work"}},
+            "codex": {"driver": "codex", "config": {"binaryPath": "~/my codex"}},
+            "antigravity": {"driver": "antigravity", "enabled": False, "config": {}},
+            "work": {"driver": "claudeAgent"},
+        }  # fmt: skip
+
+    def test_it_goes_on_the_setups_the_person_has_and_comes_off_again(self):
+        for theirs in ({}, self.persons()):
+            for add_ons in (ALL, ["push-guard"]):
+                with self.subTest(theirs=bool(theirs), add_ons=len(add_ons)):
+                    self.computer = self.new()
+                    self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": theirs}))
+                    self.computer.config("mine", *add_ons)
+                    self.works(self.computer.install("mine"))
+                    self.works(self.computer.install("mine"))
+                    setups = self.computer.setups()
+                    self.assertEqual([id for id in setups if id not in theirs and not id.startswith("naked-")],
+                                     [] if theirs else ["claudeAgent", "codex", "antigravity"])  # fmt: skip
+                    hooks = str(self.computer.home / "ian-stack/git-hooks")
+                    for id in ("claudeAgent", "codex", "antigravity"):
+                        self.assertEqual([one["value"] for one in setups[id]["environment"]].count(hooks), 1)
+                    self.assertEqual(setups["claudeAgent"]["config"]["launchArgs"].count("--settings"), 1)
+                    if theirs:
+                        self.assertEqual(setups["work"], theirs["work"])
+                        self.assertEqual(setups["claudeAgent"]["config"]["homePath"], "~/.claude-work")
+                        self.assertTrue(setups["claudeAgent"]["config"]["launchArgs"].startswith("--chrome  --plugin-dir 'my  plugins' "))
+                        self.assertEqual(setups["claudeAgent"]["environment"][0]["value"], "http://hub")
+                        self.assertFalse(setups["antigravity"]["enabled"])
+                    if theirs and add_ons == ALL:
+                        self.assertIn(f"exec '{self.computer.home}/my codex' -c", self.computer.text(".config/t3-setups/ian-stack-codex"))
+                    if add_ons != ALL:  # ChatGPT starts as it did when there is nothing to tell it
+                        self.assertEqual(setups["codex"].get("config"), theirs.get("codex", {}).get("config"))
+                    self.works(self.computer.install("--remove"))
+                    self.assertEqual(self.computer.setups(), theirs)
+
+    def test_what_the_person_changes_on_a_setup_stays(self):
+        self.computer.config("mine", *ALL)
+        self.works(self.computer.install("mine"))
+        settings = json.loads(self.computer.settings.read_text())
+        claude, codex = (settings["providerInstances"][id] for id in ("claudeAgent", "codex"))
+        claude["displayName"] = "Mine"
+        claude["config"]["launchArgs"] += " --chrome"
+        claude["environment"].insert(0, {"name": "MINE", "value": "1", "sensitive": False})
+        for one in claude["environment"]:
+            one.pop("sensitive")  # as T3 Code could write it
+        self.computer.settings.write_text(json.dumps(settings))
+        self.works(self.computer.install("--check"))
+        codex["config"]["binaryPath"] = "/my/codex"
+        self.computer.settings.write_text(json.dumps(settings))
+        self.assertIn("codex in T3 Code's settings isn't up to date", self.computer.install("--check").stdout)
+        self.works(self.computer.install())
+        self.assertIn("exec /my/codex -c", self.computer.text(".config/t3-setups/ian-stack-codex"))
+        self.works(self.computer.install())
+        self.works(self.computer.install("--remove"))
+        self.assertEqual(self.computer.setups(), {
+            "claudeAgent": {"driver": "claudeAgent", "displayName": "Mine", "config": {"launchArgs": "--chrome"},
+                            "environment": [{"name": "MINE", "value": "1"}]},
+            "codex": {"driver": "codex", "config": {"binaryPath": "/my/codex"}},
+        })  # fmt: skip
+
+    def test_it_stops_when_the_person_already_uses_what_it_needs(self):
+        for own, says in (
+            ({"config": {"launchArgs": "--settings=mine.json"}}, "already has --settings"),
+            ({"environment": [{"name": "GIT_CONFIG_COUNT", "value": "1"}]}, "already has GIT_CONFIG_COUNT"),
+        ):
+            with self.subTest(says):
+                self.computer = self.new()
+                self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": {"claudeAgent": {"driver": "claudeAgent", **own}}}))
+                self.computer.config("mine", "push-guard")
+                before = self.computer.everything()
+                self.assertIn(says, self.computer.install("mine").stderr)
+                self.assertEqual(self.computer.everything(), before)
+                self.computer.config("mine", "push-guard", "own-entries")
+                self.works(self.computer.install("mine"))
+                self.assertEqual(self.computer.setups()["claudeAgent"], {"driver": "claudeAgent", **own})
+
+    def test_the_setups_of_before_are_kept_or_it_stops(self):
+        """Chats belong to them, and what the person left out are the ones it would go on now."""
+        self.computer.config("mine", "context-layer", "push-guard", "own-entries")
+        self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": self.persons()}))
+        self.works(self.computer.install("mine"))
+        setups = self.computer.setups()
+        self.assertEqual({id: setups[id] for id in self.persons()}, self.persons())
+        self.assertEqual([setups[id]["displayName"] for id in ("ian-stack-claude-1", "ian-stack-chatgpt", "ian-stack-gemini")], ["IS"] * 3)
+        self.computer.config("mine", "context-layer", "push-guard")
+        before = self.computer.everything()
+        done = self.computer.install()
+        self.assertIn("put own-entries on your list", done.stderr)
+        self.assertEqual(self.computer.everything(), before)
+        self.works(self.computer.install("--remove"))
+        self.assertEqual(self.computer.setups(), self.persons())
+        self.works(self.computer.install("mine"))
 
     def test_a_file_that_became_a_starter_keeps_what_is_in_it(self):
         """The list of setups to leave out was once written on every install. Losing a line of it would save private chats."""
@@ -314,7 +419,7 @@ class InstallTest(unittest.TestCase):
         for platform in ("linux", "darwin"):
             with self.subTest(platform):
                 self.computer = self.new(platform=platform)
-                own = {"codex": {"driver": "codex"}}
+                own = {"codex": {"driver": "codex", "displayName": "Mine"}}
                 self.computer.put(".t3/userdata/settings.json", json.dumps({"theme": "dark", "providerInstances": own}))
                 (self.computer.state / "crontab").write_text("0 1 * * * mine\n")
                 saved = self.computer.put("ian-stack/data/chats/one.txt", "saved")
@@ -322,7 +427,7 @@ class InstallTest(unittest.TestCase):
                 self.computer.put("my-config/add-ons.txt", "\n".join(ALL))
                 self.works(self.computer.install("my-config"))
                 settings = json.loads(self.computer.settings.read_text())
-                settings["providerInstances"]["ian-stack-gemini"]["enabled"] = False  # turned off by the person
+                settings["providerInstances"]["naked-gemini"]["enabled"] = False  # turned off by the person
                 self.computer.settings.write_text(json.dumps(settings))
                 config = self.computer.home / "my-config/add-ons.txt"
                 config.write_text("nothing-here\n")  # the config isn't needed, so a wrong one is no problem
@@ -380,7 +485,8 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(self.computer.text(".config/backups/list.toml"), "my list")
             self.assertIn("mine.service", self.computer.running())
             self.assertIn("0 1 * * * mine\n", self.computer.crontab())
-            self.assertEqual({id: self.computer.setups()[id] for id in setups}, setups)
+            for id, setup in setups.items():
+                self.assertLessEqual(setup.items(), self.computer.setups()[id].items())
             self.assertEqual(json.loads(self.computer.settings.read_text())["theme"], "dark")
 
     def test_a_setup_the_person_changed_stays_when_it_comes_off_the_list(self):
@@ -400,7 +506,7 @@ class InstallTest(unittest.TestCase):
     # Where things come from
 
     def test_the_starter_config_works_and_names_every_add_on(self):
-        self.assertEqual(set(ALL), {folder.name for folder in (REPO / "add-ons").iterdir()})
+        self.assertEqual({*ALL, "own-entries"}, {folder.name for folder in (REPO / "add-ons").iterdir()})
         self.works(self.computer.install("starter"))
 
     def test_the_starter_asks_nobody_to_work_differently(self):
@@ -408,6 +514,7 @@ class InstallTest(unittest.TestCase):
         self.works(self.computer.install("starter"))
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "")
         self.assertFalse((self.computer.home / ".config/shared-memory/add-ons").exists())
+        self.assertEqual(self.computer.setups().keys(), {"claudeAgent", "codex", "antigravity"})
         self.assertEqual(self.computer.running(), ["backups-send.timer", "backups.timer"])
         self.assertTrue(os.access(self.computer.home / "ian-stack/git-hooks/pre-push", os.X_OK))
         for setup in self.computer.setups().values():
@@ -745,7 +852,7 @@ class InstallTest(unittest.TestCase):
         self.computer.config("mine", "mine")
 
     def t3_says(self):
-        says = json.loads(self.computer.settings.read_text())
+        says = json.loads(self.computer.settings.read_text()) if self.computer.settings.exists() else {}
         return {name: value for name, value in says.items() if name not in ("providerInstances", "defaultThemeSetAt")}
 
     def t3_calls(self, do):
@@ -975,7 +1082,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
         done = self.bootstrap()
         self.works(done)
         self.assertEqual(self.computer.text("my-config/add-ons.txt"), (REPO / "configs/starter/add-ons.txt").read_text())
-        self.assertIn("ian-stack-claude-1", self.computer.setups())
+        self.assertIn("claudeAgent", self.computer.setups())
         self.assertNotIn("gh auth login", done.stdout)  # only what the base needs
         self.computer.put("my-config/add-ons.txt", "working-together\n")
         self.works(self.bootstrap())  # again: what is the person's stays, and nothing is installed twice
@@ -1022,6 +1129,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
             ("no-link-in-a-tool", "intake"): "no-link-in-a-tool can't be used",
             ("no-service",): "The service nope.service needs a file",
             ("two-versions", "same-version"): "both provide T3 Code's version",
+            ("own-entries", "same-place"): "own-entries and same-place both provide what goes in the place of codex",
             ("no-restart",): "The service nope.service needs a file",
         }
         add("misspelled", 'pagee = "page.md"')
@@ -1032,6 +1140,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
         add("no-service", 'services = ["nope.service"]')
         add("two-versions", '[t3]\nversion = "stable"')
         add("same-version", '[t3]\nversion = "nightly"')
+        add("same-place", '[setups.x]\ninstead_of = "codex"')
         add("no-restart", 'restart = ["nope.service"]')
         for name, says in {  # these only have to end before anything is in place, and name the add-on
             "broken": "page = ",
@@ -1049,6 +1158,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
             "t3-no-theme": '[t3]\ntheme = "nope.json"',
             "t3-setups": "[t3.settings]\nproviderInstances = {}",
             "unlike": '[setups.x]\nlike = "nothing"',
+            "no-driver": '[setups.x]\ndisplayName = "x"',
         }.items():
             add(name, says)
             wrong[name,] = name
@@ -1131,7 +1241,8 @@ def comparable(everything):
     """Without the copies of earlier settings, and with T3 Code's settings as what they say, because their order means nothing."""
     settings = ".t3/userdata/settings.json"
     found = {place: what for place, what in everything.items() if ".before-ian-stack-" not in place}
-    return {**found, settings: json.loads(everything[settings][1])}
+    said = json.loads(everything[settings][1]) if settings in everything else {}
+    return {**found, settings: {"providerInstances": {}, **said}}
 
 
 if __name__ == "__main__":

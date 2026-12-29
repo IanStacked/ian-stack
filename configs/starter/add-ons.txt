@@ -23,9 +23,12 @@ push-guard
 
 # How chats behave
 # fresh-review        # when a push should ask whether a fresh agent has looked. Needs context-layer
-# clean-slate         # when your own Claude setup should stay out of IS chats
+# clean-slate         # when your own Claude setup should stay out of your chats
 # closed-to-other-chats    # when no other Claude session should be able to send your Claude chats a message
 # keep-transcripts    # when Claude should keep its own transcripts for longer than a month
+
+# A plain Claude, ChatGPT and Gemini beside your own
+# naked               # when you sometimes want a chat with nothing from this list, marked Naked, that isn't saved
 
 # For heavy tests and secrets
 # room                # when heavy tests slow the computer down or fail because it is busy

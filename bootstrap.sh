@@ -83,13 +83,9 @@ What only you can do:
 END
   if [ "$(uname -s)" = Linux ]; then echo "     and when you are signed out:                  loginctl enable-linger"; fi
   cat <<END
-  3. If you use Gemini, sign in for the IS one:    in T3 Code, Settings, Providers
-  4. See whether everything works:                 $code/install --check
+  3. See whether everything works:                 $code/install --check
 
-Open a new terminal first, so it finds t3 and uv. Then start a chat marked IS in T3 Code.
-
-Your own Claude setup, such as your CLAUDE.md, skills and permission rules, is active in IS chats too, unless clean-slate
-is on your list.
+Open a new terminal first, so it finds t3 and uv. Then start a chat in T3 Code as you always do.
 
 The list of what is on is in ${config:-your config}. ADD-ONS.md says what else you can turn on there, and what that needs.
 END

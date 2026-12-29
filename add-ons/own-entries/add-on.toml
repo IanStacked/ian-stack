@@ -1,0 +1,13 @@
+about = "Ian Stack has setups of its own, marked IS, and leaves the ones you already had alone"
+
+[setups.ian-stack-claude-1]
+instead_of = "claudeAgent"
+displayName = "IS"
+
+[setups.ian-stack-chatgpt]
+instead_of = "codex"
+displayName = "IS"
+
+[setups.ian-stack-gemini]
+instead_of = "antigravity"
+displayName = "IS"

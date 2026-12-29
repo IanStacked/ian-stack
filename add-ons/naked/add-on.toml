@@ -1,0 +1,17 @@
+about = "A second Claude, ChatGPT and Gemini, marked Naked, that get nothing from this list"
+
+# Their ids are in the context layer's leave-out, so their chats aren't saved.
+[setups.naked-claude]
+driver = "claudeAgent"
+displayName = "Naked"
+enabled = true
+
+[setups.naked-chatgpt]
+driver = "codex"
+displayName = "Naked"
+enabled = true
+
+[setups.naked-gemini]
+driver = "antigravity"
+displayName = "Naked"
+enabled = true
