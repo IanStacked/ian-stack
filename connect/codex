@@ -1,3 +1,17 @@
 #!/bin/bash
-# T3 Code starts this in place of Codex. It gives Codex your pages and the context layer's check-in.
-PATH="$HOME/.local/bin:$PATH" exec {codex} -c "developer_instructions=$(python3 -c 'import json,os;print(json.dumps(open(os.path.expanduser("~/.config/t3-setups/ian-stack.md")).read()))')"{message_hook} "$@"
+# T3 Code starts this in place of Codex. It gives Codex your pages, after your own developer_instructions if you have those,
+# and the context layer's check-in.
+says=$(python3 - <<'END'
+import json, os, pathlib
+pages = pathlib.Path("~/.config/t3-setups/ian-stack.md").expanduser().read_text()
+try:
+    import tomllib
+    config = pathlib.Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser() / "config.toml"
+    own = tomllib.loads(config.read_text()).get("developer_instructions", "")
+except (ImportError, OSError, ValueError):
+    own = ""
+if pages:
+    print(json.dumps(f"{own}\n\n{pages}" if own else pages))
+END
+)
+PATH="$HOME/.local/bin:$PATH" exec {codex} ${says:+-c "developer_instructions=$says"}{message_hook} "$@"

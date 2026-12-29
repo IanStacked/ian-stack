@@ -1,4 +1,1 @@
-# Setups in T3 Code whose chats stay out of the saved chats and the check-in, by their ids.
-t3:naked-claude
-t3:naked-chatgpt
-t3:naked-gemini
+# Setups in T3 Code whose chats stay out of the saved chats and the check-in, one a line, such as t3:codex.

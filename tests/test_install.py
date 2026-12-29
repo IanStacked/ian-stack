@@ -124,6 +124,52 @@ class InstallTest(unittest.TestCase):
         left_out = {line for line in self.computer.text(".config/shared-memory/leave-out").splitlines() if not line.startswith("#")}
         self.assertEqual(left_out, {f"t3:{id}" for id in naked})  # and the person's normal chats are saved
 
+    def test_naked_chats_are_left_out_also_when_there_was_a_list_already(self):
+        for before in ("~/.claude-work", "# mine\nt3:codex\nt3:naked-chatgpt\n"):
+            self.computer.put(".config/shared-memory/leave-out", before)
+            for _ in range(2):
+                self.computer.config("mine", "context-layer", "naked")
+                self.works(self.computer.install("mine"))
+                after = self.computer.text(".config/shared-memory/leave-out").splitlines()
+                self.assertEqual(after[: len(before.splitlines())], before.splitlines())
+                self.assertEqual([after.count(f"t3:naked-{model}") for model in ("claude", "chatgpt", "gemini")], [1, 1, 1])
+
+    def test_gemini_reads_the_persons_page_too_and_their_hooks_are_not_lost(self):
+        self.computer.put(".gemini/AGENTS.md", "Mine.\n")
+        folder = self.computer.home / ".t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
+        folder.mkdir(parents=True)
+        (folder / "AGENTS.md").symlink_to(self.computer.home / ".gemini/AGENTS.md")  # T3 Code does this
+        self.computer.config("mine", "working-together", "context-layer")
+        self.works(self.computer.install("mine"))
+        self.assertRegex((folder / "AGENTS.md").read_text(), r"^Mine\.\n\n.")
+        self.assertEqual(self.computer.text(".gemini/AGENTS.md"), "Mine.\n")
+        self.works(self.computer.install("--remove"))
+        self.assertFalse((folder / "AGENTS.md").exists())  # T3 Code makes it again
+        (folder / "config/hooks.json").write_text('{"mine": 1}')
+        before = self.computer.everything()
+        self.assertIn("something of its own", self.computer.install("mine").stderr)
+        self.assertEqual(self.computer.everything(), before)
+
+    def test_what_chatgpt_is_told(self):
+        """The script that starts it, with a stand-in for Codex that says what it was given."""
+        codex = self.computer.put(".local/bin/codex", '#!/bin/sh\nprintf "[%s]\\n" "$@"\n')
+        codex.chmod(0o755)
+        page = self.computer.add_on("page", 'page = "page.md"')
+        (page / "page.md").write_text('Say "rye".')
+        self.computer.add_on("hello", 'message = "say hello"')
+        self.computer.config("mine", "hello")
+        self.works(self.computer.install("mine"))
+        script = self.computer.home / ".config/t3-setups/ian-stack-codex"
+        told = lambda: subprocess.run([script, "app-server"], env=self.computer.env, capture_output=True, text=True).stdout
+        self.assertNotIn("developer_instructions", told())  # without a page, the person's own are in their config
+        self.computer.config("mine", "page")
+        self.works(self.computer.install("mine"))
+        self.assertEqual(told(), '[-c]\n[developer_instructions="Say \\"rye\\".\\n"]\n[app-server]\n')
+        self.computer.put(".codex/config.toml", 'developer_instructions = "Mine."')
+        self.assertIn('="Mine.\\n\\nSay', told())
+        self.computer.put(".t3/userdata/settings.json", json.dumps({"providerInstances": {"codex": {"driver": "codex", "config": {"setupMode": "managed"}}}}))
+        self.assertIn("your ChatGPT is connected in T3 Code itself", self.computer.install("mine").stdout)
+
     # The setups the person already has
 
     def persons(self):
@@ -160,7 +206,7 @@ class InstallTest(unittest.TestCase):
                         self.assertEqual(setups["claudeAgent"]["environment"][0]["value"], "http://hub")
                         self.assertFalse(setups["antigravity"]["enabled"])
                     if theirs and add_ons == ALL:
-                        self.assertIn(f"exec '{self.computer.home}/my codex' -c", self.computer.text(".config/t3-setups/ian-stack-codex"))
+                        self.assertIn(f"exec '{self.computer.home}/my codex' $", self.computer.text(".config/t3-setups/ian-stack-codex"))
                     if add_ons != ALL:  # ChatGPT starts as it did when there is nothing to tell it
                         self.assertEqual(setups["codex"].get("config"), theirs.get("codex", {}).get("config"))
                     self.works(self.computer.install("--remove"))
@@ -172,7 +218,7 @@ class InstallTest(unittest.TestCase):
         settings = json.loads(self.computer.settings.read_text())
         claude, codex = (settings["providerInstances"][id] for id in ("claudeAgent", "codex"))
         claude["displayName"] = "Mine"
-        claude["config"]["launchArgs"] += " --chrome"
+        claude["config"]["launchArgs"] = claude["config"]["launchArgs"].replace(" --append", " --chrome --append")
         claude["environment"].insert(0, {"name": "MINE", "value": "1", "sensitive": False})
         for one in claude["environment"]:
             one.pop("sensitive")  # as T3 Code could write it
@@ -182,7 +228,7 @@ class InstallTest(unittest.TestCase):
         self.computer.settings.write_text(json.dumps(settings))
         self.assertIn("codex in T3 Code's settings isn't up to date", self.computer.install("--check").stdout)
         self.works(self.computer.install())
-        self.assertIn("exec /my/codex -c", self.computer.text(".config/t3-setups/ian-stack-codex"))
+        self.assertIn("exec /my/codex $", self.computer.text(".config/t3-setups/ian-stack-codex"))
         self.works(self.computer.install())
         self.works(self.computer.install("--remove"))
         self.assertEqual(self.computer.setups(), {
@@ -481,7 +527,7 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(self.computer.text(".config/intake/wakes/backups-late"), "my own program")
             self.assertEqual(self.computer.text(".config/intake/phone"), "my wake")
             self.assertEqual(self.computer.text(".config/intake/wakes/disk-full"), "another")
-            self.assertEqual(self.computer.text(".config/shared-memory/leave-out"), "~/.claude-work\n")
+            self.assertTrue(self.computer.text(".config/shared-memory/leave-out").startswith("~/.claude-work\n"))
             self.assertEqual(self.computer.text(".config/backups/list.toml"), "my list")
             self.assertIn("mine.service", self.computer.running())
             self.assertIn("0 1 * * * mine\n", self.computer.crontab())

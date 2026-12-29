@@ -118,7 +118,7 @@ factory show <task>
 
 The builder and the reviewer can each be any model T3 Code offers. Each runs at an effort, which is one of its model's own levels. `factory models` prints them. `factory start` refuses a chat it can't read, because the reports would reach nobody.
 
-Without the flags, a task goes by the model of the chat that asked, at that model's built-in effort. A chat's setup can add instructions that are for chats, so its model runs on the provider's built-in setup in T3 Code (`claudeAgent`, `codex` or `antigravity`) if that is signed in to the same account, and otherwise on the chat's own setup.
+Without the flags, a task goes by the model of the chat that asked, at that model's built-in effort. A chat can be on a setup that you added for chats, so its model runs on the provider's built-in setup in T3 Code (`claudeAgent`, `codex` or `antigravity`) if that is signed in to the same account, and otherwise on the chat's own setup.
 
 To use other models, or efforts, put them in `~/.local/share/factory/settings.json`:
 

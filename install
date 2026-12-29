@@ -267,6 +267,7 @@ def plan(add_ons):
 def connected(whole):
     """Work out what goes on the person's own setups, in `entries`, and all of each setup that an add-on brings."""
     replaced = set()
+    whole["codex_page"] = bool(whole["pages"] or whole["message"])
     for id, own in whole["setups"].items():
         model = own.get("instead_of") or own.get("like")
         if not model:
@@ -294,7 +295,7 @@ def brings(model, whole):
         args += [f"--settings {SETUPS}/ian-stack.json"] if whole["claude"] or whole["message"] else []
         args += [f"--append-system-prompt-file {SETUPS}/ian-stack.md"] if whole["pages"] else []
         config = {"launchArgs": " ".join(args)} if args else {}
-    if model == "codex" and (whole["pages"] or whole["message"]):
+    if model == "codex" and whole["codex_page"]:
         config = {"binaryPath": str(SETUPS / "ian-stack-codex")}
     environment = [{"name": name, "value": value, "sensitive": False} for name, value in whole["environment"].items()]
     return {"config": config, "environment": environment}
@@ -313,7 +314,15 @@ def fits_beside(model, ours, theirs):
 def persons_own(model):
     """The person's setup in T3 Code, without what install put on it. An empty one if they never changed it."""
     there = t3_settings().get("providerInstances", {}).get(model, {"driver": model})
-    return taken_off(there, recorded()["entries"].get(model))
+    own = taken_off(there, recorded()["entries"].get(model))
+    if own.get("config", {}).get("binaryPath") == str(SETUPS / "ian-stack-codex"):  # ours, without a record of it
+        own = {**own, "config": {key: value for key, value in own["config"].items() if key != "binaryPath"}}
+    return own
+
+
+def flags_in(args):
+    """Each flag with its value, because the person can have put one of their own in between."""
+    return re.split(r" (?=--)", args) if args else []
 
 
 def put_on(there, ours):
@@ -341,8 +350,10 @@ def has(setup, one):
 def is_on(there, ours):
     """Whether a setup has all of ours, wherever the person's own stands."""
     config = there.get("config", {})
-    return all(what in config.get(key, "") if key == "launchArgs" else what == config.get(key) for key, what in ours["config"].items()) and all(
-        has(there, one) for one in ours["environment"])  # fmt: skip
+    flags = flags_in(ours["config"].get("launchArgs", ""))
+    program = ours["config"].get("binaryPath")
+    return (all(flag in config.get("launchArgs", "") for flag in flags) and program in (None, config.get("binaryPath"))
+            and all(has(there, one) for one in ours["environment"]))  # fmt: skip
 
 
 def taken_off(there, made):
@@ -352,9 +363,11 @@ def taken_off(there, made):
     setup, config, ours = {**there}, {**there.get("config", {})}, made["config"]
     if args := ours.get("launchArgs"):
         said = config.get("launchArgs", "")
-        found = next((one for one in (f" {args}", f"{args} ", args) if one in said), args)
-        config["launchArgs"] = said.replace(found, "", 1)
-        if not config["launchArgs"]:
+        for flag in flags_in(args):
+            found = next((one for one in (f" {flag}", f"{flag} ", flag) if one in said), flag)
+            said = said.replace(found, "", 1)
+        config["launchArgs"] = said
+        if not said:
             del config["launchArgs"]
     if ours and config.get("binaryPath") == ours.get("binaryPath", 0):
         del config["binaryPath"]
@@ -368,13 +381,30 @@ def taken_off(there, made):
     return setup
 
 
+def geminis_page(id, text):
+    """Gemini has one page for all projects, and T3 Code puts the person's there. So ours goes under it."""
+    theirs = HOME / ".gemini/AGENTS.md"
+    return f"{theirs.read_text().strip()}\n\n{text}" if id == "antigravity" and theirs.is_file() else text
+
+
+def geminis_own(files):
+    """Stop if the person put something of their own in T3 Code's folder for their Gemini, where ours would go."""
+    ours = recorded()["files"]
+    for path, content in files.items():
+        if path.is_relative_to(GEMINI("antigravity")) and path.is_file() and not path.is_symlink():
+            there = path.read_bytes()
+            if there.strip() and there != content.encode() and mark(there) != ours.get(str(path)):
+                stop(f"Your Gemini in T3 Code has something of its own in {path}, where Ian Stack's goes. Move it, or put own-entries on "
+                     "your list, which gives Ian Stack setups of its own.")  # fmt: skip
+
+
 def chat_files(whole):
     """The files that chats start with, from the pages, the command for each message and Claude's settings."""
     text = "\n\n".join(whole["pages"]) + "\n" if whole["pages"] else ""
     claude = {}
     for settings in whole["claude"]:
         claude = merged(claude, settings)
-    files, codex = {GEMINI(id) / "AGENTS.md": text for id in whole["geminis"] if text}, ""
+    files, codex = {GEMINI(id) / "AGENTS.md": geminis_page(id, text) for id in whole["geminis"] if text}, ""
     for command in whole["message"].values():  # one at most
         hook = {"type": "command", "command": command, "timeout": 15}
         claude = merged(claude, {"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}})
@@ -387,6 +417,7 @@ def chat_files(whole):
             f'hooks.state={{"/<session-flags>/config.toml:user_prompt_submit:0:0"={{trusted_hash="sha256:{trusted}"}}}}',
         ):
             codex += f" -c {shlex.quote(option)}"
+    geminis_own(files)
     files[SETUPS / "ian-stack.md"] = text
     files[SETUPS / "ian-stack.json"] = json.dumps(claude, indent=1) + "\n"
     files[SETUPS / "ian-stack-codex"] = (
@@ -728,6 +759,9 @@ def check(add_ons):
     chats += [f"{id} in T3 Code's settings isn't up to date" for id, setup in whole["setups"].items() if there.get(id) != setup]
     chats += [f"{id} in T3 Code's settings isn't up to date" for id, ours in whole["entries"].items()
               if not is_on(there.get(id, {}), ours)]  # fmt: skip
+    if "codex" in whole["entries"] and whole["codex_page"] and there.get("codex", {}).get("config", {}).get("setupMode") == "managed":
+        chats.append("your ChatGPT is connected in T3 Code itself, which leaves out pages and what runs with each message. For those, "
+                     "switch it to the sign-in of the Codex command line, in T3 Code under Settings, Providers")  # fmt: skip
     results = {
         "The programs it needs are installed": missing_programs(whole),
         "Chats start with what is on the list": chats,

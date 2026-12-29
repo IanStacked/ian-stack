@@ -1,6 +1,6 @@
 about = "A second Claude, ChatGPT and Gemini, marked Naked, that get nothing from this list"
+install = ["{here}/leave-out"]  # their chats aren't saved
 
-# Their ids are in the context layer's leave-out, so their chats aren't saved.
 [setups.naked-claude]
 driver = "claudeAgent"
 displayName = "Naked"

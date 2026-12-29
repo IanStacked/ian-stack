@@ -7,4 +7,4 @@ cron = "* * * * * {home}/.local/bin/shared-memory --data {home}/ian-stack/data f
 install = ["mkdir", "-p", "-m", "700", "{home}/ian-stack/data"]  # the saved chats, which stay when this is turned off
 
 [starters]
-"{home}/.config/shared-memory/leave-out" = "leave-out"  # keeps the Naked chats out of all of it
+"{home}/.config/shared-memory/leave-out" = "leave-out"  # the setups whose chats stay out of all of it

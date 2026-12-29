@@ -1,0 +1,17 @@
+#!/bin/sh
+# Adds the Naked setups to the list of those whose chats aren't saved, if they aren't on it. That list is the person's, so
+# nothing else in it changes, and these stay when naked comes off the list.
+set -e
+file="$HOME/.config/shared-memory/leave-out"
+mkdir -p "$(dirname "$file")"
+there=$(cat "$file" 2>/dev/null || true)
+for id in naked-claude naked-chatgpt naked-gemini; do
+    case "
+$there
+" in *"
+t3:$id
+"*) ;; *) there="$there${there:+
+}t3:$id" ;; esac
+done
+printf '%s\n' "$there" > "$file.new"
+mv -f "$file.new" "$file"

@@ -23,12 +23,14 @@ For when you run a lot of chats at once, and come back to them later. It works i
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
 | `other-chats` | Tells a chat, each time it runs, which of your other chats you have written in since it last ran, and which files they are saved in |
 
+While these are on, Gemini can't write titles and commit messages for T3 Code, because T3 Code doesn't use it for that when it has something that runs with each message. Another model can.
+
 T3 Code can search its own chats too, and for most people that is enough. The saved files are for finding every mention of something, and they also have your Claude Code chats from outside T3 Code.
 
 **What it saves:**
 
 - **Your chats in T3 Code, and those with Claude Code outside it,** such as in a terminal or an editor, as plain text in `~/ian-stack/data/chats`. It starts when you first turn it on, so what you said before isn't copied. If you turn it off and on again later, what you said in between is added.
-- **Not chats on a setup you [leave out](#settings-outside-your-config).** At first those are only the [Naked](#naked) ones. Leave out every setup whose chats should stay private before you turn this on.
+- **Not chats on a setup you [leave out](#settings-outside-your-config).** At first there are none, and `naked` adds its own. Leave out every setup whose chats should stay private before you turn this on.
 
 What you type is saved word for word, passwords included. Only your account can open the files, and the agents you run there can read them. A chat whose file you delete isn't saved there again. Copies of it stay in the backups, which keep the last 14 good nights, and in T3 Code itself, whose chats are backed up too.
 
@@ -53,9 +55,9 @@ These are what Ian has in his own stack. He doesn't recommend them unless you ex
 
 Ian sometimes wants a chat that has nothing from here: to see what a model does by itself, or to talk about something that stays out of the saved chats. `naked` adds a setup marked **Naked** for each of the three models. Most people don't need it.
 
-- They get no pages, no push guard and nothing with each message. What you set up yourself for Claude and ChatGPT still counts.
+- They get no pages, no push guard and nothing with each message. What you set up for all your projects, such as your `CLAUDE.md`, still counts.
 - `context-layer` doesn't save their chats, and tells other chats nothing about them. T3 Code still keeps them, the nightly backup has T3 Code's whole record, and an agent that looks in T3 Code can find them.
-- Claude and ChatGPT use the sign-in you have. For Gemini, sign in once more, in T3 Code under Settings → Providers, where it is called Antigravity.
+- Claude and ChatGPT use the sign-in of `claude` and `codex` on this computer. For Gemini, sign in once more, in T3 Code under Settings → Providers, where it is called Antigravity.
 
 ### Intake and the phone
 
@@ -72,7 +74,7 @@ These still work if they are on your list, but Ian took them out of his own stac
 | [`landing`](tools/landing) | Takes finished pull requests to main once they pass the project's `./check` together. Before you take it off your list, run `landing off` in each project |
 | `working-together`, `repo-layer`, `plan-limits` | Pages of advice for chats |
 | `page-changes` | Tells an open chat what changed in its pages |
-| `own-entries` | Ian Stack has setups of its own in T3 Code, marked **IS**, and yours stay as they are. It was always so [before December 29, 2026](#update) |
+| `own-entries` | Ian Stack has setups of its own in T3 Code, marked **IS**, and yours stay as they are. With `context-layer` the chats on yours are saved too, until you [leave them out](#settings-outside-your-config). It was always so [before December 29, 2026](#update) |
 
 ## Your own pages
 
@@ -141,7 +143,7 @@ It moves T3 Code only if your config [asks for a version](#t3-codes-version-them
 **If you set this up before December 29, 2026,** T3 Code has setups marked **IS** next to your own. New ones go on your own, so install stops until you choose:
 
 - **Keep the IS ones,** and the chats you had on them: add `own-entries` to your list. Nothing else changes.
-- **Switch.** Your older IS chats can still be read, but to go on with one on Claude or ChatGPT, pick your normal one for it. One on Gemini can't move. If `context-layer` is on, first look in `~/.config/shared-memory/leave-out`: it names `t3:claudeAgent`, `t3:codex` and `t3:antigravity`, whose chats weren't saved. With those lines, none will be. Without them, new and older chats on those are saved once they go on. Then run `./install --remove`, and `./install ~/my-config`.
+- **Switch.** Your older IS chats can still be read, but to go on with one on Claude or ChatGPT, pick your normal one for it. One on Gemini can't move. If `context-layer` is on, first look in `~/.config/shared-memory/leave-out`: it names `t3:claudeAgent`, `t3:codex` and `t3:antigravity`, whose chats weren't saved. With those lines, none will be. Without them, new and older chats on those are saved once they go on. Then run `./install --remove`, and `./install ~/my-config`. If `~/.config/intake/settings.toml` names an `ian-stack-` setup, name your normal one there.
 
 After a plain `./install`, a running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
 
@@ -179,7 +181,7 @@ What Intake and the phone need is [above](#intake-and-the-phone).
 
 - **Who can reach T3 Code.** `t3 up` asks how your other devices may. If only this computer should, run `t3 service install` in its place, which also keeps T3 Code running.
 - **What is backed up, and to where**, in `~/.config/backups/list.toml`. It starts with one place on the same drive, so add a second drive or another computer.
-- **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. It has the [Naked](#naked) ones. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you add it here, as `t3:` and its id. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. What was already saved stays until you delete it.
+- **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. `naked` puts its own there. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you add it here, as `t3:` and its id. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. What was already saved stays until you delete it.
 
 ## Make an add-on
 
@@ -224,7 +226,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
 | `claude_flags` | Flags to start Claude with, as in `claude --help`. They count for every Claude setup that is `like` it too |
 | `[environment]` | Environment variables for chats |
-| `[setups.ID]` | Another setup in T3 Code. With `like = "claudeAgent"`, `"codex"` or `"antigravity"` its chats get what is on your list, and with `instead_of` it gets that and your own one doesn't. With a `driver` instead, it is a plain one |
+| `[setups.ID]` | Another setup in T3 Code. With `like = "claudeAgent"`, `"codex"` or `"antigravity"` its chats get what is on your list (unless you give it `launchArgs` or a `binaryPath` of its own), and with `instead_of` it gets that and your own one doesn't. With a `driver` instead, it is a plain one |
 | `[t3]` | T3 Code's [version, theme and settings](#t3-codes-version-theme-and-settings) |
 | `repo`, `tool` | One of Ian's repos to fetch next to this one, if it isn't in `tools/` here. A `tool` is also installed as a command, again on every install |
 | `[services.NAME]` | A program to keep running, as above |
@@ -255,7 +257,7 @@ Everything an `add-on.toml` can say, all of it optional:
 - If something else is where a file should be written, a copy of it is kept beside the new one, ending in `.before-ian-stack-` and a number.
 - Services are systemd's on Linux and launchd's on macOS, where they are named `com.ianstacked.NAME` and write what they print to `~/Library/Logs`.
 
-What your list says goes on the Claude, ChatGPT and Gemini you have in T3 Code: a few flags, the script in [`connect/`](connect) that starts ChatGPT if chats get a page or a message, and variables for git. Everything you set there stays, and so does what you set up for all your projects, such as your own `CLAUDE.md` or `AGENTS.md`, skills and MCP servers. For Claude, `clean-slate` leaves yours out. If you already use a flag or variable that it needs, install says so and changes nothing.
+What your list says goes on the Claude, ChatGPT and Gemini you have in T3 Code: a few flags, the script in [`connect/`](connect) that starts ChatGPT if chats get a page or a message, and variables for git. Everything you set there stays, and so does what you set up for all your projects, such as your own `CLAUDE.md` or `AGENTS.md`, skills and MCP servers. For Claude, `clean-slate` leaves yours out. If you already use a flag, variable or file that it needs, install says so and changes nothing.
 
 ## Test
 
