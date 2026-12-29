@@ -35,18 +35,14 @@ UNITS = HOME / ("Library/LaunchAgents" if MAC else ".config/systemd/user")  # a 
 T3 = HOME / ".t3/userdata"
 GEMINI = lambda id: T3 / "providers/antigravity" / hashlib.sha256(id.encode()).hexdigest()  # how T3 Code names its folder
 MODELS = ("claudeAgent", "codex", "antigravity")  # T3 Code's own setups for Claude, ChatGPT and Gemini, by their ids
-# Before December 29, 2026, Ian Stack had setups of its own next to those.
-OLD = {"ian-stack-claude-1": "claudeAgent", "ian-stack-chatgpt": "codex", "ian-stack-gemini": "antigravity"}
+# The ones that the add-on own-entries puts next to those.
+OWN = {"ian-stack-claude-1": "claudeAgent", "ian-stack-chatgpt": "codex", "ian-stack-gemini": "antigravity"}
 RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
-# Taken out on December 29, 2026. A list can still name them, and an update has to go on.
-RETIRED = {"factory", "landing", "working-together", "repo-layer", "plan-limits", "page-changes"}
 KEPT = {  # what the tools saved and the person set, which --remove leaves
     "~/ian-stack/data": "your saved chats",
     "~/backups/nights": "your backups, unless you chose another place",
     "~/.config/backups": "what is backed up, and where to",
     "~/.config/shared-memory": "which chats aren't saved",
-    "~/.local/share/factory": "the Factory's record and settings",
-    "~/.local/share/landing": "Landing's copies of the projects it is on for, and its log",
     "~/.config/keys": "the access token to Bitwarden",
     "~/.config/intake": "Intake's settings, and checks of your own",
     "~/.local/share/intake": "Intake's record",
@@ -125,13 +121,9 @@ def read(config, updating=False):
     for name in names:
         folder = next((f for f in (config / "add-ons" / name, HERE / "add-ons" / name) if f.is_dir()), None)
         if not folder:
-            if name in RETIRED:
-                if not updating:  # an update reads the list again after it
-                    print(f"{name} is no longer part of Ian Stack, so it is skipped. You can take it off {file}.", flush=True)
-                continue
             if updating and in_newest(name):
                 continue
-            stop(f"{file} names {name}, and there is no add-on {name}.")
+            stop(f"{file} names {name}, and there is no add-on {name}. Correct the name, or take it off the list.")
         try:
             add_ons[name] = a = tomllib.loads(filled(folder / "add-on.toml", folder))
         except (OSError, ValueError) as error:
@@ -206,7 +198,7 @@ def part(a):
     setups, instead = a.get("setups", {}), {}
     for id, own in setups.items():
         model = own.get("instead_of") or own.get("like")
-        if ("driver" in own) == bool(model) or (model and OLD.get(model, model) not in MODELS):
+        if ("driver" in own) == bool(model) or (model and OWN.get(model, model) not in MODELS):
             raise ValueError(f"the setup {id} has to be like or instead_of one of {', '.join(MODELS)}, or name its driver")
         if "instead_of" in own:
             instead[f"what goes in the place of {model}"] = id
@@ -278,7 +270,7 @@ def connected(whole):
         model = own.get("instead_of") or own.get("like")
         if not model:
             continue  # a plain one
-        model = OLD.get(model, model)
+        model = OWN.get(model, model)
         replaced |= {model} if "instead_of" in own else set()
         ours, own = brings(model, whole), {key: value for key, value in own.items() if key not in ("like", "instead_of")}
         setup = {"driver": model, "enabled": True, "usageAccess": "allowed"} | {key: value for key, value in ours.items() if value}
@@ -498,9 +490,9 @@ def install(config, add_ons, updating=False):
     for repo in missing_code(add_ons):  # their code brings some of what belongs in place, and changes nothing by being here
         fetch(repo)
     whole, record = plan(add_ons), recorded()
-    if OLD.keys() & record["setups"].keys() - whole["setups"].keys():
-        stop("Ian Stack now goes on the Claude, ChatGPT and Gemini you already have in T3 Code. This computer still has setups marked "
-             "IS, and your chats belong to those. To keep them, put own-entries on your list. ADD-ONS.md says how to switch.")  # fmt: skip
+    if OWN.keys() & record["setups"].keys() - whole["setups"].keys():
+        stop("This computer has the setups of the add-on own-entries in T3 Code, and your chats on those belong to them. To keep them, "
+             "put own-entries on your list. ADD-ONS.md says how to stop using it.")  # fmt: skip
     if missing := missing_programs(whole):
         stop(f"Install these first: {', '.join(missing)}. README.md and ADD-ONS.md say what each part needs.")
     record["config"] = str(config)

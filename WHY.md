@@ -14,15 +14,7 @@ Ian Stack uses what T3 Code does well and adds what goes around the chats: what 
 
 A new person gets two add-ons: backups and the push guard. They help from the first day, and nobody has to work differently for them.
 
-The starter once turned on almost everything, and a new chat began with over a thousand words of instructions about how Ian works. Then Ian cut his own stack down too. So the rest is off. Most of it changes how a person works, or solves a problem that most people don't have. It stays in the same list, because then turning it on is one line, and Ian uses the same parts as everybody else.
-
-## What Ian took out
-
-Ian's stack grew for months, and most of what was added was meant to make agents work better. In December 2026 he took most of that out, and then deleted it here too.
-
-- **The Factory** had one agent build a change and another review it. The review was worth it: in 57 of 117 builds it found something real, mostly in the bigger changes. But a chat can start agents for that itself. What stays is a question at each push, `fresh-review`.
-- **Landing** checked finished changes together before they went to main. It never caught two that clashed. Now a chat merges its own change, once the project's `./check` passes with the newest main in it.
-- **Eleven pages of advice, about 2,200 words,** became one of about 470.
+The rest is off. Most of it changes how a person works, or solves a problem that most people don't have. It stays in the same list, because then turning it on is one line, and Ian uses the same parts as everybody else.
 
 What makes agents do better work is mostly in the project: a check or a real test that can tell them they are wrong. That belongs there, and not here.
 
@@ -38,22 +30,16 @@ There is no scheduler here, because T3 Code has one. Which to use:
 
 ## Room looks at the computer, not at the test
 
-Browser tests took turns, one at a time, because some failed falsely on a busy computer. On December 27, 2026, eleven runs waited in that line while the computer was mostly idle.
+Any fixed number of slots, or a guess at what a test needs, is wrong again with the next test: tests wait in line while the computer is idle, or fail falsely because it is too busy. How busy the computer is right now can be measured, and it is the same measure for every test. So the next one starts while that is low, and the newest is stopped when it stays too high.
 
-Any fixed number of slots, or a guess at what a test needs, is wrong again with the next test. How busy the computer is right now can be measured, and it is the same measure for every test. So the next one starts while that is low, and the newest is stopped when it stays too high.
-
-Two things from an earlier system of Ian's shaped it:
-
-- **It counts how much of all processors is in use,** not how long work waits for one. That went up when a test kept to a few processors and queued behind itself, with most of the others idle.
+- **It counts how much of all processors is in use,** not how long work waits for one. That goes up when a test keeps to a few processors and queues behind itself, with most of the others idle.
 - **It stops a test and never freezes it.** A game runs on real time, so one that was frozen would fail when nothing is broken.
 
 ## Keys stops accidents, and says so
 
-Chats don't share keys, so every chat that published something asked Ian for a Cloudflare token again. An earlier system of Ian's had solved half of it: it made narrow keys by itself and kept them in Bitwarden. But using one was left to each project, and each had a script of its own that loaded every secret to get at one.
+Chats don't share keys, so without this every chat that publishes something has to ask you for one. With it, one command gets one key, and not every secret you have. It has no service, no queue and no timer, because nothing here needs them.
 
-So Keys is mostly the other half: one command gets one key. It has no service, no queue and no timer, which the earlier one had, because nothing here needs them.
-
-It isn't a wall. Agents run under your account, so whatever Keys can open, they can too. A separate user account would change that, and Ian chose to start without one, because these keys can be cancelled and made again.
+It isn't a wall. Agents run under your account, so whatever Keys can open, they can too. A separate user account would change that, but these keys can be cancelled and made again, so it isn't worth the trouble.
 
 ## Memory is plain text
 
@@ -63,19 +49,19 @@ A chat starts with where those files are and why they are worth a look, and look
 
 T3 Code can search its own chats, and for most people that is enough, so this is off until you turn it on. Files have two things more: a plain text search finds every mention, and Claude Code chats from outside T3 Code are there too.
 
-Two earlier versions did more. One had a lookup tool with a word index. It went: agents can already search text files. The other pasted what you had said in your other chats on the project into each message. Most of Ian's chats open in a folder of their own, so it almost never had anything to paste, and agents were already looking through the saved chats themselves.
+There is no lookup tool, because agents can already search text files.
 
 ## It goes on the setups you already have
 
-Ian Stack once put three setups of its own in T3 Code, marked IS, next to the Claude, ChatGPT and Gemini that were there. That made sense when chats got pages of instructions, because the plain ones showed what a model does without them. But everybody had to learn which one to pick, and a chat on the wrong one had no push guard and didn't say so. Now that the base adds nothing to what an agent reads, there is one of each.
+There is one Claude, one ChatGPT and one Gemini to pick from, so nobody starts a chat on one without the push guard by mistake. That works because the base adds nothing to what an agent reads.
 
-Naked is Ian's name for a plain one. He still uses them, for chats that should stay out of the saved ones and to see whether an add-on helps. So [`naked`](ADD-ONS.md#naked) is an add-on, for who wants that too.
+Naked is Ian's name for a plain one, for chats that should stay out of the saved ones and to see whether an add-on helps. [`naked`](ADD-ONS.md#naked) is an add-on, for who wants that too.
 
 ## Light tools and add-ons, not one big one
 
-The context layer, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing. Most of them are off [until you turn them on](#the-base-is-small).
+The context layer, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. Most of them are off [until you turn them on](#the-base-is-small).
 
-Four of them were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
+They are in one repo, so there is one thing to clone and update, and a change to how they work together is one pull request.
 
 It stays small on purpose. A new tool has to be for something people keep running into, and that T3 Code or an add-on can't already do. What only you need goes in your own config.
 

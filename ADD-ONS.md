@@ -47,7 +47,7 @@ These are what Ian has in his own stack. He doesn't recommend them unless you ex
 | `clean-slate` | Claude chats leave out your own Claude setup: the settings, permission rules, `CLAUDE.md`, skills and MCP servers you have for all your projects, and Claude's memory. Without it they have all of that, plus what is on your list. What is in a project's folder counts either way. It also leaves out rules that protect you | |
 | `closed-to-other-chats` | A Claude chat refuses messages from other Claude sessions | |
 | `naked` | Adds a second Claude, ChatGPT and Gemini that get nothing from this list | [See below](#naked) |
-| `own-entries` | Ian Stack has setups of its own in T3 Code, marked **IS**, and yours stay as they are. With `context-layer` the chats on yours are saved too, until you [leave them out](#settings-outside-your-config). It was always so [before December 29, 2026](#update) | |
+| `own-entries` | Gives Ian Stack a Claude, ChatGPT and Gemini of its own in T3 Code, and leaves yours as they are | [See below](#own-entries) |
 | `keep-transcripts` | Claude keeps its own transcripts for ten years | |
 | `room` | The command `room`, which a project's heavy tests can start through, so they run side by side for as long as the computer keeps up | [A project that uses it](tools/room/README.md#in-a-test) |
 | `keys` | The command `keys`, which gives a command one secret from Bitwarden without showing it to the chat, and makes Cloudflare keys that can do one job. It tells chats so | [Bitwarden Secrets Manager](tools/keys/README.md#set-it-up) |
@@ -60,6 +60,13 @@ Ian sometimes wants a chat that has nothing from here: to see what a model does 
 - They get no pages, no push guard and nothing with each message. What you set up for all your projects, such as your `CLAUDE.md`, still counts.
 - `context-layer` doesn't save their chats, and tells other chats nothing about them. T3 Code still keeps them, the nightly backup has T3 Code's whole record, and an agent that looks in T3 Code can find them.
 - Claude and ChatGPT use the sign-in of `claude` and `codex` on this computer. For Gemini, sign in once more, in T3 Code under Settings → Providers, where it is called Antigravity.
+
+### Own entries
+
+What is on your list normally goes on the Claude, ChatGPT and Gemini you already have. With `own-entries` it goes on three more, marked **IS**, and yours stay as they are. It is for when yours have settings that can't go together with what Ian Stack needs. Install says so when that happens.
+
+- With `context-layer`, the chats on yours are saved too, until you [leave them out](#settings-outside-your-config).
+- **To stop using it,** know that you can still read your IS chats, but to go on with one on Claude or ChatGPT, you pick your normal one for it. One on Gemini can't move. If `~/.config/shared-memory/leave-out` names your normal ones, such as `t3:claudeAgent`, their chats aren't saved. Take those lines out only if you want them to be: then new and older chats on those are saved once they go on. If `~/.config/intake/settings.toml` names an `ian-stack-` setup, name your normal one there. Then take `own-entries` off your list, and run `./install --remove` and `./install ~/my-config`.
 
 ### Intake and the phone
 
@@ -127,17 +134,6 @@ If one of the repos has changes that aren't committed, commits that its remote d
 When an install changes what your chats start with, such as the first time or when you turn on `context-layer`, T3 Code stops the ones that are busy on it. Send such a chat a new message, and it goes on.
 
 It moves T3 Code only if your config [asks for a version](#t3-codes-version-theme-and-settings).
-
-**If you set this up before December 27, 2026,** four of the tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
-
-**If you set this up before December 29, 2026,** Claude chats left out your own Claude setup. Now they have it. To keep them as they were, add `clean-slate` to your list.
-
-**If you set this up before December 29, 2026,** T3 Code has setups marked **IS** next to your own. New ones go on your own, so install stops until you choose:
-
-- **Keep the IS ones,** and the chats you had on them: add `own-entries` to your list. Nothing else changes.
-- **Switch.** Your older IS chats can still be read, but to go on with one on Claude or ChatGPT, pick your normal one for it. One on Gemini can't move. If `context-layer` is on, first look in `~/.config/shared-memory/leave-out`: it names `t3:claudeAgent`, `t3:codex` and `t3:antigravity`, whose chats weren't saved. With those lines, none will be. Without them, new and older chats on those are saved once they go on. Then run `./install --remove`, and `./install ~/my-config`. If `~/.config/intake/settings.toml` names an `ian-stack-` setup, name your normal one there.
-
-**If your list names `factory`, `landing`, `working-together`, `repo-layer`, `plan-limits` or `page-changes`,** those are no longer here, and [WHY.md](WHY.md#what-ian-took-out) says why. An install skips them, says so, and takes away what they put in place. The Factory's own record stays in `~/.local/share/factory`. Before you update, let it finish what it is working on, and run `landing off` in each project where Landing is on. If you made your own copy of `push-guard`, copy `guard.sh` into it too, and write `{here}/guard.sh` in its `add-on.toml`. The old code is in [the last version that had it](https://github.com/IanStacked/ian-stack/tree/94db328).
 
 ## T3 Code's version, theme and settings
 
