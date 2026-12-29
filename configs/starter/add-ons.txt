@@ -30,6 +30,9 @@ push-guard
 # A plain Claude, ChatGPT and Gemini beside your own
 # naked               # when you sometimes want a chat with nothing from this list, marked Naked, that isn't saved
 
+# For looking back
+# agent-trace         # when you want to ask a chat what other chats did, how long it took or what it used
+
 # For heavy tests and secrets
 # room                # when heavy tests slow the computer down or fail because it is busy
 # keys                # when agents should use secrets from Bitwarden without seeing them

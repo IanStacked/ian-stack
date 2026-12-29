@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ruff, ".", add-ons/push-guard, tools/shared-memory, tools/intake, tools/backups, tools/keys]
+        part: [ruff, ".", add-ons/push-guard, tools/shared-memory, tools/intake, tools/backups, tools/keys, tools/agent-trace]
         os: [ubuntu-latest]
         include:
           - {part: tools/intake, python: "3.11"}  # the oldest it says it works with

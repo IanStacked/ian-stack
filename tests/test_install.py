@@ -80,7 +80,7 @@ class InstallTest(unittest.TestCase):
     def test_who_reads_which_page(self):
         self.works(self.computer.install("all"))
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
-        chats = "\n".join([page("context-layer"), page("keys")])
+        chats = "\n".join([page("context-layer"), page("agent-trace"), page("keys")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
 
@@ -586,7 +586,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual({folder.name for folder in self.computer.repo.parent.iterdir()}, {"stack", "another"})
         folders = {call.split()[-1] for call in self.computer.calls() if call.startswith("uv tool install")}
         repo = self.computer.repo.resolve()
-        self.assertEqual(folders, {str(repo / "tools/shared-memory"), str(repo.parent / "another")})
+        self.assertEqual(folders, {str(repo / "tools/shared-memory"), str(repo / "tools/agent-trace"), str(repo.parent / "another")})
 
     def test_a_computer_where_each_tool_had_its_own_repo(self):
         """Before December 2026 the four tools were repos next to this one, and add-ons found them there."""

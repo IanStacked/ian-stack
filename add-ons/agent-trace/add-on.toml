@@ -1,0 +1,4 @@
+about = "Tells chats about the record of what agents did"
+
+tool = "agent-trace"
+page = "page.md"

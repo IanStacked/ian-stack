@@ -1,0 +1,1 @@
+Agent Trace is a record of what agents did in the person's T3 Code chats: every command and tool call, in order, with how long each took and the tokens used. `agent-trace` lists recent chats, `agent-trace <id>` prints one in full, and `agent-trace --help` shows the rest.
