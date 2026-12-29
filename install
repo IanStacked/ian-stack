@@ -48,7 +48,7 @@ KEPT = {  # what the tools saved and the person set, which --remove leaves
     str(GEMINI): "Gemini under IS, with its sign-in",
 }
 # What an add-on.toml can say. ADD-ONS.md tells what each one does.
-IN_CHATS = {"page", "message", "claude", "environment", "setups"}
+IN_CHATS = {"page", "message", "claude", "claude_flags", "environment", "setups"}
 KEYS = IN_CHATS | {"about", "needs", "programs", "repo", "tool", "files", "links", "starters", "services", "restart",
                    "cron", "install", "uninstall", "checks", "t3"}  # fmt: skip
 CHANNELS = ("stable", "nightly", "preview")
@@ -209,6 +209,7 @@ def part(a):
         "pages": [content(a["page"])[0].strip()] if "page" in a else [],
         "message": {"the command that runs with each message": a["message"].strip()} if "message" in a else {},
         "claude": [a["claude"]] if "claude" in a else [],
+        "claude_flags": [a["claude_flags"].strip()] if "claude_flags" in a else [],
         "environment": {name: str(value) for name, value in a.get("environment", {}).items()},
         "setups": setups,
         "version": {"T3 Code's version": version} if version else {},
@@ -243,6 +244,10 @@ def plan(add_ons):
     for service in whole["services"] + whole["restart"]:
         if str(UNITS / service) not in {**whole["files"], **whole["links"]}:
             stop(f"The service {service} needs a file in {UNITS}, and no add-on on the list puts it there.")
+    flags = "".join(f"{flags} " for flags in whole["claude_flags"])
+    for setup in whole["setups"].values():
+        if "launchArgs" in setup.get("config", {}):
+            setup["config"]["launchArgs"] = setup["config"]["launchArgs"].replace("{claude_flags}", flags)
     environment = [{"name": name, "value": value, "sensitive": False} for name, value in whole["environment"].items()]
     if environment:
         whole["setups"] = {id: {**setup, "environment": environment} for id, setup in whole["setups"].items()}
@@ -260,7 +265,7 @@ def base_setups():
 def chat_files(whole):
     """The files that chats start with, from the pages, the command for each message and Claude's settings."""
     text = "\n\n".join(whole["pages"]) + "\n" if whole["pages"] else ""
-    claude = json.loads(filled(HERE / "connect/claude.json"))
+    claude = {}
     for settings in whole["claude"]:
         claude = merged(claude, settings)
     files, codex = {GEMINI / "AGENTS.md": text} if text else {}, ""
@@ -603,7 +608,7 @@ def check(add_ons):
     chats += [f"{id} in T3 Code's settings isn't up to date" for id, setup in whole["setups"].items() if there.get(id) != setup]
     results = {
         "The programs it needs are installed": missing_programs(whole),
-        "Chats start with what is on the list, and nothing else": chats,
+        "Chats start with what is on the list": chats,
     }
     for name, a in add_ons.items():
         results[f"{name}: {a.get('about', '')}"] = not_yet(a) + (["see what chats start with, above"] if chats and a.keys() & IN_CHATS else [])

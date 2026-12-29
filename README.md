@@ -16,16 +16,16 @@ Gemini, on top of [T3 Code](https://t3.codes), the app you talk to them in.
 You work the way you did. T3 Code gets a new setup marked **IS**, for Ian Stack,
 for each of the three models, and chats on those have all this. Your own
 `CLAUDE.md`, skills and other Claude settings count there too. The setups you
-already had stay as they are. We call those Naked.
+already had stay as they are.
 
 ## What it saves
 
 - **Your chats, as plain text on this computer,** in `~/ian-stack/data/chats`:
   those on the IS setups, and yours with Claude Code in a terminal. It starts
   when you install it, so what you said there before isn't copied.
-- **Not your chats on the plain Claude, ChatGPT and Gemini setups.** Chats on any
-  other setup in T3 Code, whether it came with it or you added it, are saved
-  until you [leave it out](ADD-ONS.md#settings-outside-your-config).
+- **Not your chats on the plain Claude, ChatGPT and Gemini setups,** which we
+  call Naked. Chats on any other setup in T3 Code, whether it came with it or
+  you added it, are saved until you [leave it out](ADD-ONS.md#settings-outside-your-config).
 - **A copy from each of the last 14 days,** in `~/backups/nights`. That also has
   T3 Code's own record, with all your chats there.
 

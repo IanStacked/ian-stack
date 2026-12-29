@@ -88,7 +88,7 @@ It isn't a wall. Agents run under your account, so whatever Keys can open, they 
 
 ## Memory is plain text
 
-Each model's own memory works only for that model, and it is the model that chooses what to keep. Here every chat is saved word for word, whichever model it was with, as text files on your computer that you can read, search and delete.
+Each model's own memory works only for that model, and it is the model that chooses what to keep. Here chats are saved word for word, whichever model it was with, as text files on your computer that you can read, search and delete.
 
 A chat starts with where those files are and why they are worth a look, and looks for itself. Nothing sums them up for it, because a summary can be wrong and the next chat would build on it.
 
@@ -96,7 +96,7 @@ Two earlier versions did more. One had a lookup tool with a word index. It went:
 
 ## Naked setups stay separate
 
-Naked is our name for the setups T3 Code already had: the plain models, with nothing from here. They let you see what a model does by itself, so you can tell whether an add-on helps. That only works if nothing leaks in either direction, so they get no pages and no check-in, and their chats aren't saved with the others.
+Naked is our name for T3 Code's plain Claude, ChatGPT and Gemini setups, with nothing from here. They let you see what a model does by itself, so you can tell whether an add-on helps. That only works if nothing leaks in either direction, so they get no pages and no check-in, and their chats aren't saved with the others. Chats on any other setup in T3 Code are saved until you [leave it out](ADD-ONS.md#settings-outside-your-config).
 
 ## Light tools and add-ons, not one big one
 

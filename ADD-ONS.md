@@ -10,7 +10,7 @@ These help from the first day and don't ask you to work differently.
 
 | Add-on | What it does |
 | --- | --- |
-| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It keeps the plain Claude, ChatGPT and Gemini setups out of both. It also runs the small scripts that go with each message, if you turn any on, such as `chat-title` |
+| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It keeps the plain Claude, ChatGPT and Gemini setups, which we call Naked, out of both. It also runs the small scripts that go with each message, if you turn any on, such as `chat-title` |
 | `backups` | Saves the chats and records every night at 03:00. A night that failed is only told to you by `./install --check`, unless you turn on `backups-late` |
 | `push-guard` | Refuses a push from an IS chat that overwrites commits or deletes main, and a commit or push with a secret |
 
@@ -125,6 +125,8 @@ It moves T3 Code only if your config [asks for a version](#t3-codes-version-them
 
 **If you set this up before December 27, 2026,** four of the tools were repos next to this one. Run `git pull` here, then `./install`, which switches to the ones in here. Keep the old folders until it is done, because it uses them to take the old timers away. Once every check says `ok`, you can delete them: `factory`, `shared-memory`, `intake` and `backups`. In an add-on of your own that names one of them, such as `{code}/intake`, write `{tools}/intake`.
 
+**If you set this up before December 29, 2026,** Claude chats left out your own Claude setup. Now they have it. To keep them as they were, add `clean-slate` to your list.
+
 After a plain `./install`, a running Factory keeps running with its old code. Restart it with `systemctl --user restart factory`, or on a Mac with `launchctl bootout gui/$(id -u)/com.ianstacked.factory` and then `./install`.
 
 ## T3 Code's version, theme and settings
@@ -204,6 +206,7 @@ Everything an `add-on.toml` can say, all of it optional:
 | `page` | A page that every chat starts with |
 | `message` | A command that runs with each message and whose text the chat gets. One add-on can have it, and in the starter that is the context layer |
 | `[claude]` | Settings for Claude, as in its own `settings.json` |
+| `claude_flags` | Flags to start Claude with, as in `claude --help`. They count for every Claude setup that is `like` the base's too |
 | `[environment]` | Environment variables for chats |
 | `[setups.ID]` | Another setup in T3 Code, `like` one of the three IS setups, with what is different |
 | `[t3]` | T3 Code's [version, theme and settings](#t3-codes-version-theme-and-settings) |
