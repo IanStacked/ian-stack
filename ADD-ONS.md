@@ -10,7 +10,7 @@ These help from the first day and don't ask you to work differently.
 
 | Add-on | What it does |
 | --- | --- |
-| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It keeps the Naked setups, the plain ones T3 Code already had, out of both. It also runs the small scripts that go with each message, if you turn any on, such as `chat-title` |
+| `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It keeps the plain Claude, ChatGPT and Gemini setups out of both. It also runs the small scripts that go with each message, if you turn any on, such as `chat-title` |
 | `backups` | Saves the chats and records every night at 03:00. A night that failed is only told to you by `./install --check`, unless you turn on `backups-late` |
 | `push-guard` | Refuses a push from an IS chat that overwrites commits or deletes main, and a commit or push with a secret |
 
@@ -162,7 +162,7 @@ What the Factory, Landing, Intake and the phone need is [above](#everything-else
 - **Gemini's sign-in**, in T3 Code under Settings → Providers, where it is called Antigravity. After `./install`, sign in once more for the IS one.
 - **Who can reach T3 Code.** `t3 up` asks how your other devices may. If only this computer should, run `t3 service install` in its place, which also keeps T3 Code running.
 - **What is backed up, and to where**, in `~/.config/backups/list.toml`. It starts with one place on the same drive, so add a second drive or another computer.
-- **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. It has the three that T3 Code comes with. Add any other whose chats you don't want saved, as `t3:` and its id. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. What was already saved stays until you delete it.
+- **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. It has the plain Claude, ChatGPT and Gemini setups. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you add it here, as `t3:` and its id. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. What was already saved stays until you delete it.
 
 ## Make an add-on
 

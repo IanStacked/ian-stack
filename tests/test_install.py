@@ -390,6 +390,9 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), (REPO / "add-ons/context-layer/page.md").read_text())
         self.assertFalse((self.computer.home / ".config/shared-memory/add-ons").exists())
         self.assertEqual(self.computer.running(), ["backups-send.timer", "backups.timer"])
+        self.assertTrue(os.access(self.computer.home / "ian-stack/git-hooks/pre-push", os.X_OK))
+        for setup in self.computer.setups().values():
+            self.assertIn(str(self.computer.home / "ian-stack/git-hooks"), [says["value"] for says in setup["environment"]])
 
     def test_turning_something_on_is_taking_away_the_first_sign_of_its_line(self):
         self.works(self.computer.install("starter"))
