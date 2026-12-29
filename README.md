@@ -82,6 +82,8 @@ The rest is what Ian has in his own stack. It's off, and he doesn't recommend it
 unless you explicitly want it, because it usually covers behavior that isn't
 better for everyone.
 
+- [Agent Trace](tools/agent-trace): lets agents look up what other agents did, how
+  long it took and what it used.
 - [Intake](tools/intake): opens a chat when something breaks.
 - [Keys](tools/keys): lets agents use a secret without seeing it.
 - [Naked](ADD-ONS.md#naked): a second, plain Claude, ChatGPT and Gemini, for the

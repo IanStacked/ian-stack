@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-trace"
+version = "0.2.0"
+description = "A record of what agents did in T3 Code chats."
+requires-python = ">=3.11"
+
+[project.scripts]
+agent-trace = "agent_trace:run"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

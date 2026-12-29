@@ -51,6 +51,7 @@ These are what Ian has in his own stack. He doesn't recommend them unless you ex
 | `keep-transcripts` | Claude keeps its own transcripts for ten years | |
 | `room` | The command `room`, which a project's heavy tests can start through, so they run side by side for as long as the computer keeps up | [A project that uses it](tools/room/README.md#in-a-test) |
 | `keys` | The command `keys`, which gives a command one secret from Bitwarden without showing it to the chat, and makes Cloudflare keys that can do one job. It tells chats so | [Bitwarden Secrets Manager](tools/keys/README.md#set-it-up) |
+| `agent-trace` | The command [`agent-trace`](tools/agent-trace), with which agents look up what was done across your chats: each command and tool call, the time it took and the tokens used. It hides what looks like a secret, but doesn't know every kind. It tells chats so. [What you leave out](#settings-outside-your-config) stays out | `uv` |
 
 ### Naked
 
@@ -172,7 +173,7 @@ What Intake and the phone need is [above](#intake-and-the-phone).
 
 - **Who can reach T3 Code.** `t3 up` asks how your other devices may. If only this computer should, run `t3 service install` in its place, which also keeps T3 Code running.
 - **What is backed up, and to where**, in `~/.config/backups/list.toml`. It starts with one place on the same drive, so add a second drive or another computer.
-- **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. `naked` puts its own there. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you add it here, as `t3:` and its id. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. What was already saved stays until you delete it.
+- **Setups whose chats aren't saved**, in `~/.config/shared-memory/leave-out`. `naked` puts its own there. Chats on any other setup in T3 Code, whether it came with it or you added it, are saved until you add it here, as `t3:` and its id. The ids are the names under `providerInstances` in `~/.t3/userdata/settings.json`. What was already saved stays until you delete it. `agent-trace` leaves out the same ones.
 
 ## Make an add-on
 
