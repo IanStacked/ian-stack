@@ -36,8 +36,10 @@ It opens T3 Code's store read-only, and keeps nothing of its own. The store belo
 It goes back as far as that store does. These chats stay out, and that is settled before any activity is read:
 
 - **Those on a setup you leave out,** even once. The list is `~/.config/shared-memory/leave-out`, the same one that keeps chats out of [the saved chats](../shared-memory/README.md#deleting-and-leaving-out).
-- **Those on a setup that T3 Code's settings no longer have,** because it may have been a private one.
+- **Those on a setup that T3 Code no longer has,** because it may have been a private one.
 - Deleted ones.
+
+Another chat can name one of these, for example when it started it. Its id and title show as `[hidden]` there. An earlier title, or one under 12 characters, can still show inside a command.
 
 This keeps them out of Agent Trace. It is no wall: an agent that opens T3 Code's store itself can find them.
 
@@ -45,4 +47,4 @@ This keeps them out of Agent Trace. It is no wall: an agent that opens T3 Code's
 
 What looks like a key, token or password is replaced with `[hidden]` everywhere, the uncut view included. That goes by the short list in `SECRETS` and **does not catch everything**.
 
-Message bodies, reasoning and command output are never printed. In tool inputs, the fields named in `MESSAGES` show only their length. A message written inside a command, such as a commit message, is part of the command and shows.
+Message bodies, reasoning and command output are never printed. In tool inputs, the fields named in `MESSAGES`, titles included, show only their length. A message written inside a command, such as a commit message, is part of the command and shows.

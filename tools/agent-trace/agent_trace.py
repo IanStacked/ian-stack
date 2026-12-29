@@ -89,15 +89,16 @@ What is left out
   - Messages, reasoning, to-do lists and what commands printed. In tool inputs, fields
     that carry messages show only their length. Text inside a command stays.
   - Deleted chats, and chats that ever ran on a setup that ~/.config/shared-memory/leave-out
-    names or that T3 Code's settings no longer have.
+    names or that T3 Code no longer has. Where another chat names one, its id and title show as
+    [hidden]. An earlier title, or a short one, can still show inside a command.
   - What looks like a key, token or password shows as [hidden]. That goes by a short list of
     patterns and does not catch everything.
 
 It only reads T3's records on this computer, and changes nothing."""
 
-# Tool inputs that hold a message to a person or an agent, or something typed.
+# Tool inputs that hold a message to a person or an agent, something typed, or the title of what can be a private chat.
 MESSAGES = {"answer", "answers", "body", "content", "htmlbody", "json", "message", "prompt", "question",
-            "questions", "task", "text", "value"}  # fmt: skip
+            "questions", "task", "text", "title", "value"}  # fmt: skip
 
 NAMED = r"(?:password|passwd|passphrase|secret|token|credential|(?-i:_PASS)|(?:api|access|private|secret|auth)[_-]?key)"
 # What a named secret can be. Nothing here crosses a line, so a mask can't take the steps after it.
@@ -157,7 +158,7 @@ def covered(spans):
     return round(total * 1000)
 
 
-def setups(t3, leave_out):
+def setups(db, t3, leave_out):
     """The setups whose chats may be read: those T3 Code has now, without the ones the person leaves out.
 
     A setup that is gone may have been a private one, so its chats stay out too."""
@@ -167,13 +168,31 @@ def setups(t3, leave_out):
         named = []
     named = [name for name in named if name and name[0] != "#"]
     folders = {Path(name).expanduser().resolve() for name in named if not name.startswith("t3:")}
+    if folders & {t3.resolve(), *t3.resolve().parents}:
+        return []
+    try:
+        settings = json.loads((t3.parent / "settings.json").read_text())
+    except FileNotFoundError:
+        settings = {}
+    # T3 Code has a setup for each kind of agent also without saying so in its settings. Its id is the kind's name.
+    own = db.execute(f"SELECT DISTINCT driver FROM {P}provider_threads WHERE driver=provider_instance_id")
     found = []
-    for name, setup in json.loads((t3.parent / "settings.json").read_text()).get("providerInstances", {}).items():
+    for name, setup in ({kind: {"driver": kind} for (kind,) in own} | settings.get("providerInstances", {})).items():
         home = (setup.get("config") or {}).get("homePath") or HOMES.get(setup.get("driver"))
         home = Path(home).expanduser().resolve() if home else None
         if f"t3:{name}" not in named and not (home and folders & {home / "projects", home, *home.parents}):
             found.append(name)
     return found
+
+
+def private(db, ids):
+    """Finds the thread ids and titles of the chats that may not be read, which other chats can name."""
+    names = set()
+    for tid, title in db.execute(f"SELECT thread_id,title FROM {P}threads"):
+        if tid not in ids:
+            # A short title, such as "Hi", is also an ordinary word. In JSON a title can be written with escapes.
+            names |= {tid, *((title, json.dumps(title)[1:-1]) if title and len(title) >= 12 else ())}
+    return re.compile("|".join(map(re.escape, sorted(names, key=len, reverse=True))) or "(?!)")
 
 
 def collect(db, allowed, now):
@@ -282,7 +301,7 @@ def without_messages(value):
     }
 
 
-def actions(db, chat, run, ids):
+def actions(db, chat, run, ids, hide):
     rows = db.execute(
         f"""SELECT type,status,updated_at,payload_json FROM {P}turn_items WHERE thread_id=? AND run_id=?
               AND type NOT IN ('assistant_message','user_message','reasoning','todo_list','checkpoint',
@@ -305,26 +324,27 @@ def actions(db, chat, run, ids):
         elif kind == "web_search":
             given = d.get("patterns")
         elif kind == "subagent":
-            given = {"title": d.get("title"), "id": ids.get(d.get("childThreadId"))}
+            child = d.get("childThreadId")
+            given = {"title": "[hidden]" if child and child not in ids else d.get("title"), "id": ids.get(child)}
         if given is not None and not isinstance(given, str):
             given = json.dumps(given, ensure_ascii=False)
         yield {
             "at": start or end or seconds(updated),
             "ms": round((end - start) * 1000) if start and end else None,
             "tool": tool,
-            "input": given and mask(given),
+            "input": given and mask(hide.sub("[hidden]", given)),
             "status": status,
             "exit_code": d.get("exitCode"),
             "printed": len(d["output"]) if tool == "command" and d.get("output") is not None else None,
         }
 
 
-def lines(db, chat, ids):
+def lines(db, chat, ids, hide):
     """A chat from start to end: each request followed by its actions."""
     number = 0
     for n, request in enumerate(chat["requests"], 1):
         about, at, end = {"chat": chat["id"], "project": chat["project"], "request": n}, request["start"], request["end"]
-        found = list(actions(db, chat, request["run"], ids))
+        found = list(actions(db, chat, request["run"], ids, hide))
         # What an agent started can outlast the request. Only the time inside it counts here.
         spans = [(max(a["at"], at), min(a["at"] + a["ms"] / 1000, end)) for a in found if a["ms"]]
         yield {
@@ -433,11 +453,12 @@ def main(argv=None, t3=T3, leave_out=LEAVE_OUT):
             print(text(line))
 
     with closing(connect(t3)) as db:
-        chats, ids = collect(db, setups(t3, leave_out), now)
+        chats, ids = collect(db, setups(db, t3, leave_out), now)
+        hide = private(db, ids)
         if args.id:
             chat = find(chats, args.id)
             if args.number is not None:
-                line = next((x for x in lines(db, chat, ids) if x.get("n") == args.number), None)
+                line = next((x for x in lines(db, chat, ids, hide) if x.get("n") == args.number), None)
                 if not line:
                     sys.exit(f"{chat['id']} has no command or tool call {args.number}.")
                 if args.json:
@@ -455,11 +476,11 @@ def main(argv=None, t3=T3, leave_out=LEAVE_OUT):
         if args.json:
             for chat in chats:
                 show(summary(chat))
-                for line in lines(db, chat, ids):
+                for line in lines(db, chat, ids, hide):
                     show(line)
         elif args.id:
             print(f"chat {chat['id']}  {chat['name']}\n{chat['project']}\n{spent(chat['tokens'])}")
-            for line in lines(db, chat, ids):
+            for line in lines(db, chat, ids, hide):
                 show(line)
         elif chats:
             print(f"{'id':<6}  {'last active':<12}  {'project':<16}  {'':<12}  {'at work':>7}  {'tokens':>7}  {'files':>5}  name")

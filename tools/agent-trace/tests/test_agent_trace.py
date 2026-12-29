@@ -128,6 +128,7 @@ class Reader(unittest.TestCase):
             CREATE TABLE projection_projects(project_id,workspace_root);
             INSERT INTO projection_projects VALUES ('p','/projects/shop');
             CREATE TABLE {P}runs(thread_id,run_id,provider_instance_id,ordinal,status,requested_at,completed_at,payload_json);
+            CREATE TABLE {P}provider_threads(driver,provider_instance_id);
             CREATE TABLE {P}run_attempts(attempt_id,run_id);
             CREATE TABLE {P}provider_turns(run_attempt_id,payload_json);
             CREATE TABLE {P}checkpoints(checkpoint_id,run_id,status,payload_json);
@@ -226,9 +227,42 @@ class Reader(unittest.TestCase):
             self.out()
         self.leave_out.rmdir()
         self.assertEqual(self.names(), {"chat"})
-        (self.folder / "settings.json").unlink()
-        with self.assertRaises(OSError):
+        (self.folder / "settings.json").write_text("{")
+        with self.assertRaises(ValueError):
             self.out()
+
+    def test_a_setup_t3_has_by_itself_is_read_without_being_in_the_settings(self):
+        self.t.executemany(f"INSERT INTO {P}provider_threads VALUES (?,?)", [("codex", "codex"), ("claudeAgent", "removed")])
+        self.run_("chat", setup="codex")
+        self.run_("private", setup="removed")
+        self.setups()
+        self.assertEqual(self.names(), {"chat"})
+        (self.folder / "settings.json").unlink()
+        self.assertEqual(self.names(), {"chat"})
+        self.leave_out.write_text("t3:codex\n")
+        self.assertEqual(self.names(), set())
+
+    def test_leaving_out_the_folder_t3_is_in_leaves_out_everything(self):
+        self.run_("chat")
+        for folder in (self.folder, self.folder.parent, self.t3):
+            self.leave_out.write_text(f"{folder}\n")
+            self.assertEqual(self.names(), set())
+
+    def test_a_chat_that_names_a_private_one_does_not_show_its_name(self):
+        self.run_("ours")
+        self.run_("private-thread", setup="gone")
+        title = 'About "my" secret plan'
+        self.t.execute(f"UPDATE {P}threads SET title=? WHERE thread_id='private-thread'", (title,))
+        self.item("ours", -90, -89, kind="subagent", title="Its first title", childThreadId="private-thread")
+        self.item("ours", -88, -87, kind="dynamic_tool", toolName="delegate_task", input={"title": "Its first title", "role": "review"})
+        self.item("ours", -86, -85, kind="dynamic_tool", toolName="t3_thread_read", input={"threadId": "private-thread"})
+        self.item("ours", -84, -83, kind="dynamic_tool", toolName="search", input={"query": title})
+        self.item("ours", -82, -81, input=f"grep -r '{title}' private-thread.txt; ls")
+        for shown in (self.out("ours"), self.out("ours", "--json"), *(self.out("ours", str(n)) for n in range(1, 6))):
+            for name in ("first title", "private-thread", "secret plan"):
+                self.assertNotIn(name, shown)
+        self.assertIn("grep -r '[hidden]' [hidden].txt; ls", self.out("ours"))
+        self.assertIn('"role": "review"', self.out("ours"))
 
     def test_actions(self):
         self.run_("chat")
