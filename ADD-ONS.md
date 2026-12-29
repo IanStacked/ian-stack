@@ -122,7 +122,7 @@ When it comes off the list, the theme and settings go back to what they were bef
 
 ## Settings outside your config
 
-- **The models the Factory uses**, in `~/.local/share/factory/settings.json`. Use the plain setups, `claudeAgent`, `codex` or `antigravity` (Gemini), because the Factory tells its agents what they need. `factory models` prints what there is.
+- **The models the Factory uses**, in `~/.local/share/factory/settings.json`. Without this file the Factory goes by the model of the chat that asked. To choose others, use the plain setups, `claudeAgent`, `codex` or `antigravity` (Gemini), because the Factory tells its agents what they need. `factory models` prints what there is, and [the Factory's README](tools/factory/README.md#run-it) shows the file.
 - **The model for the chats Intake opens**, in `~/.config/intake/settings.toml`. Use an IS setup: `ian-stack-claude-1`, `ian-stack-chatgpt` or `ian-stack-gemini`. Without this file T3 Code picks the model, and that can be one you don't have.
 - **Gemini's sign-in**, in T3 Code under Settings → Providers, where it is called Antigravity. After `./install`, sign in once more for the IS one.
 - **Who can reach T3 Code.** `t3 up` asks how your other devices may. If only this computer should, run `t3 service install` in its place, which also keeps T3 Code running.

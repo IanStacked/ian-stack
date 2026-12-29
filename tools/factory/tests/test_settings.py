@@ -34,7 +34,7 @@ def world(tmp_path, monkeypatch):
     (home / "userdata/settings.json").write_text(json.dumps({"providerInstances": instances}))
     for name, models in PROVIDERS.items():
         listed = [{"slug": slug, "capabilities": has if has is None else {"optionDescriptors": has}} for slug, has in models.items()]
-        (home / "caches" / f"{name}.json").write_text(json.dumps({"models": listed}))
+        (home / "caches" / f"{name}.json").write_text(json.dumps({"driver": name, "enabled": True, "displayName": name.upper(), "models": listed}))
     monkeypatch.setenv("T3CODE_HOME", str(home))
     monkeypatch.setattr(github, "checkout_of", lambda folder: "/repo")
     monkeypatch.setattr(github, "default_branch", lambda repo: "main")
@@ -64,6 +64,58 @@ def test_start_uses_the_defaults_unless_a_model_is_named(monkeypatch):
     assert (task["builder"], task["reviewer"]) == ("a:one", "a:one")
     task = start(monkeypatch, "--reviewer", "b:two")
     assert (task["builder"], task["reviewer"]) == ("a:one", "b:two")
+
+
+def t3_code(monkeypatch, settings, **saw):
+    """A T3 Code with these setups in its settings (None: no file yet), and what it saw of each setup."""
+    home = store.HOME.parent / "new"
+    (home / "caches").mkdir(parents=True)
+    (home / "userdata").mkdir()
+    if settings is not None:
+        (home / "userdata/settings.json").write_text(json.dumps(settings))
+    for name, (driver, enabled, account, *slugs) in saw.items():
+        auth = {"email": account} if "@" in account else {}
+        kept = {"groupKey": name if auth else account}
+        models = [{"slug": slug, "aliases": [f"{slug}-alias"]} for slug in slugs or ["one"]]
+        seen = {"driver": driver, "enabled": enabled, "displayName": driver, "auth": auth, "continuation": kept, "models": models}
+        (home / "caches" / f"{name}.json").write_text(json.dumps(seen))
+    (home / "caches/probe.json").write_text('{"checked": 1}')  # not a setup
+    monkeypatch.setenv("T3CODE_HOME", str(home))
+
+
+def test_the_models_are_those_of_the_setups_t3_code_has_now(monkeypatch):
+    saw = {"claude": ("claude", True, "me@"), "pi": ("pi", False, ""), "gone": ("claude", True, "me@"), "mine": ("claude", True, "me@")}
+    t3_code(monkeypatch, None, **saw)
+    assert list(t3.models()) == ["claude:one"]
+    settings = store.HOME.parent / "new/userdata/settings.json"
+    settings.write_text(json.dumps({"providerInstances": {"mine": {}, "pi": {}}}))
+    assert list(t3.models()) == ["claude:one", "mine:one"]
+
+
+def test_models_says_so_when_there_are_none(monkeypatch):
+    t3_code(monkeypatch, None, pi=("pi", False, ""))
+    with pytest.raises(RuntimeError, match="no models here yet"):
+        t3.models()
+
+
+@pytest.mark.parametrize("own, builtin, runs_on", [
+    ("me@", ("claude", True, "me@"), "claude:one"),
+    ("me@", ("claude", True, "work@"), "is:one"),  # somebody else's plan
+    ("~/.claude", ("claude", True, "~/.claude"), "claude:one"),  # T3 Code knows no email yet
+    ("me@", ("claude", False, "me@"), "is:one"),
+    ("me@", ("claude", True, "me@", "two"), "is:one"),  # the chat's model was added to its own setup only
+])  # fmt: skip
+def test_without_settings_a_task_goes_by_the_model_of_its_chat(monkeypatch, own, builtin, runs_on):
+    t3_code(monkeypatch, {"providerInstances": {"is": {}}}, claude=builtin, **{"is": ("claude", True, own)})
+    chat = {"thread": {"providerInstanceId": "is", "model": "one"}, "messages": []}
+    monkeypatch.setattr(t3, "_t3", lambda *args: subprocess.CompletedProcess(args, 0, json.dumps(chat), ""))
+    monkeypatch.setattr(t3, "title", lambda *args, **more: "")
+    task = start(monkeypatch, "--chat", "home")
+    assert (task["builder"], task["reviewer"]) == (runs_on, runs_on)
+    chat["thread"]["model"] = "one-alias"
+    save(reviewer="is:one")
+    task = start(monkeypatch, "--chat", "home")
+    assert (task["builder"], task["reviewer"]) == (runs_on, "is:one")
 
 
 # Effort: one of the model's own levels.
