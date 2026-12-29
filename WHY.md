@@ -16,13 +16,13 @@ A new person gets two add-ons: backups and the push guard. They help from the fi
 
 The starter once turned on almost everything, and a new chat began with over a thousand words of instructions about how Ian works. Then Ian cut his own stack down too. So the rest is off. Most of it changes how a person works, or solves a problem that most people don't have. It stays in the same list, because then turning it on is one line, and Ian uses the same parts as everybody else.
 
-## What Ian stopped using
+## What Ian took out
 
-Ian's stack grew for months, and most of what was added was meant to make agents work better: pages of advice, a fixed way to build and review, a line for merging. In December 2026 he took most of that out.
+Ian's stack grew for months, and most of what was added was meant to make agents work better. In December 2026 he took most of that out, and then deleted it here too.
 
-- **[The Factory](tools/factory)** had one agent build a change and another review it. The review was worth it: in 57 of 117 builds it found something real, mostly in the bigger changes. But a chat can start agents for that itself. What stays is a question at each push, `fresh-review`.
-- **[Landing](tools/landing)** checked finished changes together before they went to main. It never caught two that clashed. Now a chat merges its own change, once the project's `./check` passes with the newest main in it.
-- **Eleven pages, about 2,200 words,** became one of about 470.
+- **The Factory** had one agent build a change and another review it. The review was worth it: in 57 of 117 builds it found something real, mostly in the bigger changes. But a chat can start agents for that itself. What stays is a question at each push, `fresh-review`.
+- **Landing** checked finished changes together before they went to main. It never caught two that clashed. Now a chat merges its own change, once the project's `./check` passes with the newest main in it.
+- **Eleven pages of advice, about 2,200 words,** became one of about 470.
 
 What makes agents do better work is mostly in the project: a check or a real test that can tell them they are wrong. That belongs there, and not here.
 
@@ -73,9 +73,9 @@ Naked is Ian's name for a plain one. He still uses them, for chats that should s
 
 ## Light tools and add-ons, not one big one
 
-The context layer, the Factory, Landing, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing. Most of them are off [until you turn them on](#the-base-is-small).
+The context layer, Room, Intake, Backups and Keys each do one job and work without the others. You can take one, understand all of it, and leave the rest. A test refuses code in one that imports from another. What connects them is add-ons, so turning something off is deleting a line. The installer once had all of it built in, and then the only choice was everything or nothing. Most of them are off [until you turn them on](#the-base-is-small).
 
-Four of them were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, the Factory saw only a part of it each time, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
+Four of them were once repos next to this one. That kept them apart, but one change to how they work together took several pull requests, and everybody had five repos to clone and update. In one repo, a change is one pull request, and the test does the keeping apart.
 
 It stays small on purpose. A new tool has to be for something people keep running into, and that T3 Code or an add-on can't already do. What only you need goes in your own config.
 

@@ -1,9 +1,9 @@
 #!/bin/sh
 # ./check           ruff and the tests of every folder that has them, all at the same time. GitHub runs the same ones, all but tools/room.
-# ./check PART...   only these: ruff, or a folder with tests, such as . or tools/factory
+# ./check PART...   only these: ruff, or a folder with tests, such as . or tools/intake
 
 cd "$(dirname "$0")" || exit
-[ $# -gt 0 ] || set -- ruff . tools/*
+[ $# -gt 0 ] || set -- ruff . add-ons/push-guard tools/*
 trap 'trap - TERM; kill 0' INT  # or what runs in the background would go on after Ctrl-C
 
 run() {

@@ -1,6 +1,0 @@
-about = "Tells a chat that is already open what changed in its pages, the next time it runs"
-needs = ["context-layer"]
-uninstall = ["rm", "-rf", "{home}/ian-stack/pages-seen"]  # what each chat last had
-
-[links]
-"{home}/.config/shared-memory/add-ons/page-changes" = "page-changes"

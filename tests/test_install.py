@@ -17,8 +17,7 @@ from computer import REPO, Computer
 
 # Every add-on, in the order of the starter config, also the ones that are off in it.
 LISTED = [line.lstrip("# ").split()[0] for line in (REPO / "configs/starter/add-ons.txt").read_text().splitlines() if line]
-STOPPED = ["working-together", "repo-layer", "plan-limits", "factory", "landing", "page-changes"]  # Ian doesn't use them any more, so not in the starter
-ALL = STOPPED + [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
+ALL = [name for name in LISTED if (REPO / "add-ons" / name).is_dir()]
 # The person's, and what Backups keeps about its runs.
 STAYS = (".config/backups/list.toml", ".config/backups/list.last-run.json", ".config/shared-memory/leave-out")
 
@@ -81,18 +80,14 @@ class InstallTest(unittest.TestCase):
     def test_who_reads_which_page(self):
         self.works(self.computer.install("all"))
         page = lambda add_on: (REPO / "add-ons" / add_on / "page.md").read_text()
-        together = page("working-together")
-        factory = (REPO / "tools/factory/factory/page.md").read_text()
-        chats = "\n".join([together, page("repo-layer"), page("plan-limits"), factory, page("landing"), page("context-layer"), page("keys")])
+        chats = "\n".join([page("context-layer"), page("keys")])
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), chats)
         self.assertEqual([p.read_text() for p in self.computer.home.glob(".t3/userdata/providers/**/AGENTS.md")], [chats])
-        read = lambda folder: [file.read_text() for file in sorted((self.computer.home / folder).glob("*.md"))]
-        self.assertEqual(read(".local/share/factory/pages"), [together])  # the Factory's agents
 
     def test_one_page_can_stand_in_for_all_the_others(self):
         mine = self.computer.add_on("mine", 'page = "page.md"\nonly_page = true')
         (mine / "page.md").write_text("Bake rye.\n")
-        self.computer.config("mine", "working-together", "mine", "context-layer")
+        self.computer.config("mine", "keys", "mine", "context-layer")
         self.works(self.computer.install("mine"))
         self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "Bake rye.\n")
 
@@ -139,7 +134,7 @@ class InstallTest(unittest.TestCase):
         folder = self.computer.home / ".t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
         folder.mkdir(parents=True)
         (folder / "AGENTS.md").symlink_to(self.computer.home / ".gemini/AGENTS.md")  # T3 Code does this
-        self.computer.config("mine", "working-together", "context-layer")
+        self.computer.config("mine", "context-layer")
         self.works(self.computer.install("mine"))
         self.assertRegex((folder / "AGENTS.md").read_text(), r"^Mine\.\n\n.")
         self.assertEqual(self.computer.text(".gemini/AGENTS.md"), "Mine.\n")
@@ -302,37 +297,6 @@ class InstallTest(unittest.TestCase):
         # Codex's own fingerprint of this hook. With another one, it doesn't run it.
         self.assertIn('trusted_hash="sha256:fc45de22d25606b787f147f859104ea343287c3adf6e22ed8614b94e126441bb"', codex)
 
-    def test_an_open_chat_hears_once_what_changed_in_its_pages(self):
-        mine = self.computer.add_on("mine", 'page = "page.md"')
-
-        def pages(text, *order):
-            (mine / "page.md").write_text(text)
-            self.computer.config("mine", *(order or ("mine", "context-layer", "page-changes")))
-            self.works(self.computer.install("mine"))
-
-        def told(chat):
-            program = self.computer.home / ".config/shared-memory/add-ons/page-changes"
-            done = subprocess.run([program], env={**self.computer.env, "SHARED_MEMORY_CHAT": chat}, capture_output=True, text=True)
-            self.works(done)
-            return done.stdout
-
-        pages("Bake rye.\nOpen at nine.\n")
-        self.assertEqual(told("one"), "")
-        pages("Bake rye.\nOpen at eight.\n")
-        pages("Bake rye.\nOpen at seven.\n")
-        self.assertEqual(told("new"), "")
-        self.assertRegex(told("one"), r"New:\nOpen at seven\.\n\nGone:\nOpen at nine\.\n$")
-        self.assertEqual(told("one"), "")
-        pages("Bake rye.\nOpen at seven.\n", "context-layer", "page-changes", "mine")
-        self.assertEqual(told("one"), "")
-        pages("é" * 1300)  # few enough characters for one add-on, and too many bytes beside the others
-        note = told("one")
-        self.assertIn(str(self.computer.home / ".config/t3-setups/ian-stack.md"), note)
-        self.assertNotIn("é", note)
-        self.assertEqual(told("one"), "")
-        pages("Bake rye.", "mine")
-        self.assertFalse((self.computer.home / "ian-stack/pages-seen").exists())
-
     def test_an_open_chat_hears_where_else_the_person_wrote(self):
         self.computer.config("mine", "context-layer", "other-chats")
         self.works(self.computer.install("mine"))
@@ -446,7 +410,7 @@ class InstallTest(unittest.TestCase):
             for place in (
                 "ian-stack/data/chats/one.txt", ".local/share/factory/factory.db", ".local/share/intake/record.json",
                 "backups/nights/2026-01-01_030000/a", ".config/intake/telegram.toml",
-                ".config/backups/list.toml", ".local/share/factory/settings.json", ".config/shared-memory/leave-out", "code/ian-stack/tools/factory/mine.py",
+                ".config/backups/list.toml", ".config/shared-memory/leave-out", "code/ian-stack/tools/intake/mine.py",
             )
         }  # fmt: skip
         self.computer.config("all")
@@ -583,31 +547,30 @@ class InstallTest(unittest.TestCase):
 
         needs = {"backups-late": "intake", "phone": "intake"} | dict.fromkeys(("chat-title", "other-chats", "fresh-review"), "context-layer")
         for name in ALL:
-            if name not in STOPPED:
-                with self.subTest(name):
-                    on(name)
+            with self.subTest(name):
+                on(name)
+                done = self.computer.install("starter")
+                if first := needs.get(name):
+                    self.assertIn(f"{name} needs {first}, which isn't on the list.", done.stderr)
+                    on(first, name)
                     done = self.computer.install("starter")
-                    if first := needs.get(name):
-                        self.assertIn(f"{name} needs {first}, which isn't on the list.", done.stderr)
-                        on(first, name)
-                        done = self.computer.install("starter")
-                    self.works(done)
-                    self.assertIn(f"{name}: ", done.stdout)
+                self.works(done)
+                self.assertIn(f"{name}: ", done.stdout)
 
     def test_a_config_of_your_own_in_another_folder(self):
         for place, text in {
-            "add-ons.txt": "working-together\nplain-words\nfactory\n",
+            "add-ons.txt": "keys\nplain-words\ncontext-layer\n",
             "add-ons/plain-words/add-on.toml": 'page = "page.md"\n[links]\n"{home}/words" = "page.md"',
             "add-ons/plain-words/page.md": "Use plain words.",
-            "add-ons/working-together/add-on.toml": 'page = "page.md"',  # in place of the one here
-            "add-ons/working-together/page.md": "How we work.",
+            "add-ons/keys/add-on.toml": 'page = "page.md"',  # in place of the one here
+            "add-ons/keys/page.md": "How we work.",
         }.items():
             self.computer.put(f"my-config/{place}", text)
         self.works(self.computer.install("my-config"))  # from the home folder, so this is a path
         self.assertTrue(self.computer.text(".config/t3-setups/ian-stack.md").startswith("How we work.\n\nUse plain words.\n\n"))
         mine = self.computer.home / "my-config"
         self.assertEqual((self.computer.home / "words").resolve(), (mine / "add-ons/plain-words/page.md").resolve())
-        (mine / "add-ons.txt").write_text("factory\n")
+        (mine / "add-ons.txt").write_text("context-layer\n")
         done = subprocess.run([self.computer.repo / "install"], env=self.computer.env, cwd="/", capture_output=True, text=True)
         self.works(done)  # the same one again, from anywhere
         self.assertFalse((self.computer.home / "words").is_symlink())
@@ -623,7 +586,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual({folder.name for folder in self.computer.repo.parent.iterdir()}, {"stack", "another"})
         folders = {call.split()[-1] for call in self.computer.calls() if call.startswith("uv tool install")}
         repo = self.computer.repo.resolve()
-        self.assertEqual(folders, {*(str(repo / "tools" / tool) for tool in ("factory", "shared-memory", "landing")), str(repo.parent / "another")})
+        self.assertEqual(folders, {str(repo / "tools/shared-memory"), str(repo.parent / "another")})
 
     def test_a_computer_where_each_tool_had_its_own_repo(self):
         """Before December 2026 the four tools were repos next to this one, and add-ons found them there."""
@@ -673,12 +636,13 @@ class InstallTest(unittest.TestCase):
         self.assertIn(f'ExecStart="{self.computer.repo.resolve()}/add-ons/tick/tick" "50%%" "$$5"', unit)
         self.assertLessEqual({"Description=Ticks", 'Environment="A=b c"', "Restart=on-failure", "WantedBy=default.target"}, set(unit))
 
-    def test_a_running_factory_keeps_running_and_a_service_that_asks_is_restarted(self):
+    def test_a_running_service_keeps_running_and_one_that_asks_is_restarted(self):
         for platform, restarts in ("linux", "systemctl --user restart tick.service"), ("darwin", "launchctl bootout"):
             with self.subTest(platform):
                 self.computer = self.new(platform=platform)
                 self.computer.add_on("tick", '[services.tick]\ncommand = ["/bin/true"]\nrestart = true')
-                self.computer.config("mine", "factory", "tick")
+                self.computer.add_on("quiet", '[services.quiet]\ncommand = ["/bin/true"]')
+                self.computer.config("mine", "quiet", "tick")
                 self.works(self.computer.install("mine"))
                 before = len(self.computer.calls())
                 self.works(self.computer.install())
@@ -691,18 +655,20 @@ class InstallTest(unittest.TestCase):
         self.computer.config("empty")
         self.works(self.computer.install("empty"))
         never = comparable(self.computer.everything())
+        self.computer.add_on("tick", '[services.tick]\ncommand = ["{home}/tick", "run"]\nenv.A = "b"')
+        self.computer.config("all", *ALL, "tick")
         self.works(self.computer.install("all"))
         self.works(self.computer.install())
-        names = [f"com.ianstacked.{name}.plist" for name in ("backups-send", "backups", "factory", "intake", "landing")]
+        names = [f"com.ianstacked.{name}.plist" for name in ("backups-send", "backups", "intake", "tick")]
         self.assertEqual(self.computer.running(), names)
         self.assertFalse((self.computer.home / ".config/systemd").exists())
-        plist = plistlib.loads(self.computer.text("Library/LaunchAgents/com.ianstacked.factory.plist").encode())
-        self.assertEqual(plist["Label"], "com.ianstacked.factory")
-        self.assertEqual(plist["ProgramArguments"], [f"{self.computer.home}/.local/bin/factory", "run"])
+        plist = plistlib.loads(self.computer.text("Library/LaunchAgents/com.ianstacked.tick.plist").encode())
+        self.assertEqual(plist["Label"], "com.ianstacked.tick")
+        self.assertEqual(plist["ProgramArguments"], [f"{self.computer.home}/tick", "run"])
         self.assertEqual((plist["RunAtLoad"], plist["KeepAlive"]), (True, {"SuccessfulExit": False}))
-        self.assertTrue(plist["EnvironmentVariables"]["PATH"].startswith(f"{self.computer.home}/.local/bin:"))
-        (self.computer.state / "active" / names[2]).unlink()
-        self.assertIn("com.ianstacked.factory.plist isn't running", self.computer.install("--check").stdout)
+        self.assertEqual(plist["EnvironmentVariables"], {"A": "b"})
+        (self.computer.state / "active" / names[3]).unlink()
+        self.assertIn("com.ianstacked.tick.plist isn't running", self.computer.install("--check").stdout)
         self.works(self.computer.install("empty"))
         self.assertEqual({p: w for p, w in comparable(self.computer.everything()).items() if p not in STAYS}, never)
 
@@ -740,16 +706,16 @@ class InstallTest(unittest.TestCase):
 
     # The push guard
 
-    def test_the_push_guard_stands_on_its_own_and_takes_the_place_of_the_factorys(self):
-        """It was once a link to the Factory's folder, which must not be written in."""
-        factorys = self.computer.put(".local/share/factory/hooks/pre-push", "the Factory's")
+    def test_the_push_guard_works_and_takes_the_place_of_a_link_install_made(self):
+        """It was once a link to another tool's folder, which must not be written in."""
+        others = self.computer.put("another/hooks/pre-push", "the other's")
         folder = self.computer.home / "ian-stack/git-hooks"
         folder.parent.mkdir()
-        folder.symlink_to(factorys.parent)
-        self.computer.record.write_text(json.dumps({"links": {str(folder): str(factorys.parent)}}))
+        folder.symlink_to(others.parent)
+        self.computer.record.write_text(json.dumps({"links": {str(folder): str(others.parent)}}))
         self.computer.config("mine", "push-guard")
         self.works(self.computer.install("mine"))
-        self.assertEqual(factorys.read_text(), "the Factory's")
+        self.assertEqual(others.read_text(), "the other's")
         self.assertFalse(folder.is_symlink())
         self.assertFalse(os.access(folder, os.W_OK) or os.access(folder / "pre-push", os.W_OK))  # no other tool changes it
 
@@ -931,10 +897,10 @@ class InstallTest(unittest.TestCase):
     def test_when_t3_refuses_a_theme_or_a_version_the_rest_is_put_in_place(self):
         """An unknown theme, and a preview without a terminal, which the real one refuses too."""
         self.t3('version = "preview"\ntheme = "nope"\n[t3.settings]\nsame = 1')
-        self.computer.config("mine", "mine", "factory", "context-layer")
+        self.computer.config("mine", "mine", "backups", "context-layer")
         done = self.computer.install("mine")
         self.assertEqual(done.returncode, 1)
-        for line in ("defaultTheme in T3 Code's settings isn't up to date", "T3 Code is 0.1.0, and not preview", "ok      factory", "ok      context-layer"):
+        for line in ("defaultTheme in T3 Code's settings isn't up to date", "T3 Code is 0.1.0, and not preview", "ok      backups", "ok      context-layer"):
             self.assertIn(line, done.stdout)
         self.assertIn("No theme named nope", done.stderr)
         self.assertNotIn("Traceback", done.stderr)
@@ -1015,7 +981,8 @@ class InstallTest(unittest.TestCase):
         self.computer.config("empty")
         commit("ian-stack", tree=self.computer.repo)
         commit("another", {"code": "1"})
-        commit("my-config", {"add-ons.txt": "factory\nanother\n", "add-ons/another/add-on.toml": 'tool = "another"'})
+        commit("my-config", {"add-ons.txt": "tick\nanother\n", "add-ons/another/add-on.toml": 'tool = "another"',
+                             "add-ons/tick/add-on.toml": '[services.tick]\ncommand = ["/bin/true"]'})
         shutil.rmtree(self.computer.repo)
         for repo in ("ian-stack", "my-config"):
             subprocess.run(["git", "clone", "-q", f"https://github.com/IanStacked/{repo}.git", self.computer.repo.parent / repo],
@@ -1029,7 +996,7 @@ class InstallTest(unittest.TestCase):
         commit("ian-stack", {"install": program.read_text().replace('"""Puts', 'print("the new one")\n"""Puts', 1)})
         commit("another", {"code": "2"})
         commit("my-config", {"add-ons/hello/add-on.toml": 'page = "page.md"', "add-ons/hello/page.md": "Hello.",
-                             "add-ons.txt": "factory\nanother\nhello\n"})  # fmt: skip
+                             "add-ons.txt": "tick\nanother\nhello\n"})  # fmt: skip
         before = len(self.computer.calls())
         done = self.computer.install("--update")
         self.works(done)
@@ -1038,7 +1005,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.computer.text("code/another/code"), "2")
         self.assertIn("Hello.", self.computer.text(".config/t3-setups/ian-stack.md"))
         calls = self.computer.calls()[before:]
-        self.assertIn("systemctl --user restart factory.service", calls)
+        self.assertIn("systemctl --user restart tick.service", calls)
         self.assertIn(f"uv tool install --reinstall {self.computer.repo.parent}/another", calls)
 
     def test_an_update_that_cannot_be_done_changes_nothing(self):
@@ -1086,6 +1053,34 @@ class InstallTest(unittest.TestCase):
         self.assertIn("Hello.", self.computer.text(".config/t3-setups/ian-stack.md"))
         self.assertEqual(self.computer.text("code/another/code"), "2")
 
+    def test_an_update_from_when_the_factory_was_still_here(self):
+        """Its service, command and page go, what it saved stays, and a list that still names it is no reason to stop."""
+        commit = self.computer.github()
+        old = {"factory": '[services.factory]\ncommand = ["/bin/true"]', "landing": 'tool = "another"', "working-together": 'page = "page.md"'}
+        for name, says in old.items():
+            (self.computer.add_on(name, says) / "page.md").write_text("Old advice.")
+        self.computer.config("empty")
+        commit("another", {"code": "1"})
+        commit("ian-stack", tree=self.computer.repo)
+        shutil.rmtree(self.computer.repo)
+        subprocess.run(["git", "clone", "-q", "https://github.com/IanStacked/ian-stack.git", self.computer.repo], env=self.computer.env, check=True)
+        self.computer.put("my-config/add-ons.txt", "\n".join([*old, "push-guard"]))
+        saved = self.computer.put(".local/share/factory/factory.db", "saved")
+        self.works(self.computer.install("my-config"))
+        self.assertEqual(self.computer.running(), ["factory.service"])
+        for name in old:
+            shutil.rmtree(self.computer.state / f"github/ian-stack.git/add-ons/{name}")
+        commit("ian-stack")
+        done = self.computer.install("--update")
+        self.works(done)
+        for name in old:
+            self.assertEqual(done.stdout.count(f"{name} is no longer part of Ian Stack"), 1)
+        self.assertEqual(self.computer.running(), [])
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), "")
+        self.assertEqual(saved.read_text(), "saved")
+        self.assertEqual(self.computer.text("my-config/add-ons.txt"), "\n".join([*old, "push-guard"]))
+        self.assertTrue((self.computer.home / "ian-stack/git-hooks/pre-push").exists())
+
     def test_an_update_moves_t3_to_the_newest_of_its_channel(self):
         commit = self.with_repos()
         commit("my-config", {"add-ons.txt": "t3\n", "add-ons/t3/add-on.toml": '[t3]\nversion = "stable"'})
@@ -1098,9 +1093,9 @@ class InstallTest(unittest.TestCase):
         dots = self.computer.home / "dots"
         subprocess.run(["git", "clone", "-q", "https://github.com/IanStacked/dots.git", dots], env=self.computer.env, check=True)
         self.works(self.computer.install("dots/stack"))
-        commit("dots", {"stack/add-ons.txt": "working-together\n"})
+        commit("dots", {"stack/add-ons.txt": "clean-slate\n"})
         self.assertIn(f"{dots}: 1 new commit\n", self.computer.install("--update").stdout)
-        self.assertIn("working-together:", self.computer.install("--check").stdout)
+        self.assertIn("clean-slate:", self.computer.install("--check").stdout)
 
     # A computer with nothing on it
 
@@ -1138,9 +1133,9 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
         self.assertEqual(self.computer.text("my-config/add-ons.txt"), (REPO / "configs/starter/add-ons.txt").read_text())
         self.assertIn("claudeAgent", self.computer.setups())
         self.assertNotIn("gh auth login", done.stdout)  # only what the base needs
-        self.computer.put("my-config/add-ons.txt", "working-together\n")
+        self.computer.put("my-config/add-ons.txt", "clean-slate\n")
         self.works(self.bootstrap())  # again: what is the person's stays, and nothing is installed twice
-        self.assertEqual(self.computer.text("my-config/add-ons.txt"), "working-together\n")
+        self.assertEqual(self.computer.text("my-config/add-ons.txt"), "clean-slate\n")
         self.assertEqual(len([call for call in self.computer.calls() if call.startswith("curl")]), 2)
 
     def test_one_command_with_a_config_of_your_own(self):
@@ -1218,7 +1213,7 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
             wrong[name,] = name
         for add_ons, why in wrong.items():
             with self.subTest(add_ons):
-                self.computer.config("wrong", "working-together", *add_ons)
+                self.computer.config("wrong", "clean-slate", *add_ons)
                 before, record, calls = self.computer.everything(), self.computer.record.read_text(), self.computer.calls()
                 done = self.computer.install("wrong")
                 self.assertEqual(done.returncode, 1)
@@ -1240,12 +1235,12 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
 
     def test_which_config(self):
         self.assertIn("There is no config mine", self.computer.install("mine").stderr)
-        self.computer.config("mine", "factory")
+        self.computer.config("mine", "backups")
         self.assertIn("Which config?", self.computer.install().stderr)
         self.assertFalse(self.computer.record.exists())
         self.works(self.computer.install("mine"))
         self.works(self.computer.install())  # the same one again
-        self.assertEqual(self.computer.running(), ["factory.service"])
+        self.assertEqual(self.computer.running(), ["backups-send.timer", "backups.timer"])
 
     def test_settings_that_cannot_be_read_change_nothing(self):
         self.computer.settings.parent.mkdir(parents=True)
@@ -1274,17 +1269,19 @@ echo "mkdir -p $HOME/.local/bin; ln -s {stand_in} $HOME/.local/bin/$name"
     # Checking
 
     def test_check_tells_what_is_not_in_place_and_changes_nothing(self):
+        self.computer.add_on("tick", '[services.tick]\ncommand = ["/bin/true"]')
+        self.computer.config("all", *ALL, "tick")
         self.works(self.computer.install("all"))
         self.works(self.computer.install("--check"))
         (self.computer.home / ".config/shared-memory/add-ons/chat-title").unlink()
         self.computer.put(".config/t3-setups/ian-stack.md", "something else")
-        (self.computer.state / "active/factory.service").unlink()
-        self.computer.config("all", *(name for name in ALL if name != "phone"))
+        (self.computer.state / "active/tick.service").unlink()
+        self.computer.config("all", *(name for name in ALL if name != "phone"), "tick")
         before, changing = self.computer.everything(), self.changing()
         done = self.computer.install("--check")
         self.assertEqual(done.returncode, 1)
         for line in (
-            "NOT YET Chats start with what is on the list", "NOT YET working-together", "NOT YET chat-title", "NOT YET factory",
+            "NOT YET Chats start with what is on the list", "NOT YET context-layer", "NOT YET chat-title", "NOT YET tick",
             "NOT YET What came off the list is gone", "ok      backups-late", "ok      intake",
         ):  # fmt: skip
             self.assertIn(line, done.stdout)

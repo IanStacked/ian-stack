@@ -38,6 +38,8 @@ MODELS = ("claudeAgent", "codex", "antigravity")  # T3 Code's own setups for Cla
 # Before December 29, 2026, Ian Stack had setups of its own next to those.
 OLD = {"ian-stack-claude-1": "claudeAgent", "ian-stack-chatgpt": "codex", "ian-stack-gemini": "antigravity"}
 RECORD = HOME / "ian-stack/installed.json"  # what install put in place, so it can take exactly that away again
+# Taken out on December 29, 2026. A list can still name them, and an update has to go on.
+RETIRED = {"factory", "landing", "working-together", "repo-layer", "plan-limits", "page-changes"}
 KEPT = {  # what the tools saved and the person set, which --remove leaves
     "~/ian-stack/data": "your saved chats",
     "~/backups/nights": "your backups, unless you chose another place",
@@ -123,6 +125,10 @@ def read(config, updating=False):
     for name in names:
         folder = next((f for f in (config / "add-ons" / name, HERE / "add-ons" / name) if f.is_dir()), None)
         if not folder:
+            if name in RETIRED:
+                if not updating:  # an update reads the list again after it
+                    print(f"{name} is no longer part of Ian Stack, so it is skipped. You can take it off {file}.", flush=True)
+                continue
             if updating and in_newest(name):
                 continue
             stop(f"{file} names {name}, and there is no add-on {name}.")

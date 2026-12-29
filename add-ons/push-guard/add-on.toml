@@ -1,5 +1,5 @@
 about = "Refuses a push from a chat that overwrites commits or deletes main, and a commit or push with a secret"
-install = ["{here}/hooks", "{home}/ian-stack/git-hooks", "{tools}/factory/factory/guard.sh"]
+install = ["{here}/hooks", "{home}/ian-stack/git-hooks", "{here}/guard.sh"]
 uninstall = ["{here}/hooks", "{home}/ian-stack/git-hooks", "remove"]
 
 [environment]

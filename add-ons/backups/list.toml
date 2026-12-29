@@ -15,15 +15,10 @@ folder = "~/backups/nights"
 # to = "me@my-pc"
 # folder = "/D:/Backups"
 
-# The first two are optional: without the context layer or the Factory they aren't there, and the night is still good.
+# Optional: without the context layer it isn't there, and the night is still good.
 [[save]]
 name = "saved-chats"
 path = "~/ian-stack/data"
-optional = true
-
-[[save]]
-name = "factory"
-path = "~/.local/share/factory/factory.db"
 optional = true
 
 # Only these two parts: the rest of this folder holds sign-ins.

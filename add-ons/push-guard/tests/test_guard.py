@@ -1,35 +1,50 @@
-"""The guard with real git: a project, one of the Factory's copies of it, and the person's own checkout."""
+"""The guard with real git: a project, and a chat's copy of it, where git is told to use the guard as install does."""
 
+import os
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from factory import github, guard, store
-
+HERE = Path(__file__).resolve().parent.parent
 ZERO = "0" * 40
-git = github.git
+GUARDED = {}  # {folder: the variables that a chat in it has}
+
+
+def git(folder, *args):
+    done = subprocess.run(["git", "-C", folder, *args], env={**os.environ, **GUARDED.get(folder, {})}, capture_output=True, text=True)
+    if done.returncode:
+        raise RuntimeError(done.stderr)
+    return done.stdout.strip()
+
+
+def head(folder):
+    return git(folder, "rev-parse", "HEAD")
+
+
+def put_in_place(hooks):
+    subprocess.run([HERE / "hooks", hooks, HERE / "guard.sh"], check=True)
 
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "HOME", tmp_path / "the store")
-    for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):  # a chat's own guard, which would run too; git reads KEY_* and VALUE_* only with a count
+    for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):  # the guard of the chat that runs this; git reads KEY_* and VALUE_* only with a count
         monkeypatch.delenv(name, raising=False)
     for who in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{who}_NAME", "t")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.com")
-    repo, copy = tmp_path / "repo", tmp_path / "factory-0a1b2c-review-1-99"
+    repo, copy, hooks = tmp_path / "repo", tmp_path / "copy", tmp_path / "the hooks"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", "origin.git")
     git(tmp_path, "clone", "-q", "origin.git", "repo")
     git(repo, "checkout", "-q", "-B", "main")
     git(repo, "commit", "-q", "--allow-empty", "-m", "start")
     git(repo, "push", "-q", "origin", "main", "main:side")
-    guard.install()
-    guard.attach(repo)
+    put_in_place(hooks)
     git(repo, "worktree", "add", "-q", "-b", "work", str(copy))
+    monkeypatch.setitem(GUARDED, copy, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": str(hooks)})
     git(copy, "commit", "-q", "--allow-empty", "-m", "work")
-    return SimpleNamespace(repo=repo, copy=copy, hooks=store.HOME / "hooks")
+    return SimpleNamespace(repo=repo, copy=copy, hooks=hooks)
 
 
 def decide(world, new, branch, old):
@@ -48,7 +63,7 @@ def add_hook(folder, name, script):
 
 
 def test_it_refuses_only_overwriting_commits_and_deleting_the_main_branch(world):
-    new, old = github.head(world.copy), github.head(world.repo)
+    new, old = head(world.copy), head(world.repo)
     assert decide(world, new, "side", old) == (0, "")
     assert decide(world, new, "new", ZERO) == (0, "")
     assert decide(world, ZERO, "side", old) == (0, "")
@@ -59,17 +74,14 @@ def test_it_refuses_only_overwriting_commits_and_deleting_the_main_branch(world)
 
 
 def test_one_refused_branch_refuses_the_push(world):
-    new, old = github.head(world.copy), github.head(world.repo)
+    new, old = head(world.copy), head(world.repo)
     assert decide(world, f"{old} refs/heads/a {new}\nHEAD {new}", "b", ZERO)[0] == 1
 
 
-def test_git_uses_it_in_the_factorys_copies_only(world):
+def test_git_uses_it(world):
     with pytest.raises(RuntimeError, match="would delete refs/heads/main"):
         git(world.copy, "push", "origin", ":main")
     git(world.copy, "push", "origin", "HEAD:side", "HEAD:new")
-    git(world.repo, "worktree", "add", "-q", "--detach", "../factory-button-fix")
-    for own in (world.repo, world.repo.parent / "factory-button-fix"):
-        assert git(own, "rev-parse", "--path-format=absolute", "--git-path", "hooks") == str(world.repo / ".git/hooks")
 
 
 @pytest.mark.parametrize("where", ["", "../shared", ".githooks"])
@@ -84,7 +96,7 @@ def test_the_projects_own_hooks_run_and_can_refuse(world, where, first):
     with pytest.raises(RuntimeError):
         git(world.copy, "commit", "--allow-empty", "-m", "no")
     git(world.copy, "push", "origin", "HEAD:side")
-    line = f"HEAD {github.head(world.copy)} refs/heads/side {github.head(world.repo)}"
+    line = f"HEAD {head(world.copy)} refs/heads/side {head(world.repo)}"
     assert (world.copy / "given").read_text() == f"origin\n{line}\n"
     git(world.copy, "push", "origin", "HEAD:side")  # nothing to push
     assert (world.copy / "given").read_text() == "origin\n"
@@ -93,28 +105,12 @@ def test_the_projects_own_hooks_run_and_can_refuse(world, where, first):
     assert not git(world.copy, "ls-remote", "origin", "wrong")
 
 
-def test_it_works_under_another_guard_that_runs_the_hooks_it_finds(world, monkeypatch):
-    """One attached to the agent's commands runs first, then this one, then the project's own."""
-    outer = world.repo.parent / "outer"
-    add_hook(outer, "pre-push", """#!/bin/sh
-echo outer >> ran
-exec "$(env -u GIT_CONFIG_COUNT git rev-parse --git-path hooks/pre-push)" "$@"
-""")
-    add_hook(world.repo / ".git/hooks", "pre-push", "#!/bin/sh\necho own >> ran\n")
-    for name, value in {"COUNT": "1", "KEY_0": "core.hooksPath", "VALUE_0": str(outer)}.items():
-        monkeypatch.setenv(f"GIT_CONFIG_{name}", value)
-    git(world.copy, "push", "origin", "HEAD:side")
-    assert (world.copy / "ran").read_text() == "outer\nown\n"
-
-
-def test_a_tool_cannot_change_the_hooks_and_a_restart_can(world):
+def test_a_tool_cannot_change_the_hooks_and_an_install_can(world):
     with pytest.raises(PermissionError):
         (world.hooks / "pre-push").write_text("")
     with pytest.raises(PermissionError):
         (world.hooks / "pre-push").unlink()
-    guard.install()
-    guard.attach(world.repo)
-    assert git(world.repo, "config", "--get-regexp", "^includeif").count("\n") == 0
+    put_in_place(world.hooks)
 
 
 # In two parts, so that the guard lets this file through.
