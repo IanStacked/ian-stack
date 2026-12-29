@@ -1,11 +1,13 @@
 """Runs install on a made-up computer. python3 -m unittest discover tests"""
 
+import contextlib
 import json
 import os
 import plistlib
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -322,7 +324,7 @@ class InstallTest(unittest.TestCase):
         def told(chat):
             """Which chats it hears of, and how many messages, in order."""
             self.note = shared_memory("check-in", "--chat", chat)
-            return re.findall(r'^- "(.*)": (\d+) messages?, \S+_(\w+)\.txt$', self.note, re.M)
+            return re.findall(r'^- "(.*)", (\d+) new messages? from the person, \S+_(\w+)\.txt$', self.note, re.M)
 
         shared_memory("fill")  # the saved folder starts now, and skips what is older
         for chat in ("rye", "oats", "spelt"):
@@ -361,6 +363,58 @@ class InstallTest(unittest.TestCase):
         self.computer.config("mine", "context-layer")
         self.works(self.computer.install("mine"))
         self.assertFalse((home / "ian-stack/chats-seen").exists())
+
+    def test_a_chat_hears_which_others_are_open(self):
+        self.computer.config("mine", "context-layer", "other-chats")
+        self.works(self.computer.install("mine"))
+        home = self.computer.home
+        self.computer.put(".config/shared-memory/leave-out", "# plain ones\nt3:naked\n")
+        with contextlib.closing(sqlite3.connect(home / ".t3/userdata/statev2.sqlite")) as db:
+            db.executescript("""
+                CREATE TABLE orchestration_v2_projection_threads (thread_id, project_id, title, provider_instance_id,
+                    updated_at, archived_at, deleted_at, payload_json);
+                CREATE TABLE orchestration_v2_projection_runs (thread_id, provider_instance_id, status);
+                CREATE TABLE projection_projects (project_id, workspace_root);
+                INSERT INTO projection_projects VALUES ('game', '/code/zombies');""")
+
+            def chat(id, project=None, setup="mine", ran=("mine",), status="completed", settled=None, parent=None, archived=None):
+                about = {"settledAt": settled, "lineage": {"relationshipToParent": parent}}
+                db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,NULL,?)",
+                           (id, project, f"The {id}", setup, id, archived, json.dumps(about)))
+                for name in ran:
+                    db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?)", (id, name, status))
+                db.commit()
+
+            def told(id):
+                done = subprocess.run([self.computer.repo / "add-ons/other-chats/other-chats"], capture_output=True, text=True,
+                                      env={**self.computer.env, "SHARED_MEMORY_CHAT": id})  # fmt: skip
+                self.works(done)
+                return done.stdout.splitlines()[1:]
+
+            chat("giant", "game")
+            self.assertEqual(told("giant"), [])  # nothing but itself
+            chat("roofs", "game", status="running")
+            chat("swing")
+            chat("won", "game", settled="2099-01-01")
+            chat("old", "game", archived="2099-01-01")
+            chat("review", "game", parent="subagent")
+            chat("secret", setup="naked", ran=("naked",))
+            chat("was-secret", ran=("naked", "mine"))
+            self.assertEqual(told("giant"), ['- "The swing" (scratch)', '- "The roofs" (zombies), busy now'])
+            self.assertEqual(told("review"), [])  # a helper isn't the one to bring chats together
+
+            won = self.computer.put("ian-stack/data/chats/2099-01-01_1200_won.txt", "chat won\nfolder /code\n")
+            self.computer.put("ian-stack/data/chats/2099-01-01_1200_swing.txt", "chat swing\nfolder /code\n")
+            told("giant")
+            won.write_text(won.read_text() + "\n=== person, 2099-01-01 12:00\nmake it harder\n\n=== name, 2099-01-01 12:00\nWon\n")
+            self.assertEqual(told("giant"), [
+                '- "Won", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_won.txt',
+                '- "The swing" (scratch), 2099-01-01_1200_swing.txt',
+                '- "The roofs" (zombies), busy now',
+            ])  # fmt: skip
+
+            self.computer.put(".config/shared-memory/leave-out", "~/.claude-work\n")  # which setups those are isn't known
+            self.assertEqual(told("giant"), ['- "The swing" (scratch), 2099-01-01_1200_swing.txt'])
 
     # Turning one off
 

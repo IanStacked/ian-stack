@@ -26,7 +26,7 @@ to what your agents read, and what you set up yourself stays.
 You can also turn on [the boardroom](ADD-ONS.md#the-boardroom). You start chats
 wherever a thought hits you, and come back to a list that shows which ones need
 you: chats keep `[you]`, `[working]` or `[settle]` at the start of their
-title. Each also hears which others you've written in since, and can read them.
+title. Each also hears which others are open, and can read them.
 
 It's off at first, because it changes how your chats behave, and because it
 saves what is said in them as text files on your computer.

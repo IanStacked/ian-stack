@@ -11,7 +11,7 @@ push-guard
 # The boardroom, for when you run a lot of chats at once. The other two need the first one on.
 # context-layer       # saves your chats as text files, and tells new chats where they are
 # chat-title          # the title of a chat shows whether it needs you
-# other-chats         # a chat hears which others you have written in since it last ran
+# other-chats         # a chat hears which others are open, and which you have written in since it last ran
 
 # The rest is off. Ian has it in his own stack, and doesn't recommend it unless you explicitly want it.
 # ADD-ONS.md says what each one does, and which ones need something set up first.
