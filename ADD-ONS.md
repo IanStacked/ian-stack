@@ -247,6 +247,14 @@ Everything an `add-on.toml` can say, all of it optional:
 
 What your list says goes on the Claude, ChatGPT and Gemini you have in T3 Code: a few flags, the script in [`connect/`](connect) that starts ChatGPT if chats get a page or a message, and variables for git. Everything you set there stays, and so does what you set up for all your projects, such as your own `CLAUDE.md` or `AGENTS.md`, skills and MCP servers. For Claude, `clean-slate` leaves yours out. If you already use a flag, variable or file that it needs, install says so and changes nothing.
 
+### Another model
+
+Each model is one block in [`install`](install), and `MODELS` under them names them all. To add one that T3 Code has, put its id there with a plain `Model()`, such as `"opencode": Model()`. Whoever has it on in T3 Code then gets the push guard on it. For pages and what runs with each message, it needs a block of its own that says where that kind of agent reads them.
+
+Then try it in a real chat: `git config core.hooksPath` has to print the folder `git-hooks`. If it prints nothing, T3 Code doesn't give that model the variables of its setup, and the push guard can't work there.
+
+**Grok** is like that in December 2026, because of [a mistake in T3 Code](https://github.com/pingdotgg/t3code/issues/52601), so it isn't in here yet. T3 Code calls it `cursor`. The rest was tried and works: hooks in `~/.cursor/hooks.json` can give it a page at `sessionStart` and a message at `postToolUse`, but not at `beforeSubmitPrompt`.
+
 ## Test
 
 ```

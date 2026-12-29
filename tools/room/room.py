@@ -9,6 +9,7 @@ import fcntl
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -16,7 +17,11 @@ from pathlib import Path
 # What counts as too high. It describes the computer, not what runs on it.
 PROCESSORS = 95  # % of all of them busy
 MEMORY = 10  # % of the time that something stood still because memory was short
+CARD = 95  # % of the graphics card's memory in use
+CARD_START = 50  # the same, but for starting one more: a test that finds the card full fails before it can be stopped
 LOOK = 10  # seconds that one look at them takes
+CALM = 3  # looks in a row without high pressure before the next one starts, as a test can take a while to reach the card
+SAY = 60  # seconds between two lines that say what it waits for
 
 HOME = Path(os.environ.get("ROOM_HOME") or f"/tmp/room-{os.getuid()}")
 STALLED = Path("/proc/pressure/memory")
@@ -34,6 +39,16 @@ def counters():
     return sum(ticks), ticks[3] + ticks[4], int(STALLED.read_text().split("total=")[1].split()[0])
 
 
+def card():
+    """% of the memory in use on the fullest NVIDIA graphics card, or 0 where there is none to ask."""
+    ask = ["nvidia-smi", "--query-gpu=memory.used,memory.free", "--format=csv,noheader,nounits"]
+    try:
+        said = subprocess.run(ask, capture_output=True, text=True, timeout=5, check=True).stdout
+        return max(100 * used / (used + free) for used, free in (map(int, line.split(",")) for line in said.splitlines()))
+    except (OSError, subprocess.SubprocessError, ValueError, ZeroDivisionError):
+        return 0
+
+
 def look(child=None):
     """Watch the computer for a moment. Returns the pressure and None, or None and the child's exit code if that ended."""
     before, began = counters(), time.monotonic()
@@ -42,11 +57,21 @@ def look(child=None):
             return None, code
         time.sleep(0.1)
     spent, unused, stalled = (now - then for now, then in zip(counters(), before))
-    return (100 - 100 * unused / spent, stalled / seconds / 10_000), None
+    return (100 - 100 * unused / spent, stalled / seconds / 10_000, card()), None
 
 
-def high(pressure):
-    return pressure[0] >= PROCESSORS or pressure[1] >= MEMORY
+def high(pressure, full=CARD):
+    """What there is too little of, in words, or nothing."""
+    processors, memory, card = pressure
+    return ", ".join(
+        words
+        for words, much, limit in (
+            (f"processors {processors:.0f}% in use", processors, PROCESSORS),
+            (f"short of memory {memory:.0f}% of the time", memory, MEMORY),
+            (f"graphics card {card:.0f}% full", card, full),
+        )
+        if much >= limit
+    )
 
 
 def ended(child):
@@ -90,11 +115,16 @@ def attempt(command):
     """Wait for room and run the command. Returns its exit code, or None if it was stopped to make room."""
     if running():
         say("waiting for room on this computer")
-    began = time.monotonic()
+    told = began = time.monotonic()
     with open(HOME / "door", "w") as door:  # one at a time, so each start shows in what the next one sees
         fcntl.flock(door, fcntl.LOCK_EX)
-        while running() and high(look()[0]):
-            pass
+        calm = 0
+        while running() and calm < CALM:
+            why = high(look()[0], CARD_START)
+            calm = 0 if why else calm + 1
+            if why and (time.monotonic() - told >= SAY or told == began):
+                say(f"still waiting: {why}")
+                told = time.monotonic()
         new, mine = HOME / "new", HOME / f"run-{time.monotonic_ns():020}"
         file = open(new, "w")
         fcntl.flock(file, fcntl.LOCK_EX)
@@ -103,17 +133,19 @@ def attempt(command):
     if (waited := time.monotonic() - began) > 1:
         say(f"starting after {waited:.0f} s")
     with file:
-        last = (0, 0)
+        last = (0, 0, 0)
         while True:
             pressure, code = look(child)
             if code is not None:
                 return code
             newest = running()[1:][-1:] == [mine]  # and not the only one, so something always finishes
             if newest and high(last) and high(pressure):
+                if (code := ended(child)) is not None:  # just now, so there is nothing to start over
+                    return code
                 end()
-                say("stopped to make room, because the computer is too busy (processors %.0f%% in use, %.0f%% of the time short of memory). It starts over" % pressure)
+                say(f"stopped to make room, because the computer is too busy ({high(pressure)}). It starts over")
                 return None
-            last = pressure if newest else (0, 0)
+            last = pressure if newest else (0, 0, 0)
 
 
 def main():
