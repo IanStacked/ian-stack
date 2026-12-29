@@ -61,10 +61,11 @@ class T3:
             if thread not in left and updated > start and updated > states.get(f"t3:{thread}", {}).get("since", ""):
                 yield f"t3:{thread}", thread
 
-    def _left_out_threads(self, db, chosen=""):
-        """The threads that ran, even once, on a profile the person leaves out."""
-        ran = db.execute(f"SELECT thread_id, provider_instance_id FROM {P}runs{chosen}").fetchall()
-        ran = set(ran)
+    def _left_out_threads(self, db):
+        """The threads that ran, even once, on a profile the person leaves out, or were moved to one."""
+        ran = db.execute(f"SELECT thread_id, provider_instance_id FROM {P}runs "
+                         f"UNION SELECT thread_id, provider_instance_id FROM {P}threads "
+                         "WHERE provider_instance_id IS NOT NULL").fetchall()
         left = {thread for thread, name in ran if name in self.setups}
         if not self.left_out:
             return left
@@ -95,12 +96,11 @@ class T3:
     def others(self, chat):
         """The chats open beside this one, last active first, and the ids of those that must not be named.
 
-        A helper, which works for another chat, is not told what is open."""
+        A helper, which works for another chat, gets None for what is open."""
         if not self.places:
-            return {"open": [], "left_out": []}
+            raise Unreadable(f"T3 Code's store {self.store} is left out")
         with self._open() as db:
-            # A chat that was moved to a left-out profile counts as one before it has run there.
-            left = self._left_out_threads(db, f" UNION SELECT thread_id, provider_instance_id FROM {P}threads")
+            left = self._left_out_threads(db)
             busy = {thread for thread, status in db.execute(f"SELECT thread_id, status FROM {P}runs") if status in BUSY}
             seen, helper = [], False
             for id, title, project, root, about in db.execute(
@@ -113,7 +113,7 @@ class T3:
                 elif id not in left and not about.get("settledAt") and not _helps(about):
                     seen.append({"id": id, "title": title, "busy": id in busy,
                                  "project": project or (Path(root).name if root else "")})
-        return {"open": [] if helper else seen, "left_out": sorted(left)}
+        return {"open": None if helper else seen, "left_out": sorted(left)}
 
     def read(self, source, state):
         thread, since = source.removeprefix("t3:"), state.get("since", "")

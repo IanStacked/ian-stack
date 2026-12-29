@@ -16,13 +16,15 @@ def check_in(chat, folder, place, others=None):
         programs = sorted(p for p in place.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.name[0] != ".")
     except OSError:
         return ""
-    about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder, "SHARED_MEMORY_OTHERS": json.dumps(others)}
+    about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder}
     running, out = [], ""
     for program in programs:
-        printed = tempfile.TemporaryFile()
+        printed, given = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        given.write(json.dumps(others).encode())  # too long for a variable once there are many chats
+        given.seek(0)
         try:
             # Not started in the project's folder, where what lies around could change what it does.
-            run = subprocess.Popen([program], stdin=subprocess.DEVNULL, stdout=printed, stderr=subprocess.DEVNULL,
+            run = subprocess.Popen([program], stdin=given, stdout=printed, stderr=subprocess.DEVNULL,
                                    cwd=place, env={**os.environ, **about}, start_new_session=True)
         except OSError:
             run = None

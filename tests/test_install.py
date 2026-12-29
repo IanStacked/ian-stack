@@ -386,8 +386,8 @@ class InstallTest(unittest.TestCase):
         def told(chats, left_out=(), others=True):
             seen = [{"id": id, "title": f"The {id}", "project": project, "busy": busy} for id, project, busy in chats]
             others = json.dumps({"open": seen, "left_out": left_out} if others else None)
-            done = subprocess.run([add_on], capture_output=True, text=True,
-                                  env={**self.computer.env, "SHARED_MEMORY_CHAT": "giant", "SHARED_MEMORY_OTHERS": others})  # fmt: skip
+            done = subprocess.run([add_on], capture_output=True, text=True, input=others,
+                                  env={**self.computer.env, "SHARED_MEMORY_CHAT": "giant"})  # fmt: skip
             self.works(done)
             return [line for line in done.stdout.splitlines() if not line.startswith("The person's other open chats at ")]
 
@@ -401,8 +401,8 @@ class InstallTest(unittest.TestCase):
         writes("swing")
         writes("won")
         (self.computer.home / "ian-stack/data/chats/odd.txt").mkdir()
-        self.assertEqual(told([]), ['- "won", 1 new message from the person, 2099-01-01_1200_won.txt',
-                                    '- "swing", 1 new message from the person, 2099-01-01_1200_swing.txt'])  # fmt: skip
+        self.assertEqual(told([]), ['- "won", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_won.txt',
+                                    '- "swing", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_swing.txt'])  # fmt: skip
         writes("swing")
         writes("won")
         self.assertEqual(told([roofs, swing], left_out=["won"]), [
@@ -411,8 +411,9 @@ class InstallTest(unittest.TestCase):
         ])  # fmt: skip
         self.assertEqual(told([roofs, swing]), ['- "The roofs" (zombies), busy now', '- "The swing", 2099-01-01_1200_swing.txt'])
         writes("won")
-        self.assertEqual(told([], others=False), ["- T3 Code's store can't be read, so which chats are open isn't known",
-                                                  '- "won", 1 new message from the person, 2099-01-01_1200_won.txt'])  # fmt: skip
+        self.assertEqual(told([], others=False), ["T3 Code's store can't be read, so which other chats are open isn't known."])
+        self.assertEqual(told([]), ['- "won", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_won.txt'])
+        self.assertEqual(len(told([("\U0001f388" * 400, "\U0001f388" * 400, False), roofs])), 2)  # a long name doesn't take the place of the rest
 
         for at in range(30):
             writes(f"new{at}")

@@ -76,7 +76,8 @@ class World:
         self.t3.parent.mkdir(exist_ok=True)
         db = sqlite3.connect(self.t3)
         db.executescript(f"""
-            CREATE TABLE IF NOT EXISTS {P}threads (thread_id, project_id, title, deleted_at, payload_json);
+            CREATE TABLE IF NOT EXISTS {P}threads (thread_id, project_id, title, deleted_at, payload_json,
+                                                             provider_instance_id);
             CREATE TABLE IF NOT EXISTS {P}runs (run_id, thread_id, provider_instance_id, payload_json);
             CREATE TABLE IF NOT EXISTS {P}turn_items (turn_item_id, thread_id, run_id, type, status, updated_at,
                                                       payload_json);
@@ -86,7 +87,7 @@ class World:
     def thread(self, thread, title="Rye"):
         with self.t3_store() as db:
             db.execute("INSERT OR IGNORE INTO projection_projects VALUES ('p', '/code/bakery')")
-            db.execute(f"INSERT INTO {P}threads VALUES (?, 'p', ?, NULL, ?)",
+            db.execute(f"INSERT INTO {P}threads VALUES (?, 'p', ?, NULL, ?, NULL)",
                        (thread, title, json.dumps({"worktreePath": None})))
 
     def item(self, thread, at, kind, model="model-a", profile="main", status="completed", id=None, **item):
@@ -476,25 +477,25 @@ def test_add_ons_show_under_their_names_and_a_slow_or_broken_one_holds_nothing_u
 
 def test_add_ons_are_told_which_other_chats_are_open_and_which_not_to_name(world):
     place = world.tmp / "others.json"
-    add_on(world, "others", f'printf %s "$SHARED_MEMORY_OTHERS" > {place}')
+    add_on(world, "others", f"cat > {place}")
 
     def told(chat, *left_out):
         (world.tmp / "config/shared-memory/leave-out").write_text("\n".join(left_out))
         check(world, "--chat", chat)
         return json.loads(place.read_text())
 
-    assert told("rye") == {"open": [], "left_out": []}  # no T3 Code
+    assert told("rye") == {"open": None, "left_out": []}  # no T3 Code
     with world.t3_store() as db:
         db.executescript(f"""
             ALTER TABLE {P}threads ADD COLUMN archived_at; ALTER TABLE {P}threads ADD COLUMN updated_at;
-            ALTER TABLE {P}threads ADD COLUMN provider_instance_id; ALTER TABLE {P}runs ADD COLUMN status;
+            ALTER TABLE {P}runs ADD COLUMN status;
             ALTER TABLE projection_projects ADD COLUMN title;
             INSERT INTO projection_projects VALUES ('p', '/code/bakery', 'The bakery'), ('q', '/code/mill', NULL);""")
 
     def chat(id, *ran, project="p", setup="main", archived=None, deleted=None, **about):
         with world.t3_store() as db:
             db.execute(f"INSERT INTO {P}threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (id, project, id.title(), deleted, json.dumps(about), archived, id, setup))
+                       (id, project, id.title(), deleted, json.dumps(about), setup, archived, id))
             for profile, status in ran or [("main", "completed")]:
                 db.execute(f"INSERT INTO {P}runs VALUES (?, ?, ?, '{{}}', ?)", (id, id, profile, status))
 
@@ -508,7 +509,8 @@ def test_add_ons_are_told_which_other_chats_are_open_and_which_not_to_name(world
     chat("settled", settledAt="2099-01-01")
     chat("archived", archived="2099-01-01")
     chat("deleted", deleted="2099-01-01")
-    helpers = {"review": {"lineage": {"relationshipToParent": "subagent"}}, "aside": {"lineage": {"sideChat": {}, "workflowStep": 1}},
+    helpers = {"review": {"lineage": {"relationshipToParent": "subagent"}}, "aside": {"lineage": {"sideChat": {"by": "rye"}}},
+               "step": {"lineage": {"workflowStep": {"by": "rye"}}},
                "delegated": {"delegatedFrom": {"threadId": "rye"}}, "moved": {"handoff": {"state": "departed"}}}
     for id, about in helpers.items():
         chat(id, **about)
@@ -517,7 +519,7 @@ def test_add_ons_are_told_which_other_chats_are_open_and_which_not_to_name(world
         {"id": "oats", "title": "Oats", "busy": True, "project": "The bakery"},
         {"id": "fork", "title": "Fork", "busy": False, "project": "The bakery"},
     ]
-    assert all(told(helper)["open"] == [] for helper in helpers)
+    assert all(told(helper)["open"] is None for helper in helpers)
 
     chat("once-bare", ("bare", "completed"), ("main", "completed"))
     chat("now-bare", setup="bare")  # moved there, and not yet run
@@ -528,7 +530,20 @@ def test_add_ons_are_told_which_other_chats_are_open_and_which_not_to_name(world
         "main": {"driver": "claudeAgent", "config": {"homePath": str(world.tmp / "main")}},
         "bare": {"driver": "claudeAgent", "config": {"homePath": str(home)}}}}))
     assert names("rye", str(home)) == ["Spelt", "Oats", "Fork"]
-    assert names("rye", str(world.t3.parent)) == []
+    assert told("rye", str(world.t3.parent)) is None
+
+    place.unlink()  # a chat that is left out is told nothing
+    check(world, "--chat", "once-bare")
+    assert place.exists()
+    place.unlink()
+    (world.tmp / "config/shared-memory/leave-out").write_text("t3:bare")
+    check(world, "--chat", "once-bare")
+    assert not place.exists()
+
+    with world.t3_store() as db:  # more than fits in a variable
+        db.executemany(f"INSERT INTO {P}runs VALUES (?, ?, 'bare', '{{}}', 'completed')",
+                       [(at, str(uuid.uuid4())) for at in range(4000)])
+    assert len(told("rye", "t3:bare")["left_out"]) == 4002
 
     with world.t3_store() as db:
         db.execute(f"UPDATE {P}threads SET payload_json = 'odd' WHERE thread_id = 'fork'")

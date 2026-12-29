@@ -65,9 +65,9 @@ def main(argv=None):
 
 
 def _others(chat, readers):
-    """What T3 Code says of the other chats: None when it can't be read, and nothing without T3 Code."""
+    """What T3 Code says of the other chats: None when that can't be known, and nothing without T3 Code."""
     try:
-        return next((reader.others(chat) for reader in readers if hasattr(reader, "others")), {"open": [], "left_out": []})
+        return next((reader.others(chat) for reader in readers if hasattr(reader, "others")), {"open": None, "left_out": []})
     except Unreadable:
         return None
 
@@ -75,7 +75,10 @@ def _others(chat, readers):
 def _check_in(a, readers):
     hook = None if a.chat else json.load(sys.stdin)
     asked = hooks.asked(hook, readers, left_out()) if hook else (a.chat, a.folder)
-    text = check_in(*asked, settings() / "add-ons", _others(asked[0], readers)) if asked else ""
+    others = _others(asked[0], readers) if asked else None
+    if asked and others and asked[0] in others["left_out"]:
+        asked = None
+    text = check_in(*asked, settings() / "add-ons", others) if asked else ""
     text = hooks.answer(hook, text) if hook else text
     if text:
         print(text)
