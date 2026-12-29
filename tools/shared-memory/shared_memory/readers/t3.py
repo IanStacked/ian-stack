@@ -20,6 +20,7 @@ PASSED_OVER = set("""notification reasoning proposed_plan todo_list user_input_r
 web_search approval_request checkpoint run_interrupt_request run_interrupt_result system_notice error compaction
 handoff fork thread_created secret_request link_request feedback_request handoff_request subagent
 dynamic_tool""".split())
+BUSY = {"preparing", "queued", "starting", "running", "waiting"}                                    # of a run
 SETTLED, UNSETTLED = {"completed", "failed", "cancelled", "interrupted"}, {"idle", "pending", "running", "waiting"}
 WRITERS = {"user": "person", "agent": "program", "system": "program"}
 HOMES = {"claudeAgent": "~/.claude", "codex": "~/.codex"}      # where a profile that names no folder keeps itself
@@ -61,8 +62,10 @@ class T3:
                 yield f"t3:{thread}", thread
 
     def _left_out_threads(self, db):
-        """The threads that ran, even once, on a profile the person leaves out."""
-        ran = db.execute(f"SELECT DISTINCT thread_id, provider_instance_id FROM {P}runs").fetchall()
+        """The threads that ran, even once, on a profile the person leaves out, or were moved to one."""
+        ran = db.execute(f"SELECT thread_id, provider_instance_id FROM {P}runs "
+                         f"UNION SELECT thread_id, provider_instance_id FROM {P}threads "
+                         "WHERE provider_instance_id IS NOT NULL").fetchall()
         left = {thread for thread, name in ran if name in self.setups}
         if not self.left_out:
             return left
@@ -90,6 +93,28 @@ class T3:
                                 "json_extract(payload_json, '$.nativeThreadRef.nativeId') = ?", (session,)).fetchone()
             return thread[0] if thread else None
 
+    def others(self, chat):
+        """The chats open beside this one, last active first, and the ids of those that must not be named.
+
+        A helper, which works for another chat, gets None for what is open."""
+        if not self.places:
+            raise Unreadable(f"T3 Code's store {self.store} is left out")
+        with self._open() as db:
+            left = self._left_out_threads(db)
+            busy = {thread for thread, status in db.execute(f"SELECT thread_id, status FROM {P}runs") if status in BUSY}
+            seen, helper = [], False
+            for id, title, project, root, about in db.execute(
+                    f"SELECT t.thread_id, t.title, p.title, p.workspace_root, t.payload_json FROM {P}threads t "
+                    "LEFT JOIN projection_projects p USING (project_id) "
+                    "WHERE t.deleted_at IS NULL AND t.archived_at IS NULL ORDER BY t.updated_at DESC"):
+                about = json.loads(about)
+                if id == chat:
+                    helper = _helps(about)
+                elif id not in left and not about.get("settledAt") and not _helps(about):
+                    seen.append({"id": id, "title": title, "busy": id in busy,
+                                 "project": project or (Path(root).name if root else "")})
+        return {"open": None if helper else seen, "left_out": sorted(left)}
+
     def read(self, source, state):
         thread, since = source.removeprefix("t3:"), state.get("since", "")
         taken, records = set(state.get("taken", ())), []
@@ -116,6 +141,13 @@ class T3:
         if records:
             records.append(Note(records[-1].time, "name", title))
         return records, {"since": since, "taken": sorted(taken)}
+
+
+def _helps(about):
+    """Whether T3 keeps a thread out of its own list of chats: it works for another one, or went on elsewhere."""
+    line = about.get("lineage") or {}
+    return bool(line.get("relationshipToParent") == "subagent" or line.get("sideChat") or line.get("workflowStep")
+                or about.get("delegatedFrom") or (about.get("handoff") or {}).get("state") == "departed")
 
 
 def _item(kind, status, item, folder, model):

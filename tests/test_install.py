@@ -340,7 +340,7 @@ class InstallTest(unittest.TestCase):
         def told(chat):
             """Which chats it hears of, and how many messages, in order."""
             self.note = shared_memory("check-in", "--chat", chat)
-            return re.findall(r'^- "(.*)": (\d+) messages?, \S+_(\w+)\.txt$', self.note, re.M)
+            return re.findall(r'^- "(.*)", (\d+) new messages? from the person, \S+_(\w+)\.txt$', self.note, re.M)
 
         shared_memory("fill")  # the saved folder starts now, and skips what is older
         for chat in ("rye", "oats", "spelt"):
@@ -374,11 +374,53 @@ class InstallTest(unittest.TestCase):
         shared_memory("fill")
         heard = [chat for _, _, chat in told("rye")]
         self.assertEqual(heard, [f"new{19 - at}" for at in range(len(heard))])
-        self.assertIn(f"\n- and {20 - len(heard)} older\n", self.note)
+        self.assertIn(f"\n- and {20 - len(heard)} more\n", self.note)
         self.assertNotIn("[cut", self.note)
         self.computer.config("mine", "context-layer")
         self.works(self.computer.install("mine"))
         self.assertFalse((home / "ian-stack/chats-seen").exists())
+
+    def test_a_chat_hears_which_others_are_open(self):
+        add_on, chats = REPO / "add-ons/other-chats/other-chats", "ian-stack/data/chats/2099-01-01_1200_"
+
+        def told(chats, left_out=(), others=True):
+            seen = [{"id": id, "title": f"The {id}", "project": project, "busy": busy} for id, project, busy in chats]
+            others = json.dumps({"open": seen, "left_out": left_out} if others else None)
+            done = subprocess.run([add_on], capture_output=True, text=True, input=others,
+                                  env={**self.computer.env, "SHARED_MEMORY_CHAT": "giant"})  # fmt: skip
+            self.works(done)
+            return [line for line in done.stdout.splitlines() if not line.startswith("The person's other open chats at ")]
+
+        def writes(chat):
+            file = self.computer.home / f"{chats}{chat}.txt"
+            before = file.read_text() if file.exists() else f"chat {chat}\nfolder /code\n"
+            self.computer.put(f"{chats}{chat}.txt", f"{before}\n=== person, 2099-01-01 12:00\nhi\n\n=== name, 2099-01-01 12:00\n{chat}\n")
+
+        roofs, swing = ("roofs", "zombies", True), ("swing", "", False)
+        self.assertEqual(told([]), [])
+        writes("swing")
+        writes("won")
+        (self.computer.home / "ian-stack/data/chats/odd.txt").mkdir()
+        self.assertEqual(told([]), ['- "won", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_won.txt',
+                                    '- "swing", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_swing.txt'])  # fmt: skip
+        writes("swing")
+        writes("won")
+        self.assertEqual(told([roofs, swing], left_out=["won"]), [
+            '- "The swing", 1 new message from the person, 2099-01-01_1200_swing.txt',
+            '- "The roofs" (zombies), busy now',
+        ])  # fmt: skip
+        self.assertEqual(told([roofs, swing]), ['- "The roofs" (zombies), busy now', '- "The swing", 2099-01-01_1200_swing.txt'])
+        writes("won")
+        self.assertEqual(told([], others=False), ["T3 Code's store can't be read, so which other chats are open isn't known."])
+        self.assertEqual(told([]), ['- "won", not open in T3 Code, 1 new message from the person, 2099-01-01_1200_won.txt'])
+        self.assertEqual(len(told([("\U0001f388" * 400, "\U0001f388" * 400, False), roofs])), 2)  # a long name doesn't take the place of the rest
+
+        for at in range(30):
+            writes(f"new{at}")
+        heard = []
+        while lines := told([]):  # what didn't fit comes the next time
+            heard += [line.split('"')[1] for line in lines if line.startswith('- "')]
+        self.assertEqual(sorted(heard), sorted(f"new{at}" for at in range(30)))
 
     # Turning one off
 

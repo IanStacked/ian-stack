@@ -1,5 +1,6 @@
 """The check-in: runs the person's add-ons when a message is sent, and gives the chat what they print."""
 import contextlib
+import json
 import os
 import signal
 import subprocess
@@ -9,7 +10,7 @@ import time
 ADD_ON, ADD_ONS, SECONDS = 1500, 4000, 2
 
 
-def check_in(chat, folder, place):
+def check_in(chat, folder, place, others=None):
     """What each program in the person's add-ons folder prints, under its name. All run at once, for 2 seconds."""
     try:
         programs = sorted(p for p in place.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.name[0] != ".")
@@ -18,10 +19,12 @@ def check_in(chat, folder, place):
     about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder}
     running, out = [], ""
     for program in programs:
-        printed = tempfile.TemporaryFile()
+        printed, given = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        given.write(json.dumps(others).encode())  # too long for a variable once there are many chats
+        given.seek(0)
         try:
             # Not started in the project's folder, where what lies around could change what it does.
-            run = subprocess.Popen([program], stdin=subprocess.DEVNULL, stdout=printed, stderr=subprocess.DEVNULL,
+            run = subprocess.Popen([program], stdin=given, stdout=printed, stderr=subprocess.DEVNULL,
                                    cwd=place, env={**os.environ, **about}, start_new_session=True)
         except OSError:
             run = None
