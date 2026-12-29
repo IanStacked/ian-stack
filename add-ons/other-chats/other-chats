@@ -1,92 +1,57 @@
 #!/usr/bin/env python3
 """Tells a chat which others are open in T3 Code, and which the person has written in since it last ran.
 
-Keeps how long each saved chat was then.
-"""
+Keeps how much of each saved chat it has heard of."""
 import json
 import os
 import re
-import sqlite3
 import time
 from pathlib import Path
 
-P = "orchestration_v2_projection_"
 chat = os.environ["SHARED_MEMORY_CHAT"]
+others = json.loads(os.environ.get("SHARED_MEMORY_OTHERS", "null"))  # None when T3 Code's store can't be read
 had = Path.home() / "ian-stack/chats-seen" / chat
-now = {file: file.stat().st_size for file in Path.home().glob("ian-stack/data/chats/*.txt")}
-before = json.loads(had.read_text()) if had.exists() else {file.name: size for file, size in now.items()}
+now = {file: file.stat().st_size for file in Path.home().glob("ian-stack/data/chats/*.txt") if file.is_file()}
+heard = json.loads(had.read_text()) if had.exists() else {file.name: size for file, size in now.items()}
 
-
-def saved_as(file):
+wrote_in, saved = [], {}
+for file, size in now.items():
     with file.open("rb") as text:
-        return text.readline().decode(errors="replace").removeprefix("chat ").strip()
+        id = text.readline().decode(errors="replace").removeprefix("chat ").strip()
+        saved[id] = file.name
+        seen = heard.get(file.name, 0)
+        if size > seen and id != chat and id not in (others or {}).get("left_out", ()):
+            text.seek(0)
+            all = text.read(size)
+            wrote = re.findall(rb"^=== person, ([\d: -]+)\n(?!/compact\n(?:\n===|\Z))", all[seen:], re.M)
+            if wrote:
+                name = re.findall(rb"^=== name.*\n(.*)", all, re.M)[-1:] or [b"no name yet"]
+                wrote_in.append((wrote[-1], id, len(wrote), name[0].decode(errors="replace")))
+                continue  # heard of once the note has it
+    heard[file.name] = size
 
-
-def open_chats(saved):
-    """Title, project and whether it is busy, of each open chat by its id, the last active first. None for a helper."""
-    store = Path.home() / ".t3/userdata/statev2.sqlite"
-    if not store.exists():
-        return {}
-    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    leave_out = config / "shared-memory/leave-out"
-    lines = [line.strip() for line in leave_out.read_text().splitlines()] if leave_out.exists() else []
-    left_out = {line for line in lines if line and line[0] != "#"}
-    db = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)
-    if db.execute(f"SELECT 1 FROM {P}threads WHERE thread_id = ? AND "
-                  "json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'", (chat,)).fetchone():
-        return {}  # it works for another chat, which has the list
-    found = {}
-    for id, title, setup, root, ran, busy in db.execute(f"""
-            SELECT t.thread_id, t.title, t.provider_instance_id, p.workspace_root,
-                (SELECT json_group_array(DISTINCT provider_instance_id) FROM {P}runs r WHERE r.thread_id = t.thread_id),
-                EXISTS (SELECT 1 FROM {P}runs r WHERE r.thread_id = t.thread_id
-                    AND r.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted'))
-            FROM {P}threads t LEFT JOIN projection_projects p USING (project_id)
-            WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND t.thread_id != ?
-                AND json_extract(t.payload_json, '$.settledAt') IS NULL
-                AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
-            ORDER BY t.updated_at DESC""", (chat,)):
-        if left_out & {f"t3:{name}" for name in (setup, *json.loads(ran))}:
-            continue
-        # Which setups use a folder that is left out isn't known here. The chats on those are never saved.
-        if id in saved or all(name.startswith("t3:") for name in left_out):
-            found[id] = title, Path(root).name if root else "scratch", busy
-    return found
-
-
-saved = {saved_as(file): file for file in now}
-is_open = open_chats(saved)
-wrote_in = {}
-for id, file in saved.items():
-    seen = before.get(file.name, 0)
-    if now[file] > seen and id != chat:
-        text = file.read_bytes()[:now[file]]
-        wrote = re.findall(rb"^=== person, ([\d: -]+)\n(?!/compact\n(?:\n===|\Z))", text[seen:], re.M)
-        if wrote:
-            name = re.findall(rb"^=== name.*\n(.*)", text, re.M)[-1:] or [b"no name yet"]
-            wrote_in[id] = wrote[-1], len(wrote), name[0].decode(errors="replace")
-
+is_open = {other["id"]: other for other in (others or {}).get("open", ())}
 lines = []
-for id in [*sorted(wrote_in, key=wrote_in.get, reverse=True), *(id for id in is_open if id not in wrote_in)]:
-    _, count, name = wrote_in.get(id, ("", 0, ""))
-    title, project, busy = is_open.get(id, (name, "", False))
-    parts = [f'- "{title}"' + (f" ({project})" if project else "")]
-    parts += ["busy now"] * bool(busy) + ["not open in T3 Code"] * (bool(is_open) and id not in is_open)
-    parts += [f"{count} new message{'s' * (count > 1)} from the person"] * bool(count)
-    parts += [saved[id].name] if id in saved else []
-    lines.append(", ".join(parts))
+for _, id, count, name in sorted(wrote_in, reverse=True):
+    other = is_open.pop(id, {"title": name})
+    lines.append((other, f"{count} new message{'s' * (count > 1)} from the person", saved[id]))
+lines += [(other, "", saved.get(id, "")) for id, other in is_open.items()]
 
-if lines:
-    note = ("Since this chat last ran, the person also wrote in these chats. What they decided there may change things here:"
-            if not is_open else
-            f"The person's other open chats at {time.strftime('%H:%M')}. t3_thread_list has them as they are later. "
-            "What the person wrote in one since this chat last ran may change things here:")
-    for at, line in enumerate(lines):
-        if len(f"{note}\n{line}".encode()) > 1450:  # the check-in cuts what is longer than 1500
-            note += f"\n- and {len(lines) - at} older"
-            break
-        note += f"\n{line}"
+note = (f"The person's other open chats at {time.strftime('%H:%M')}, and those they wrote in since this chat last ran. "
+        "What they decided there may change things here. t3_thread_list has what is open later:")
+if others is None:
+    note += "\n- T3 Code's store can't be read, so which chats are open isn't known"
+for at, (other, wrote, file) in enumerate(lines):
+    project = f" ({other['project']})" if other.get("project") else ""
+    line = ", ".join(part for part in (f'- "{other["title"]}"{project}', "busy now" * other.get("busy", False), wrote, file) if part)
+    if len(f"{note}\n{line}".encode()) > 1450:  # the check-in cuts what is longer than 1500
+        note += f"\n- and {len(lines) - at} more"
+        break
+    note += f"\n{line}"
+    if wrote:
+        heard[file] = now[Path.home() / "ian-stack/data/chats" / file]
+if lines or others is None:
     print(note)
 
 had.parent.mkdir(parents=True, exist_ok=True)
-had.write_text(json.dumps({file.name: size for file, size in now.items()}))
+had.write_text(json.dumps(heard))

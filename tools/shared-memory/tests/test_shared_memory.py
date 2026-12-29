@@ -472,3 +472,64 @@ def test_add_ons_show_under_their_names_and_a_slow_or_broken_one_holds_nothing_u
     assert out.split("\n=== Add-on: ")[1:] == ["broken\n[failed with exit code 3]\n",
                                                 "orders\n2 orders in /code/bakery\n",
                                                 "slow\n[stopped after 0.5 seconds]\n\n"]
+
+
+def test_add_ons_are_told_which_other_chats_are_open_and_which_not_to_name(world):
+    place = world.tmp / "others.json"
+    add_on(world, "others", f'printf %s "$SHARED_MEMORY_OTHERS" > {place}')
+
+    def told(chat, *left_out):
+        (world.tmp / "config/shared-memory/leave-out").write_text("\n".join(left_out))
+        check(world, "--chat", chat)
+        return json.loads(place.read_text())
+
+    assert told("rye") == {"open": [], "left_out": []}  # no T3 Code
+    with world.t3_store() as db:
+        db.executescript(f"""
+            ALTER TABLE {P}threads ADD COLUMN archived_at; ALTER TABLE {P}threads ADD COLUMN updated_at;
+            ALTER TABLE {P}threads ADD COLUMN provider_instance_id; ALTER TABLE {P}runs ADD COLUMN status;
+            ALTER TABLE projection_projects ADD COLUMN title;
+            INSERT INTO projection_projects VALUES ('p', '/code/bakery', 'The bakery'), ('q', '/code/mill', NULL);""")
+
+    def chat(id, *ran, project="p", setup="main", archived=None, deleted=None, **about):
+        with world.t3_store() as db:
+            db.execute(f"INSERT INTO {P}threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (id, project, id.title(), deleted, json.dumps(about), archived, id, setup))
+            for profile, status in ran or [("main", "completed")]:
+                db.execute(f"INSERT INTO {P}runs VALUES (?, ?, ?, '{{}}', ?)", (id, id, profile, status))
+
+    def names(chat, *left_out):
+        return [other["title"] for other in told(chat, *left_out)["open"]]
+
+    chat("rye")
+    chat("oats", ("main", "completed"), ("main", "running"))
+    chat("spelt", ("main", "rolled_back"), ("main", "completed"), project="q")
+    chat("fork", lineage={"relationshipToParent": "fork"})
+    chat("settled", settledAt="2099-01-01")
+    chat("archived", archived="2099-01-01")
+    chat("deleted", deleted="2099-01-01")
+    helpers = {"review": {"lineage": {"relationshipToParent": "subagent"}}, "aside": {"lineage": {"sideChat": {}, "workflowStep": 1}},
+               "delegated": {"delegatedFrom": {"threadId": "rye"}}, "moved": {"handoff": {"state": "departed"}}}
+    for id, about in helpers.items():
+        chat(id, **about)
+    assert told("rye")["open"] == [
+        {"id": "spelt", "title": "Spelt", "busy": False, "project": "mill"},
+        {"id": "oats", "title": "Oats", "busy": True, "project": "The bakery"},
+        {"id": "fork", "title": "Fork", "busy": False, "project": "The bakery"},
+    ]
+    assert all(told(helper)["open"] == [] for helper in helpers)
+
+    chat("once-bare", ("bare", "completed"), ("main", "completed"))
+    chat("now-bare", setup="bare")  # moved there, and not yet run
+    assert names("rye", "t3:bare") == ["Spelt", "Oats", "Fork"]
+    assert told("rye", "t3:bare")["left_out"] == ["now-bare", "once-bare"]
+    home = world.tmp / "bare"
+    (world.t3.parent / "settings.json").write_text(json.dumps({"providerInstances": {
+        "main": {"driver": "claudeAgent", "config": {"homePath": str(world.tmp / "main")}},
+        "bare": {"driver": "claudeAgent", "config": {"homePath": str(home)}}}}))
+    assert names("rye", str(home)) == ["Spelt", "Oats", "Fork"]
+    assert names("rye", str(world.t3.parent)) == []
+
+    with world.t3_store() as db:
+        db.execute(f"UPDATE {P}threads SET payload_json = 'odd' WHERE thread_id = 'fork'")
+    assert told("rye") is None

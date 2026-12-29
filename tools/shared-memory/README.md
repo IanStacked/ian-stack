@@ -28,7 +28,7 @@ It runs apart from the chats, so it cannot hold up a message.
 
 ## The check-in
 
-`shared-memory check-in` runs your [add-ons](#add-ons), small programs of your own, and prints what they print. When they have nothing to say, neither does it. It tells a chat nothing about your other chats: for those, tell your agents where the files are.
+`shared-memory check-in` runs your [add-ons](#add-ons), small programs of your own, and prints what they print. When they have nothing to say, neither does it. By itself it tells a chat nothing about your other chats.
 
 An agent tool runs it each time a message is sent and gives the chat what it prints. Claude Code, Codex and Antigravity (Gemini) each do this with a hook that runs a command, in the terminal and in T3 Code, and the command is the same for all three:
 
@@ -48,7 +48,7 @@ In T3 Code a chat is the thread, whichever model it is on. The check-in runs for
 
 ### Add-ons
 
-Each program in `~/.config/shared-memory/add-ons` runs with each message, and the chat gets what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER` and `SHARED_MEMORY_CHAT`, the chat's id. All run at once and are stopped after 2 seconds. What one prints is cut at 1,500 characters, and an add-on that would take the total over 4,000 bytes shows only `[no room]`. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
+Each program in `~/.config/shared-memory/add-ons` runs with each message, and the chat gets what it prints, under its file's name. A script in any language works, once it is executable. It is given `SHARED_MEMORY_FOLDER` and `SHARED_MEMORY_CHAT`, the chat's id. `SHARED_MEMORY_OTHERS` is JSON about the other chats in T3 Code: `open` has the `id`, `title`, `project` and `busy` of each open one, last active first, and is empty for a chat that works for another one. `left_out` has the ids of the chats that must not be named. It is `null` when T3 Code's store can't be read. All run at once and are stopped after 2 seconds. What one prints is cut at 1,500 characters, and an add-on that would take the total over 4,000 bytes shows only `[no room]`. One that prints nothing is not shown. Nothing is ever run from the project's own folder.
 
 ## Deleting and leaving out
 

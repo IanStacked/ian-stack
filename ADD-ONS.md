@@ -21,7 +21,7 @@ For when you run a lot of chats at once, and come back to them later. It works i
 | --- | --- |
 | `context-layer` | Saves the chats every minute, and tells chats where the saved ones are and why to look through them. It also runs the small scripts that go with each message, such as the two below, which need it |
 | `chat-title` | Shows a chat its own title with each message, so it keeps the tag at the start right: `[you]` needs you, `[working]` is busy, `[settle]` is finished |
-| `other-chats` | Tells a chat, each time it runs, which others are open in T3 Code, in which project and whether they are busy, and which ones you have written in since it last ran. A helper agent only hears the last part |
+| `other-chats` | Tells a chat, each time it runs, which others are open in T3 Code, in which project and whether they are busy, and which ones you have written in since it last ran. A helper agent only hears the last part. Chats on a setup you leave out aren't named |
 
 While these are on, Gemini can't write titles and commit messages for T3 Code, because T3 Code doesn't use it for that when it has something that runs with each message. Another model can.
 

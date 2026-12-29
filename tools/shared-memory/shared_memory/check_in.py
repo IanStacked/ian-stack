@@ -1,5 +1,6 @@
 """The check-in: runs the person's add-ons when a message is sent, and gives the chat what they print."""
 import contextlib
+import json
 import os
 import signal
 import subprocess
@@ -9,13 +10,13 @@ import time
 ADD_ON, ADD_ONS, SECONDS = 1500, 4000, 2
 
 
-def check_in(chat, folder, place):
+def check_in(chat, folder, place, others=None):
     """What each program in the person's add-ons folder prints, under its name. All run at once, for 2 seconds."""
     try:
         programs = sorted(p for p in place.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.name[0] != ".")
     except OSError:
         return ""
-    about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder}
+    about = {"SHARED_MEMORY_CHAT": chat, "SHARED_MEMORY_FOLDER": folder, "SHARED_MEMORY_OTHERS": json.dumps(others)}
     running, out = [], ""
     for program in programs:
         printed = tempfile.TemporaryFile()
