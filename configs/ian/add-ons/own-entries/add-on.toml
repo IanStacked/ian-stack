@@ -1,0 +1,14 @@
+about = "Ian Stack has setups of its own, with normal names. T3 Code's plain ones are Ian's Naked ones"
+
+# Each needs a name that isn't T3 Code's own for it, such as Claude, or it shows the id.
+[setups.ian-stack-claude-1]
+instead_of = "claudeAgent"
+displayName = "Claude 1"
+
+[setups.ian-stack-chatgpt]
+instead_of = "codex"
+displayName = "ChatGPT"
+
+[setups.ian-stack-gemini]
+instead_of = "antigravity"
+displayName = "Gemini"

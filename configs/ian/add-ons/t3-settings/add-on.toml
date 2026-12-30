@@ -1,0 +1,6 @@
+about = "Ian's settings in T3 Code: the model new chats start with, and when chats compact and settle"
+
+[t3.settings]
+defaultModelSelection = {instanceId = "ian-stack-claude-1", model = "claude-opus-5-6"}
+idleCompaction = "onReturn"
+sidebarAutoSettleOnMerge = false

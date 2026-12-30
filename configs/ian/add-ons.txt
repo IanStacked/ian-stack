@@ -1,0 +1,36 @@
+# What Ian uses. Each line is a folder in add-ons/, here or at the top of this repo. To turn one off, delete its line and run ./install.
+# Not Ian? README.md says how to copy this, and which lines to delete.
+
+# The one page every chat starts with. A new line in it takes the place of an old one.
+# It hides the pages of all other add-ons, so a new tool on the list needs a line in it.
+working-with-ian
+
+# T3 Code has setups for Ian Stack beside the plain ones, which are the Naked ones here
+own-entries
+t3-settings
+
+# The tools it names
+keys
+agent-trace
+
+# How chats behave
+context-layer
+chat-title
+other-chats
+push-guard
+fresh-review
+closed-to-other-chats
+keep-transcripts
+clean-slate
+second-claude-account
+
+# What runs on its own
+room
+backups
+intake
+intake-model
+phone
+backups-late
+project-down
+canvas-key
+still-alive

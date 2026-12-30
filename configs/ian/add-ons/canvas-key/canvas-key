@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""A wake for Intake that also does the work: it renews the key CANVAS in Bitwarden.
+
+Canvas ends a key after 30 days, and lets a key make the next one. So from 14 days before the end, this tries once a day.
+Intake hears of it when 7 days are left, because then a person may have to make a key by hand. The key before is never
+cancelled: it ends by itself, so nothing breaks if this stops halfway.
+"""
+
+import json
+import os
+import subprocess
+import urllib.parse
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+API = "https://camino.instructure.com/api/v1/users/self"
+STATE = Path.home() / ".local/state/canvas-key.json"  # when the key ends, when this last tried, and what went wrong
+NEVER = "2000-01-01T00:00:00+00:00"
+
+
+def bws(*args):
+    token = (Path.home() / ".config/keys/access-token").read_text().strip()
+    done = subprocess.run(["bws", "--output", "json", "--color", "no", "secret", *args], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=10, env={**os.environ, "BWS_ACCESS_TOKEN": token})  # fmt: skip
+    if done.returncode:
+        raise RuntimeError(f"Bitwarden refused `bws secret {args[0]}`")  # and not what it said, which could hold the key
+    return json.loads(done.stdout)
+
+
+def canvas(key, path="", **fields):
+    data = urllib.parse.urlencode(fields).encode() if fields else None
+    request = urllib.request.Request(API + path, data, headers={"Authorization": f"Bearer {key}"})
+    with urllib.request.urlopen(request, timeout=8) as answer:
+        return json.load(answer)
+
+
+def renew(now):
+    """Puts a new key in Bitwarden, and says when it ends."""
+    old = next(row for row in bws("list") if row["key"] == "CANVAS")
+    ends = (now + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    made = canvas(old["value"], "/tokens", **{"token[purpose]": "Ian Stack keys", "token[expires_at]": ends})
+    canvas(made["visible_token"])  # it works
+    bws("edit", "--value", made["visible_token"], old["id"])
+    return made.get("expires_at") or ends
+
+
+now = datetime.now(UTC)
+state = {"ends": NEVER, "tried": NEVER, "wrong": ""}
+if STATE.exists():
+    state |= json.loads(STATE.read_text())
+left = datetime.fromisoformat(state["ends"]) - now
+if left < timedelta(days=14) and now - datetime.fromisoformat(state["tried"]) > timedelta(days=1):
+    state |= {"tried": now.isoformat(), "wrong": "It stopped halfway."}
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state))
+    try:
+        state |= {"ends": renew(now), "wrong": ""}
+    except Exception as error:
+        state["wrong"] = f"{type(error).__name__}: {error}"
+    STATE.write_text(json.dumps(state))
+    left = datetime.fromisoformat(state["ends"]) - now
+
+text = f"Renewing it went wrong: {state['wrong']}\nThe key ends {state['ends']}. It tries again once a day.\n"
+text += "If Canvas refuses the key, only Ian can make one: Canvas, Account, Settings, New Access Token. It goes in Bitwarden as CANVAS."
+problem = {"id": "canvas", "project": str(Path(__file__).resolve().parents[2]), "title": "The Canvas key isn't being renewed", "text": text}
+print(json.dumps([problem] if state["wrong"] and left < timedelta(days=7) else []))

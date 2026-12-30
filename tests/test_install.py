@@ -617,6 +617,26 @@ class InstallTest(unittest.TestCase):
                 self.works(done)
                 self.assertIn(f"{name}: ", done.stdout)
 
+    def test_ians_setup_works_and_can_be_copied(self):
+        """As configs/ian/README.md says: copied over a config, without the lines that are only Ian's."""
+        (self.computer.programs / "curl").symlink_to(shutil.which("true"))
+        self.works(self.computer.install("ian"))
+        his = self.computer.text(".config/t3-setups/ian-stack.md")
+        self.assertTrue(his.startswith("# Working with Ian\n"))
+        self.assertEqual(self.computer.setups()["ian-stack-claude-1"]["displayName"], "Claude 1")
+        self.assertEqual(json.loads(self.computer.settings.read_text())["defaultModelSelection"]["instanceId"], "ian-stack-claude-1")
+
+        self.computer = self.new()
+        shutil.copytree(self.computer.repo / "configs/ian", self.computer.home / "my-config")
+        file = self.computer.home / "my-config/add-ons.txt"
+        steps = (self.computer.repo / "configs/ian/README.md").read_text()
+        only_his = re.findall(r"^   - `([\w-]+)`(?! needs)", steps, re.M)
+        self.assertEqual(only_his, ["canvas-key", "project-down", "still-alive", "second-claude-account"])
+        file.write_text("".join(line for line in file.read_text().splitlines(keepends=True) if line.strip() not in only_his))
+        self.works(self.computer.install("my-config"))
+        self.assertEqual(self.computer.text(".config/t3-setups/ian-stack.md"), his)
+        self.assertNotIn("ian-stack-claude-2", self.computer.setups())
+
     def test_a_config_of_your_own_in_another_folder(self):
         for place, text in {
             "add-ons.txt": "keys\nplain-words\ncontext-layer\n",
