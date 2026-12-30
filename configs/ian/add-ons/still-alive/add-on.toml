@@ -1,0 +1,3 @@
+about = "Tells healthchecks.io every 5 minutes that this computer runs. When that stops for 15, its bot writes to Ian's Telegram"
+programs = ["curl"]
+cron = """*/5 * * * * bash -c '. ~/.secrets.sh; exec curl -fsS -m 10 --retry 2 -o /dev/null "$EDEV_HEARTBEAT_URL"' >/dev/null 2>&1"""

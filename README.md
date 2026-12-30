@@ -76,6 +76,13 @@ doesn't have to be in a repo. Run these in this repo's folder:
 - **Update:** `./install --update`.
 - **Remove it:** `./install --remove`, in a terminal. Your chats and data stay.
 
+## Ian's exact setup
+
+[`configs/ian`](configs/ian) is what Ian's own computer runs from: his list, the
+page every chat of his starts with, and the add-ons only he has. It's there to
+look at, take parts from or copy whole. [Its README](configs/ian/README.md) says
+how, and what you have to bring yourself.
+
 ## Everything else in here
 
 The rest is what Ian has in his own stack. It's off, and he doesn't recommend it

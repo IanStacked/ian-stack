@@ -88,7 +88,7 @@ To add a page, put a folder in your own config:
 3. Add `how-i-work` to `~/my-config/add-ons.txt`. Chats read their pages in the order of the list.
 4. Run `./install`. New chats have it.
 
-Every chat reads the whole page, so keep it short. Ian has one page of about 470 words, and a new line in it takes the place of an old one.
+Every chat reads the whole page, so keep it short. [Ian's](configs/ian/add-ons/working-with-ian/page.md) is one page, and a new line in it takes the place of an old one.
 
 ## Your config
 

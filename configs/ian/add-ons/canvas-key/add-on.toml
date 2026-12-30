@@ -1,0 +1,6 @@
+about = "Renews the CANVAS key in Bitwarden, which Canvas ends after 30 days. Intake says so if that fails"
+needs = ["intake", "keys"]
+programs = ["bws"]
+
+[links]
+"{home}/.config/intake/wakes/canvas-key" = "canvas-key"

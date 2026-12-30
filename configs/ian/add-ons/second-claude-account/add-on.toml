@@ -1,0 +1,10 @@
+about = "A second Claude account, signed in at ~/.claude-b, with a blue badge"
+
+[setups.ian-stack-claude-2]
+like = "claudeAgent"
+displayName = "Claude 2"
+accentColor = "#2563eb"
+config.homePath = "{home}/.claude-b"
+
+[claude]
+claudeMdExcludes = ["{home}/.claude-b/**"]
