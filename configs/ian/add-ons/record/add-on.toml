@@ -1,0 +1,3 @@
+about = "/record in a Claude chat: it's on camera, so it keeps everything private off the screen"
+
+claude_flags = "--add-dir {here}"  # Claude takes skills from .claude/skills in there, also with clean-slate

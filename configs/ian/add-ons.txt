@@ -20,6 +20,7 @@ other-chats
 push-guard
 fresh-review
 closed-to-other-chats
+record
 keep-transcripts
 clean-slate
 second-claude-account
