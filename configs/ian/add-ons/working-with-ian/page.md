@@ -43,7 +43,7 @@ Never read, print, edit or commit secrets. My Naked chats, the plain setups outs
 
 ## What's here
 
-- `~/ian-stack/data/chats` has my past and current chats as text. They often hold what was already decided or tried.
+- `~/ian-stack/data/chats` has my past and current chats as text. They often hold what was already decided or tried, both about what I ask and about what you're thinking of proposing. Claude Code's own `grep` can fail on longer patterns and look like it found nothing, while `command grep` doesn't have that problem.
 - Several chats can be working in the same project folder at once, so a build is safest in its own copy.
 - `./check`, in projects that have one, says whether the project is healthy. My private projects don't use GitHub's paid minutes, so checks run on this computer.
 - A change goes to main once `./check` passes with the newest main in it.
